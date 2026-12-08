@@ -274,7 +274,7 @@ async function main() {
   const results = [];
   try {
     const { loadRemoteKnowledgeBase } = await server.ssrLoadModule('/src/engine/remote-loader.ts');
-    const { getHubNodeId } = await server.ssrLoadModule('/src/engine/graph.ts');
+    const { getHubNodeId } = await import('@anokye-labs/kbexplorer-engine');
 
     for (const r of repos) {
       const slug = `${r.owner}/${r.repo}`;
