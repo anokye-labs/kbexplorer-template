@@ -8,9 +8,9 @@
  *      that lives only for the duration of this setup routine.
  *   2. An actor POSTs a sentinel issue to the twin's /actor/issues endpoint
  *      (the same surface the full Gitea harness uses, just backed by fixtures).
- *   3. The CLI's DTU-aware generateManifest() fetches live data from the twin
+ *   3. The engine's buildManifest() (the producer kbx manifest wraps) builds
+ *      local content augmented with GitHub data from the twin
  *      (KBEXPLORER_GH_API_BASE=<twin>), writing src/generated/repo-manifest.json.
- *      This is the *exact* path the CLI↔DTU seam uses in production.
  *   4. The sentinel title is written to .dtu/full-loop-state.json so the spec
  *      can read it without coupling the assertion to this file.
  *   5. The temporary twin server is torn down; Playwright's webServer then brings
@@ -35,22 +35,12 @@
 import { createServer } from 'node:http';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { buildManifest, FileSystemSource, GitHubApiSource } from '@anokye-labs/kbexplorer-engine/sources';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
 
-/**
- * Path to the kbexplorer-cli repository.
- *
- * Resolution order:
- *   1. KBEXPLORER_CLI_PATH env var (useful in CI or non-standard layouts)
- *   2. Sibling directory ../kbexplorer-cli relative to the repo root (workspace convention)
- *
- * The CLI is not installed as an npm dependency; it lives in a separate repo
- * that must be present locally for the full-loop to run.
- */
-const CLI_REPO = process.env.KBEXPLORER_CLI_PATH ?? resolve(REPO_ROOT, '..', 'kbexplorer-cli');
 const FIXTURES_DIR = resolve(REPO_ROOT, 'twins', 'github', 'fixtures');
 const MANIFEST_OUT = resolve(REPO_ROOT, 'src', 'generated', 'repo-manifest.json');
 const DTU_DIR = resolve(REPO_ROOT, '.dtu');
@@ -204,29 +194,27 @@ export default async function globalSetup() {
     twin.injectIssue(sentinelIssue);
     console.log(`[full-loop:setup] Actor injected sentinel issue: "${sentinelTitle}"`);
 
-    // 3. CLI manifest regen from the twin via the DTU-aware path
-    //    We call the CLI library's generateManifest() directly so KBEXPLORER_GH_API_BASE
-    //    is respected. (This predates `kbx manifest`'s current thin-over-engine
-    //    design — anokye-labs/kbexplorer-template#511 — which no longer delegates to
-    //    an app-local generator script at all. Calling the library directly here
-    //    exercises the keystone DTU-aware path explicitly.)
-    console.log(`[full-loop:setup] CLI regen: KBEXPLORER_GH_API_BASE=http://localhost:${SETUP_PORT}`);
+    // 3. Manifest regen from the twin via the DTU-aware path
+    console.log(`[full-loop:setup] Manifest regen: KBEXPLORER_GH_API_BASE=http://localhost:${SETUP_PORT}`);
     process.env.KBEXPLORER_GH_API_BASE = `http://localhost:${SETUP_PORT}`;
     process.env.KBEXPLORER_GH_TOKEN = 'full-loop-test-token';
 
-    const cliManifestPath = resolve(CLI_REPO, 'src', 'lib', 'manifest.js');
-    if (!existsSync(cliManifestPath)) {
-      throw new Error(
-        `[full-loop:setup] kbexplorer-cli not found at ${CLI_REPO}. ` +
-        `Set KBEXPLORER_CLI_PATH to the CLI repo root or clone it alongside this repo.`,
-      );
-    }
-    const { generateManifest } = await import(
-      /* @vite-ignore */
-      pathToFileURL(cliManifestPath).href
-    ) as { generateManifest: (root: string) => Promise<Record<string, unknown>> };
+    // kbx manifest is a thin wrapper over the engine's buildManifest(), but
+    // it does not forward KBEXPLORER_GH_API_BASE, so it cannot reach the twin.
+    // Call the engine's public producer directly: local content, augmented
+    // with GitHub data from the twin (the same shape as kbx manifest --augment).
+    const ghEnv = {
+      VITE_GH_API_BASE: process.env.KBEXPLORER_GH_API_BASE,
+      GITHUB_TOKEN: process.env.KBEXPLORER_GH_TOKEN,
+    };
+    const augmentFrom = new GitHubApiSource(
+      { owner: 'anokye-labs', repo: 'kbexplorer-template', path: 'content', branch: 'main' },
+      'full',
+      ghEnv,
+    );
+    const configRaw = readFileSync(resolve(REPO_ROOT, 'content', 'config.yaml'), 'utf-8');
 
-    const manifest = await generateManifest(REPO_ROOT);
+    const manifest = await buildManifest(new FileSystemSource(REPO_ROOT, { contentPath: 'content' }), { configRaw, augmentFrom }) as unknown as Record<string, unknown>;
 
     // 4. Write the manifest to the app's generated path
     mkdirSync(resolve(REPO_ROOT, 'src', 'generated'), { recursive: true });
