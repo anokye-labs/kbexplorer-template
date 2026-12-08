@@ -183,7 +183,7 @@ export default async function globalSetup() {
       node_id: `fullloop-90001`,
       number: 90001,
       title: sentinelTitle,
-      body: 'Opened by the full-loop actor. Validates the actor→twin→CLI→app path.',
+      body: 'Opened by the full-loop actor. Validates the actor→twin→manifest→app path.',
       state: 'open',
       labels: [{ id: 1, name: 'full-loop', color: '0075ca', default: false }],
       assignees: [],
