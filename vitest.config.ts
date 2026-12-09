@@ -14,5 +14,24 @@ export default defineConfig({
     ],
     exclude: ['**/node_modules/**', '**/fluentui-system-icons/**', '**/dist/**'],
     testTimeout: 10000,
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}', 'packages/*/src/**/*.{ts,tsx}'],
+      exclude: ['**/__tests__/**', '**/*.test.{ts,tsx}', '**/*.d.ts', 'src/generated/**'],
+      reporter: ['text-summary', 'json-summary'],
+      // Floors measured on main (Dec 2026), rounded down. Never lower them; raise
+      // them when coverage rises.
+      thresholds: {
+        statements: 45,
+        branches: 39,
+        functions: 39,
+        lines: 46,
+        // Pure-logic modules already at 100%: keep them there.
+        'src/theme/color.ts': { 100: true },
+        'src/landing/resolveLanding.ts': { 100: true },
+        'src/representation/registry.ts': { 100: true },
+        'src/engine/providers/rich-markdown/shims/path.ts': { 100: true },
+      },
+    },
   },
 });

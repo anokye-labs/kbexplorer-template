@@ -26,6 +26,7 @@ dist-ssr
 .playwright-cli/
 test-results/
 playwright-report/
+coverage/
 playwright-report-gitea/
 playwright-report-full-loop/
 e2e/artifacts/
