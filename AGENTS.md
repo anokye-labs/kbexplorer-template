@@ -66,6 +66,23 @@ On top of those, the self-repo's content config adds **named theme variants** (f
 
 Because these named themes are part of the shipped config, the review / visual-regression surfaces (`scripts/review-surfaces.json`) deliberately cycle **dark / light / sepia / ocean** — the three built-ins plus the `ocean` named theme — so the captured baselines exercise the F2/F5 named-theme path, not just the built-in modes.
 
+## Quality Bar
+
+The required `test` check (`.github/workflows/github-pages.yml`) gates every PR. Before pushing, all of these must pass:
+
+- `npx kbx manifest` (generates `src/generated/repo-manifest.json`, needed by typecheck)
+- `npx tsc -b`
+- `npm run lint`
+- `npm run coverage` (unit tests with enforced thresholds)
+- `npm run build`
+- `npx playwright test --project=chromium`
+
+Coverage floors live in `vitest.config.ts`: statements 45, branches 39, functions 39, lines 46, over `src/` and `packages/*/src/`. `src/theme/color.ts`, `src/landing/resolveLanding.ts`, `src/representation/registry.ts` and `src/engine/providers/rich-markdown/shims/path.ts` are held at 100%.
+
+- Never lower a threshold. Raise it when coverage rises.
+- No coverage-ignore comments.
+- Behavior changes start with a failing test that names the behavior.
+
 ## Validation Strategy
 This project uses a Digital Twin Universe (DTU) for integration testing.
 Before building or evolving any feature that touches an external service, read `DTU.md`.
