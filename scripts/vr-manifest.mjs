@@ -12,21 +12,28 @@
  * GitHub data comes from the static twin (twins/github/server.js) on a
  * loopback port. Mirrors e2e/full-loop/global-setup.mts.
  *
- * The repo side is pinned too. The engine turns the local file tree into
- * graph nodes, so one added test file used to move the pictures. Every repo
- * read outside content/ (the file list, nodemap and structural files, README,
- * content-model) comes from twins/github/fixtures/vr-repo.json, built from
- * the tracked files at a commit. content/ is still read live.
+ * The repo side outside content/ is pinned too. The engine turns the local
+ * file tree into graph nodes, so one added test file used to move the
+ * pictures. The file list and every read outside content/ (nodemap and
+ * structural files, README, content-model) come from
+ * twins/github/fixtures/vr-repo.json, built from the tracked files at a
+ * commit. content/ is live: its file list and its text come from disk, so
+ * adding, deleting, renaming or editing a page behaves like a real build.
+ *
+ * PinnedSource overrides methods the engine declares private (walk, read,
+ * readSafe, listNodemapDir), so checkPin() fails the run if the pin was
+ * bypassed. Public hook requested in
+ * https://github.com/anokye-labs/kbexplorer-engine/issues/40
  *
  *   node scripts/vr-manifest.mjs
- *   node scripts/vr-manifest.mjs --refresh-repo-fixture   # rebuild vr-repo.json from HEAD
+ *   node scripts/vr-manifest.mjs --refresh-repo-fixture[=<ref>]   # rebuild vr-repo.json (default HEAD)
  *
  * Env: VR_TWIN_PORT (default 3561).
  */
 
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildManifest, FileSystemSource, GitHubApiSource } from '@anokye-labs/kbexplorer-engine/sources';
 
@@ -35,7 +42,9 @@ const port = Number(process.env.VR_TWIN_PORT ?? 3561);
 const base = `http://localhost:${port}`;
 const out = resolve(root, 'src', 'generated', 'repo-manifest.json');
 const repoFixture = resolve(root, 'twins', 'github', 'fixtures', 'vr-repo.json');
-const refresh = process.argv.includes('--refresh-repo-fixture');
+const refreshArg = process.argv.find((a) => a === '--refresh-repo-fixture' || a.startsWith('--refresh-repo-fixture='));
+const refresh = Boolean(refreshArg);
+const refreshRef = refreshArg?.split('=')[1] || 'HEAD';
 
 // content/ is the knowledge base under test; everything else is pinned.
 const isLive = (p) => p === 'content' || p.startsWith('content/');
@@ -47,7 +56,7 @@ class PinnedSource extends FileSystemSource {
     this.pin = pin;
   }
   async walk() {
-    return this.pin.tree.map((e) => ({ ...e }));
+    return [...this.pin.tree.map((e) => ({ ...e })), ...walkContent()].sort((a, b) => a.path.localeCompare(b.path));
   }
   async read(p) {
     const text = await this.readSafe(p);
@@ -62,11 +71,57 @@ class PinnedSource extends FileSystemSource {
   }
 }
 
+/** Live content/ entries, with FileSystemSource.walk()'s skip rules. */
+function walkContent() {
+  const out = [{ path: 'content', type: 'tree' }];
+  const visit = (rel) => {
+    for (const entry of readdirSync(join(root, rel), { withFileTypes: true })) {
+      if (entry.name.startsWith('.')) continue;
+      const path = `${rel}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules' || entry.name === 'dist') continue;
+        out.push({ path, type: 'tree' });
+        visit(path);
+      } else if (entry.isFile()) {
+        out.push({ path, type: 'blob' });
+      }
+    }
+  };
+  visit('content');
+  return out;
+}
+
+/** Fail loudly if the engine read the repo outside content/ without the pin. */
+function checkPin(manifest, pin) {
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const tree = manifest.tree.filter((e) => !isLive(e.path)).map(({ path, type }) => ({ path, type }));
+  const model = manifest.contentModel;
+  const reads = {
+    ...manifest.structuralFiles,
+    ...manifest.nodemapFiles,
+    ...Object.fromEntries(Object.entries(model?.files ?? {}).map(([p, text]) => [`${model.root}/${p}`, text])),
+    'README.md': manifest.readme,
+    'nodemap.yaml': manifest.nodemapRaw,
+    'structured-node-map.yaml': manifest.structuredNodeMapRaw,
+  };
+  const off = [
+    !same(tree, pin.tree) && 'tree',
+    Object.entries(reads).some(([p, text]) => !isLive(p) && pin.readFile(p) !== text) && 'file reads',
+    Object.entries(manifest.nodemapDirs ?? {}).some(([d, list]) => !same(list, pin.listDir(d))) && 'nodemap directories',
+  ].filter(Boolean);
+  if (off.length) {
+    throw new Error(
+      `[vr-manifest] the repo pin was bypassed: ${off.join(', ')} differ from ${repoFixture}. ` +
+        'The engine may have renamed a FileSystemSource method PinnedSource overrides.',
+    );
+  }
+}
+
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf-8', maxBuffer: 64 << 20 });
 
-/** Pin from the tracked files at HEAD, recording what the manifest reads. */
+/** Pin from the tracked files at refreshRef, recording what the manifest reads. */
 function pinFromGit() {
-  const entries = git('ls-tree', '-r', '-t', '-z', '--format=%(objecttype) %(objectsize) %(path)', 'HEAD')
+  const entries = git('ls-tree', '-r', '-t', '-z', '--format=%(objecttype) %(objectsize) %(path)', refreshRef)
     .split('\0').filter(Boolean).map((line) => {
       const [type, size, ...rest] = line.split(' ');
       return { type, size, path: rest.join(' ') };
@@ -80,6 +135,7 @@ function pinFromGit() {
     return !dirs.some((n) => n === 'node_modules' || n === 'dist');
   });
   const tree = walked
+    .filter(({ path }) => !isLive(path))
     .map(({ path, type }) => ({ path, type: type === 'blob' ? 'blob' : 'tree' }))
     .sort((a, b) => a.path.localeCompare(b.path));
   const blobs = new Map(walked.filter((e) => e.type === 'blob').map((e) => [e.path, Number(e.size)]));
@@ -91,7 +147,7 @@ function pinFromGit() {
     dirs,
     readFile(p) {
       if (!blobs.has(p)) return null;
-      return (files[p] = git('show', `HEAD:${p}`));
+      return (files[p] = git('show', `${refreshRef}:${p}`));
     },
     listDir(dir) {
       const listed = entries
@@ -143,9 +199,10 @@ try {
     // Fixed stamp so two runs produce byte-identical manifests.
     generatedAt: '2026-01-01T00:00:00.000Z',
   });
+  checkPin(manifest, pin);
   if (refresh) {
     const sorted = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
-    const commit = git('rev-parse', 'HEAD').trim();
+    const commit = git('rev-parse', refreshRef).trim();
     writeFileSync(
       repoFixture,
       JSON.stringify({ commit, tree: pin.tree, files: sorted(pin.files), dirs: sorted(pin.dirs) }, null, 2) + '\n',
