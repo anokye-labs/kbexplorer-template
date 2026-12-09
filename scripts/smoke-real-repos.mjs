@@ -135,7 +135,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Per-repo transport-level health, reset before each repo's load. */
 function freshStats() {
-  return { requests: 0, retries: 0, rateLimited: 0, serverErrors: 0, networkErrors: 0, hosts: {} };
+  return { requests: 0, retries: 0, rateLimited: 0, serverErrors: 0, networkErrors: 0, hosts: {}, apiTimedOut: null };
 }
 let stats = freshStats();
 
@@ -177,6 +177,15 @@ globalThis.fetch = async (input, init = {}) => {
   stats.requests++;
   if (host) stats.hosts[host] = (stats.hosts[host] || 0) + 1;
 
+  // Per-target stop: after one api.github.com timeout, the API is treated as
+  // down for the rest of this target, so later calls fail at once instead of
+  // each waiting out its own 30 s (the engine swallows failures per stage).
+  if (host === API_HOST && stats.apiTimedOut) {
+    stats.networkErrors++;
+    console.log(`  ! skipped, api.github.com already timed out for this target: ${url}`);
+    throw new Error(`skipped after earlier api.github.com timeout (${stats.apiTimedOut}): ${url}`);
+  }
+
   let lastErr;
   for (let attempt = 1; attempt <= MAX_FETCH_ATTEMPTS; attempt++) {
     const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
@@ -209,7 +218,10 @@ globalThis.fetch = async (input, init = {}) => {
       if (timeout.aborted) {
         // Fail fast: a hung call is not retried.
         console.log(`  ! fetch timed out after ${FETCH_TIMEOUT_MS / 1000}s: ${url}`);
-        if (host === API_HOST) stats.networkErrors++;
+        if (host === API_HOST) {
+          stats.networkErrors++;
+          stats.apiTimedOut ??= url;
+        }
         throw new Error(`fetch timed out after ${FETCH_TIMEOUT_MS / 1000}s: ${url}`, { cause: err });
       }
       lastErr = err;
