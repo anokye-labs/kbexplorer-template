@@ -118,6 +118,13 @@ const API_HOST = 'api.github.com';
 const MAX_FETCH_ATTEMPTS = 4;            // 1 try + 3 retries
 const RETRY_BASE_DELAY_MS = 400;
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+// A call that hangs fails after this long and names its URL, instead of
+// sitting silent until the job's timeout-minutes cancels the run.
+const FETCH_TIMEOUT_MS = 30_000;
+// Honour Retry-After up to this many seconds. A host asking for longer gets
+// its response back unretried (non-GitHub hosts are soft failures already).
+const MAX_RETRY_AFTER_S = 30;
+const HEARTBEAT_MS = 30_000;
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '';
@@ -147,6 +154,16 @@ function isPrimaryRateLimit(res) {
 }
 
 const realFetch = globalThis.fetch;
+// In-flight calls, so a long wait shows up in the log with its URL.
+const inflight = new Map();
+let fetchSeq = 0;
+setInterval(() => {
+  if (inflight.size === 0) return;
+  const now = Date.now();
+  const calls = [...inflight.values()].map(([u, t]) => `${Math.round((now - t) / 1000)}s ${u}`);
+  console.log(`  … waiting on ${inflight.size} call(s): ${calls.slice(0, 5).join(' | ')}`);
+}, HEARTBEAT_MS).unref();
+
 globalThis.fetch = async (input, init = {}) => {
   const url = typeof input === 'string' ? input : (input?.url ?? String(input));
   let host = '';
@@ -162,14 +179,22 @@ globalThis.fetch = async (input, init = {}) => {
 
   let lastErr;
   for (let attempt = 1; attempt <= MAX_FETCH_ATTEMPTS; attempt++) {
+    const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+    const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+    const id = ++fetchSeq;
+    inflight.set(id, [url, Date.now()]);
     try {
-      const res = await realFetch(url, { ...init, headers });
+      const res = await realFetch(url, { ...init, headers, signal });
       const retryable = RETRYABLE_STATUS.has(res.status) || isSecondaryRateLimit(res);
       if (retryable && attempt < MAX_FETCH_ATTEMPTS) {
-        stats.retries++;
         const retryAfter = Number(res.headers.get('Retry-After'));
-        await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : RETRY_BASE_DELAY_MS * attempt);
-        continue;
+        if (Number.isFinite(retryAfter) && retryAfter > MAX_RETRY_AFTER_S) {
+          console.log(`  ! ${res.status} Retry-After ${retryAfter}s > ${MAX_RETRY_AFTER_S}s, not retrying: ${url}`);
+        } else {
+          stats.retries++;
+          await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : RETRY_BASE_DELAY_MS * attempt);
+          continue;
+        }
       }
       // Record unrecoverable transport-health problems (404/304 are normal and
       // ignored). Scope health to api.github.com ONLY: a third-party provider
@@ -181,6 +206,12 @@ globalThis.fetch = async (input, init = {}) => {
       }
       return res;
     } catch (err) {
+      if (timeout.aborted) {
+        // Fail fast: a hung call is not retried.
+        console.log(`  ! fetch timed out after ${FETCH_TIMEOUT_MS / 1000}s: ${url}`);
+        if (host === API_HOST) stats.networkErrors++;
+        throw new Error(`fetch timed out after ${FETCH_TIMEOUT_MS / 1000}s: ${url}`, { cause: err });
+      }
       lastErr = err;
       if (attempt < MAX_FETCH_ATTEMPTS) {
         stats.retries++;
@@ -189,6 +220,8 @@ globalThis.fetch = async (input, init = {}) => {
       }
       if (host === API_HOST) stats.networkErrors++;
       throw err;
+    } finally {
+      inflight.delete(id);
     }
   }
   throw lastErr;
