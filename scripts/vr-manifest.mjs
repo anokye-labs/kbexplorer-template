@@ -12,12 +12,19 @@
  * GitHub data comes from the static twin (twins/github/server.js) on a
  * loopback port. Mirrors e2e/full-loop/global-setup.mts.
  *
+ * The repo side is pinned too. The engine turns the local file tree into
+ * graph nodes, so one added test file used to move the pictures. Every repo
+ * read outside content/ (the file list, nodemap and structural files, README,
+ * content-model) comes from twins/github/fixtures/vr-repo.json, built from
+ * the tracked files at a commit. content/ is still read live.
+ *
  *   node scripts/vr-manifest.mjs
+ *   node scripts/vr-manifest.mjs --refresh-repo-fixture   # rebuild vr-repo.json from HEAD
  *
  * Env: VR_TWIN_PORT (default 3561).
  */
 
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +34,84 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const port = Number(process.env.VR_TWIN_PORT ?? 3561);
 const base = `http://localhost:${port}`;
 const out = resolve(root, 'src', 'generated', 'repo-manifest.json');
+const repoFixture = resolve(root, 'twins', 'github', 'fixtures', 'vr-repo.json');
+const refresh = process.argv.includes('--refresh-repo-fixture');
+
+// content/ is the knowledge base under test; everything else is pinned.
+const isLive = (p) => p === 'content' || p.startsWith('content/');
+
+/** FileSystemSource whose file list and non-content reads come from a pin. */
+class PinnedSource extends FileSystemSource {
+  constructor(rootDir, options, pin) {
+    super(rootDir, options);
+    this.pin = pin;
+  }
+  async walk() {
+    return this.pin.tree.map((e) => ({ ...e }));
+  }
+  async read(p) {
+    const text = await this.readSafe(p);
+    if (text === null) throw new Error(`[vr-manifest] ${p} is not in ${repoFixture}`);
+    return text;
+  }
+  async readSafe(p) {
+    return isLive(p) ? super.readSafe(p) : this.pin.readFile(p);
+  }
+  async listNodemapDir(dir) {
+    return this.pin.listDir(dir);
+  }
+}
+
+const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf-8', maxBuffer: 64 << 20 });
+
+/** Pin from the tracked files at HEAD, recording what the manifest reads. */
+function pinFromGit() {
+  const entries = git('ls-tree', '-r', '-t', '-z', '--format=%(objecttype) %(objectsize) %(path)', 'HEAD')
+    .split('\0').filter(Boolean).map((line) => {
+      const [type, size, ...rest] = line.split(' ');
+      return { type, size, path: rest.join(' ') };
+    });
+  // Same rules as FileSystemSource.walk(): skip dot-names except .github and
+  // node_modules/dist directories. A submodule checks out as an empty directory.
+  const walked = entries.filter(({ path, type }) => {
+    const parts = path.split('/');
+    if (parts.some((n) => n.startsWith('.') && n !== '.github')) return false;
+    const dirs = type === 'blob' ? parts.slice(0, -1) : parts;
+    return !dirs.some((n) => n === 'node_modules' || n === 'dist');
+  });
+  const tree = walked
+    .map(({ path, type }) => ({ path, type: type === 'blob' ? 'blob' : 'tree' }))
+    .sort((a, b) => a.path.localeCompare(b.path));
+  const blobs = new Map(walked.filter((e) => e.type === 'blob').map((e) => [e.path, Number(e.size)]));
+  const files = {};
+  const dirs = {};
+  return {
+    tree,
+    files,
+    dirs,
+    readFile(p) {
+      if (!blobs.has(p)) return null;
+      return (files[p] = git('show', `HEAD:${p}`));
+    },
+    listDir(dir) {
+      const listed = entries
+        .filter((e) => e.path.startsWith(`${dir}/`) && !e.path.slice(dir.length + 1).includes('/'))
+        .filter((e) => !e.path.slice(dir.length + 1).startsWith('.'))
+        .map((e) => (e.type === 'blob' ? { path: e.path, type: 'blob', size: Number(e.size) } : { path: e.path, type: 'tree' }))
+        .sort((a, b) => a.path.localeCompare(b.path));
+      return (dirs[dir] = listed);
+    },
+  };
+}
+
+function pinFromFixture() {
+  const fx = JSON.parse(readFileSync(repoFixture, 'utf-8'));
+  return {
+    tree: fx.tree,
+    readFile: (p) => fx.files[p] ?? null,
+    listDir: (dir) => fx.dirs[dir] ?? [],
+  };
+}
 
 const twin = spawn(process.execPath, [resolve(root, 'twins', 'github', 'server.js')], {
   env: { ...process.env, TWIN_PORT: String(port) },
@@ -51,12 +136,23 @@ try {
     { VITE_GH_API_BASE: base, GITHUB_TOKEN: 'vr-twin' },
   );
   const configRaw = readFileSync(resolve(root, 'content', 'config.yaml'), 'utf-8');
-  const manifest = await buildManifest(new FileSystemSource(root, { contentPath: 'content' }), {
+  const pin = refresh ? pinFromGit() : pinFromFixture();
+  const manifest = await buildManifest(new PinnedSource(root, { contentPath: 'content' }, pin), {
     configRaw,
     augmentFrom,
     // Fixed stamp so two runs produce byte-identical manifests.
     generatedAt: '2026-01-01T00:00:00.000Z',
   });
+  if (refresh) {
+    const sorted = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
+    const commit = git('rev-parse', 'HEAD').trim();
+    writeFileSync(
+      repoFixture,
+      JSON.stringify({ commit, tree: pin.tree, files: sorted(pin.files), dirs: sorted(pin.dirs) }, null, 2) + '\n',
+      'utf-8',
+    );
+    console.log(`[vr-manifest] pinned ${pin.tree.length} tree entries, ${Object.keys(pin.files).length} files from ${commit} -> ${repoFixture}`);
+  }
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, JSON.stringify(manifest, null, 2), 'utf-8');
   console.log(`[vr-manifest] ${manifest.issues?.length ?? 0} issues from twin fixtures -> ${out}`);
