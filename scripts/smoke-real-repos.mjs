@@ -147,6 +147,8 @@ function isPrimaryRateLimit(res) {
 }
 
 const realFetch = globalThis.fetch;
+const inflight = new Map(); let seq=0;
+setInterval(()=>{const now=Date.now(); console.log(`HEARTBEAT ${new Date().toISOString()} inflight=${inflight.size} ${[...inflight.values()].map(([u,t])=>`${Math.round((now-t)/1000)}s ${u}`).slice(0,5).join(' | ')} heapMB=${Math.round(process.memoryUsage().heapUsed/1e6)}`);},30000).unref();
 globalThis.fetch = async (input, init = {}) => {
   const url = typeof input === 'string' ? input : (input?.url ?? String(input));
   let host = '';
@@ -163,7 +165,8 @@ globalThis.fetch = async (input, init = {}) => {
   let lastErr;
   for (let attempt = 1; attempt <= MAX_FETCH_ATTEMPTS; attempt++) {
     try {
-      const res = await realFetch(url, { ...init, headers });
+      const t0=Date.now(); const id=++seq; inflight.set(id,[url.replace('https://api.github.com',''),t0]); let res; try { res = await realFetch(url, { ...init, headers }); } finally { inflight.delete(id); }
+      console.log(`TRACE ${new Date().toISOString()} ${Date.now()-t0}ms ${res.status} rem=${res.headers.get('x-ratelimit-remaining')} used=${res.headers.get('x-ratelimit-used')} reset=${res.headers.get('x-ratelimit-reset')} ra=${res.headers.get('retry-after')} ${url.replace('https://api.github.com','')}`);
       const retryable = RETRYABLE_STATUS.has(res.status) || isSecondaryRateLimit(res);
       if (retryable && attempt < MAX_FETCH_ATTEMPTS) {
         stats.retries++;
