@@ -84,9 +84,12 @@ jobs:
       - name: Typecheck
         run: npx tsc -b
 
-      # Tier 1: Unit tests
-      - name: Run unit tests
-        run: npm test
+      - name: Lint
+        run: npm run lint
+
+      # Tier 1: Unit tests with enforced coverage thresholds (vitest.config.ts)
+      - name: Run unit tests with coverage
+        run: npm run coverage
 
       # Tier 2: Graph validation
       - name: Validate graph
