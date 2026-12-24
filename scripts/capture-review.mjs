@@ -359,7 +359,12 @@ async function main() {
             // state (e.g. the full-screen MAP overlay opened for the
             // constellation surface) would otherwise leak into every
             // subsequent capture and mislabel the surface.
+            // Park the pointer off-page too: a click from an earlier surface
+            // (the MAP button for constellation) leaves the mouse over the
+            // same spot, and older Chromium kept that :hover across
+            // navigations, which froze a hovered button into the baselines.
             const targetUrl = `${baseUrl}${surface.url}`;
+            await page.mouse.move(-1, -1);
             await page.goto('about:blank');
             await page.goto(targetUrl, { waitUntil: 'networkidle', timeout: 25000 });
 
