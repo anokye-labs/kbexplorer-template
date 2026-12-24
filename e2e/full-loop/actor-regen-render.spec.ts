@@ -6,22 +6,22 @@ import { fileURLToPath } from 'node:url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 /**
- * Full-loop deployment scenario: actor → twin → CLI regen → app render → verify.
+ * Full-loop deployment scenario: actor → twin → manifest regen → app render → verify.
  *
  * What this proves
  * ───────────────
  * The mutation committed by an actor to a GitHub twin is faithfully reflected
- * in the app after the CLI regenerates the manifest. This is the end-to-end
+ * in the app after the manifest is regenerated. This is the end-to-end
  * shape of a real deployment:
  *
  *   actor mutates twin
- *     → CLI generates manifest from twin  (KBEXPLORER_GH_API_BASE)
+ *     → engine buildManifest() reads the twin  (KBEXPLORER_GH_API_BASE)
  *     → app serves in local mode          (VITE_KB_LOCAL=true, pre-built manifest)
  *     → browser renders the new node
  *
  * Substrate (this run): the in-process mutable GitHub twin in global-setup.mts
  * (startMutableTwin). The "actor mutation" injects an item into that twin's
- * in-memory state before the CLI regen — architecturally identical to the Gitea
+ * in-memory state before the manifest regen — architecturally identical to the Gitea
  * actor path but backed by canned fixtures rather than Podman+Gitea.
  *
  * Deferred gap
@@ -48,7 +48,7 @@ function readSentinelTitle(): string {
   return state.sentinelTitle;
 }
 
-test.describe('Full-loop: actor → twin → CLI regen → app render → verify', () => {
+test.describe('Full-loop: actor → twin → manifest regen → app render → verify', () => {
   let sentinelTitle: string;
 
   test.beforeAll(() => {
@@ -77,8 +77,8 @@ test.describe('Full-loop: actor → twin → CLI regen → app render → verify
     expect(text).toContain(sentinelTitle);
   });
 
-  test('manifest generatedAt is recent (CLI actually ran during this test session)', async () => {
-    // Confirm the manifest file is fresh — i.e. the CLI generated it during the
+  test('manifest generatedAt is recent (manifest regen actually ran during this test session)', async () => {
+    // Confirm the manifest file is fresh — i.e. global setup generated it during the
     // globalSetup of this session and not from a stale prior run.
     const manifestPath = resolve(REPO_ROOT, 'src', 'generated', 'repo-manifest.json');
     const raw = readFileSync(manifestPath, 'utf-8');
