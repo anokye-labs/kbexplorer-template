@@ -84,9 +84,12 @@ jobs:
       - name: Typecheck
         run: npx tsc -b
 
-      # Tier 1: Unit tests
-      - name: Run unit tests
-        run: npm test
+      - name: Lint
+        run: npm run lint
+
+      # Tier 1: Unit tests with enforced coverage thresholds (vitest.config.ts)
+      - name: Run unit tests with coverage
+        run: npm run coverage
 
       # Tier 2: Graph validation
       - name: Validate graph
@@ -117,7 +120,7 @@ jobs:
 
       - name: Upload Playwright report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: playwright-report
           path: playwright-report/
