@@ -81,6 +81,16 @@ describe('cross-repo smoke transport', () => {
     expect(stats.rateLimited).toBe(1);
   });
 
+  it('counts a secondary-limit 403 described in the body without retry-after', async () => {
+    const stats = freshStats();
+    const fetch = createSmokeFetch(async () => Response.json(
+      { message: 'You have exceeded a secondary rate limit. Please wait a few minutes.' },
+      { status: 403, headers: { 'X-RateLimit-Remaining': '42' } },
+    ), () => stats);
+    await fetch('https://api.github.com/repos/example/repo');
+    expect(stats.rateLimited).toBe(1);
+  });
+
   it('does not count a rate limit that succeeds on retry', async () => {
     const stats = freshStats();
     const realFetch = vi.fn()

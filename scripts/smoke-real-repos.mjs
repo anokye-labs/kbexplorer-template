@@ -139,13 +139,16 @@ export function freshStats() {
 }
 let stats = freshStats();
 
-/** Is this a secondary/abuse rate-limit response (403/429 asking us to wait)? */
-function isSecondaryRateLimit(res) {
+/** Is this a secondary/abuse rate-limit response? */
+function isSecondaryRateLimit(res, body) {
   if (res.status === 429) return true;
-  // GitHub signals a secondary/abuse limit with a 403 carrying a Retry-After
-  // hint. (We deliberately don't body-sniff: that needs res.clone() + async and
-  // the status/Retry-After signal is sufficient for a bounded retry.)
   if (res.status === 403 && res.headers.get('Retry-After')) return true;
+  if (res.status === 403 && body) {
+    try {
+      const { message } = JSON.parse(new TextDecoder().decode(body));
+      return typeof message === 'string' && /secondary rate limit|abuse detection/i.test(message);
+    } catch { /* not a GitHub JSON error */ }
+  }
   return false;
 }
 /** Is this a primary rate-limit exhaustion (403 with remaining=0)? */
@@ -203,13 +206,13 @@ export function createSmokeFetch(realFetch, getStats, options = {}) {
       }
       // Fetch resolves at headers; keep the timeout and heartbeat active until
       // the body finishes, without consuming the response returned to callers.
-      await res.clone().arrayBuffer();
+      const body = await res.clone().arrayBuffer();
       // Record unrecoverable transport-health problems (404/304 are normal and
       // ignored). Scope health to api.github.com ONLY: a third-party provider
       // host (e.g. en.wikipedia.org via the template's WikipediaProvider) having
       // a hiccup must NOT red the GitHub-path smoke.
       if (host === API_HOST) {
-        if (isPrimaryRateLimit(res) || isSecondaryRateLimit(res)) stats.rateLimited++;
+        if (isPrimaryRateLimit(res) || isSecondaryRateLimit(res, body)) stats.rateLimited++;
         else if (res.status >= 500) stats.serverErrors++;
       }
       return res;
