@@ -134,7 +134,7 @@ const logPath = process.env.SMOKE_LOG || resolve(root, 'cross-real-repo-smoke.js
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Per-repo transport-level health, reset before each repo's load. */
-function freshStats() {
+export function freshStats() {
   return { requests: 0, retries: 0, rateLimited: 0, serverErrors: 0, networkErrors: 0, hosts: {}, apiTimedOut: null };
 }
 let stats = freshStats();
@@ -153,18 +153,14 @@ function isPrimaryRateLimit(res) {
   return res.status === 403 && res.headers.get('X-RateLimit-Remaining') === '0';
 }
 
-const realFetch = globalThis.fetch;
 // In-flight calls, so a long wait shows up in the log with its URL.
 const inflight = new Map();
 let fetchSeq = 0;
-setInterval(() => {
-  if (inflight.size === 0) return;
-  const now = Date.now();
-  const calls = [...inflight.values()].map(([u, t]) => `${Math.round((now - t) / 1000)}s ${u}`);
-  console.log(`  … waiting on ${inflight.size} call(s): ${calls.slice(0, 5).join(' | ')}`);
-}, HEARTBEAT_MS).unref();
 
-globalThis.fetch = async (input, init = {}) => {
+export function createSmokeFetch(realFetch, getStats, options = {}) {
+  const { timeoutMs = FETCH_TIMEOUT_MS, maxAttempts = MAX_FETCH_ATTEMPTS, inflight: pending = inflight } = options;
+  return async (input, init = {}) => {
+  const stats = getStats();
   const url = typeof input === 'string' ? input : (input?.url ?? String(input));
   let host = '';
   try { host = new URL(url).host; } catch { /* opaque */ }
@@ -187,15 +183,15 @@ globalThis.fetch = async (input, init = {}) => {
   }
 
   let lastErr;
-  for (let attempt = 1; attempt <= MAX_FETCH_ATTEMPTS; attempt++) {
-    const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const timeout = AbortSignal.timeout(timeoutMs);
     const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
     const id = ++fetchSeq;
-    inflight.set(id, [url, Date.now()]);
+    pending.set(id, [url, Date.now()]);
     try {
       const res = await realFetch(url, { ...init, headers, signal });
       const retryable = RETRYABLE_STATUS.has(res.status) || isSecondaryRateLimit(res);
-      if (retryable && attempt < MAX_FETCH_ATTEMPTS) {
+      if (retryable && attempt < maxAttempts) {
         const retryAfter = Number(res.headers.get('Retry-After'));
         if (Number.isFinite(retryAfter) && retryAfter > MAX_RETRY_AFTER_S) {
           console.log(`  ! ${res.status} Retry-After ${retryAfter}s > ${MAX_RETRY_AFTER_S}s, not retrying: ${url}`);
@@ -205,27 +201,30 @@ globalThis.fetch = async (input, init = {}) => {
           continue;
         }
       }
+      // Fetch resolves at headers; keep the timeout and heartbeat active until
+      // the body finishes, without consuming the response returned to callers.
+      await res.clone().arrayBuffer();
       // Record unrecoverable transport-health problems (404/304 are normal and
       // ignored). Scope health to api.github.com ONLY: a third-party provider
       // host (e.g. en.wikipedia.org via the template's WikipediaProvider) having
       // a hiccup must NOT red the GitHub-path smoke.
       if (host === API_HOST) {
-        if (isPrimaryRateLimit(res)) stats.rateLimited++;
+        if (isPrimaryRateLimit(res) || isSecondaryRateLimit(res)) stats.rateLimited++;
         else if (res.status >= 500) stats.serverErrors++;
       }
       return res;
     } catch (err) {
       if (timeout.aborted) {
         // Fail fast: a hung call is not retried.
-        console.log(`  ! fetch timed out after ${FETCH_TIMEOUT_MS / 1000}s: ${url}`);
+        console.log(`  ! fetch timed out after ${timeoutMs / 1000}s: ${url}`);
         if (host === API_HOST) {
           stats.networkErrors++;
           stats.apiTimedOut ??= url;
         }
-        throw new Error(`fetch timed out after ${FETCH_TIMEOUT_MS / 1000}s: ${url}`, { cause: err });
+        throw new Error(`fetch timed out after ${timeoutMs / 1000}s: ${url}`, { cause: err });
       }
       lastErr = err;
-      if (attempt < MAX_FETCH_ATTEMPTS) {
+      if (attempt < maxAttempts) {
         stats.retries++;
         await sleep(RETRY_BASE_DELAY_MS * attempt);
         continue;
@@ -233,11 +232,12 @@ globalThis.fetch = async (input, init = {}) => {
       if (host === API_HOST) stats.networkErrors++;
       throw err;
     } finally {
-      inflight.delete(id);
+      pending.delete(id);
     }
   }
   throw lastErr;
-};
+  };
+}
 
 // ── Invariant checks ───────────────────────────────────────────────────────
 /** A loopback / mock host is the tell-tale of a GitHub *twin*, not the real API. */
@@ -245,7 +245,7 @@ function isLoopbackHost(host) {
   return /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[?::1\]?)(:|$)/i.test(host);
 }
 
-function checkRepo(graph, getHubNodeId, expect, repoStats) {
+export function checkRepo(graph, getHubNodeId, expect, repoStats) {
   const ids = new Set(graph.nodes.map((n) => n.id));
   const issueNodes = graph.nodes.filter((n) => n.source?.type === 'issue').length;
   const releaseNodes = graph.nodes.filter((n) => n.source?.type === 'release').length;
@@ -283,6 +283,13 @@ function checkRepo(graph, getHubNodeId, expect, repoStats) {
 
 // ── Main ───────────────────────────────────────────────────────────────────
 async function main() {
+  setInterval(() => {
+    if (inflight.size === 0) return;
+    const now = Date.now();
+    const calls = [...inflight.values()].map(([u, t]) => `${Math.round((now - t) / 1000)}s ${u}`);
+    console.log(`  … waiting on ${inflight.size} call(s): ${calls.slice(0, 5).join(' | ')}`);
+  }, HEARTBEAT_MS).unref();
+  globalThis.fetch = createSmokeFetch(globalThis.fetch, () => stats);
   const argRepo = (() => {
     const i = process.argv.indexOf('--repo');
     return i >= 0 ? process.argv[i + 1] : (process.env.SMOKE_REPO || '');
@@ -378,7 +385,9 @@ async function main() {
   console.log('✓ All target repositories produced a sane KBGraph over the live GitHub API.');
 }
 
-main().catch((err) => {
-  console.error('Fatal:', err?.stack || err);
-  process.exit(1);
-});
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error('Fatal:', err?.stack || err);
+    process.exit(1);
+  });
+}
