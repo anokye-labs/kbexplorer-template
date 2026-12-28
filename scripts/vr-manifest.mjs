@@ -33,9 +33,10 @@
 
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildManifest, FileSystemSource, GitHubApiSource } from '@anokye-labs/kbexplorer-engine/sources';
+import { parse as parseYaml } from 'yaml';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const port = Number(process.env.VR_TWIN_PORT ?? 3561);
@@ -48,6 +49,19 @@ const refreshRef = refreshArg?.split('=')[1] || 'HEAD';
 
 // content/ is the knowledge base under test; everything else is pinned.
 const isLive = (p) => p === 'content' || p.startsWith('content/');
+
+function themePath(configRaw) {
+  let path;
+  try {
+    path = parseYaml(configRaw)?.theme?.themesFile;
+  } catch {
+    return null;
+  }
+  if (!path || typeof path !== 'string' || isAbsolute(path)) return null;
+  const rel = relative(root, resolve(root, path));
+  if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null;
+  return rel.split('\\').join('/');
+}
 
 /** FileSystemSource whose file list and non-content reads come from a pin. */
 class PinnedSource extends FileSystemSource {
@@ -67,7 +81,11 @@ class PinnedSource extends FileSystemSource {
     return isLive(p) ? super.readSafe(p) : this.pin.readFile(p);
   }
   async listNodemapDir(dir) {
-    return this.pin.listDir(dir);
+    return isLive(dir) ? super.listNodemapDir(dir) : this.pin.listDir(dir);
+  }
+  async resolveThemeFileRaw() {
+    const path = themePath(await this.readConfigRaw());
+    return path ? this.readSafe(path) : null;
   }
 }
 
@@ -101,13 +119,17 @@ function checkPin(manifest, pin) {
     ...manifest.nodemapFiles,
     ...Object.fromEntries(Object.entries(model?.files ?? {}).map(([p, text]) => [`${model.root}/${p}`, text])),
     'README.md': manifest.readme,
-    'nodemap.yaml': manifest.nodemapRaw,
-    'structured-node-map.yaml': manifest.structuredNodeMapRaw,
   };
+  const mapMatches = (name, value) =>
+    (pin.readFile(`${name}.yaml`) ?? pin.readFile(`${name}.yml`)) === (value ?? null);
+  const theme = themePath(manifest.configRaw);
   const off = [
     !same(tree, pin.tree) && 'tree',
-    Object.entries(reads).some(([p, text]) => !isLive(p) && pin.readFile(p) !== text) && 'file reads',
-    Object.entries(manifest.nodemapDirs ?? {}).some(([d, list]) => !same(list, pin.listDir(d))) && 'nodemap directories',
+    (Object.entries(reads).some(([p, text]) => !isLive(p) && pin.readFile(p) !== text) ||
+      !mapMatches('nodemap', manifest.nodemapRaw) ||
+      !mapMatches('structured-node-map', manifest.structuredNodeMapRaw) ||
+      (theme && !isLive(theme) && (pin.readFile(theme) || null) !== (manifest.themeFileRaw ?? null))) && 'file reads',
+    Object.entries(manifest.nodemapDirs ?? {}).some(([d, list]) => !isLive(d) && !same(list, pin.listDir(d))) && 'nodemap directories',
   ].filter(Boolean);
   if (off.length) {
     throw new Error(
@@ -170,18 +192,33 @@ function pinFromFixture() {
 }
 
 const twin = spawn(process.execPath, [resolve(root, 'twins', 'github', 'server.js')], {
-  env: { ...process.env, TWIN_PORT: String(port) },
-  stdio: ['ignore', 'inherit', 'inherit'],
+  env: { ...process.env, TWIN_PORT: String(port), TWIN_SCENARIO: '' },
+  stdio: ['ignore', 'pipe', 'inherit'],
 });
+twin.stdout.pipe(process.stdout);
 
-async function waitForTwin() {
-  for (let i = 0; i < 50; i++) {
-    try {
-      if ((await fetch(`${base}/health`)).ok) return;
-    } catch { /* not up yet */ }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error(`GitHub twin did not start on ${base}`);
+function waitForTwin() {
+  return new Promise((resolve, reject) => {
+    let output = '';
+    const timeout = setTimeout(() => finish(new Error(`GitHub twin did not start on ${base}`)), 5000);
+    function finish(error) {
+      clearTimeout(timeout);
+      twin.off('error', onError);
+      twin.off('exit', onExit);
+      twin.stdout.off('data', onData);
+      if (error) reject(error);
+      else resolve();
+    }
+    function onError(error) { finish(error); }
+    function onExit(code) { finish(new Error(`GitHub twin exited before listening (code ${code})`)); }
+    function onData(chunk) {
+      output += chunk;
+      if (output.includes(`[twin] Serving on http://localhost:${port}`)) finish();
+    }
+    twin.on('error', onError);
+    twin.on('exit', onExit);
+    twin.stdout.on('data', onData);
+  });
 }
 
 try {

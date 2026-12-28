@@ -263,10 +263,10 @@ baseline images stored in `review/baselines/`. Uses `pixelmatch` (tolerance
 0.1 per channel, fail gate: > 0.5% differing pixels) so minor anti-aliasing
 variance between environments is tolerated while real layout shifts fail.
 
-**Twin used:** None at test time. The app is built in local mode
-(`VITE_KB_LOCAL=true`) from a generated manifest and served via `vite preview`
-on port 4173. The capture script (`scripts/capture-review.mjs`) boots its own
-Playwright/Chromium session.
+**Twin used:** The static GitHub twin provides fixture data when generating the
+manifest. The app is built in local mode (`VITE_KB_LOCAL=true`) and served via
+`vite preview` on port 4173. The capture script (`scripts/capture-review.mjs`)
+boots its own Playwright/Chromium session.
 
 **Where it runs:** Nightly at **05:15 UTC** (`visual-regression.yml` schedule)
 and on-demand via `workflow_dispatch`. Never on the PR gate.
@@ -274,21 +274,14 @@ and on-demand via `workflow_dispatch`. Never on the PR gate.
 **How to run locally:**
 
 ```bash
-npm run capture:review          # build + capture all surfaces
-npm run verify:visual           # diff captures vs review/baselines/
-
-# Skip the build if dist/ is current:
+node scripts/vr-manifest.mjs
+VITE_KB_LOCAL=true VITE_KB_SKIP_REGEN=1 npx vite build
 npm run capture:review -- --skip-build
 npm run verify:visual
-
-# Promote captures to new baselines (after an intentional design change):
-npm run capture:review -- --update-baselines
-git add review/baselines
-git commit -m "chore(review): update visual baselines"
-
-# Convenience alias (same as --update-baselines):
-npm run update:baselines
 ```
+
+For intentional baseline updates, dispatch the Visual Regression workflow with
+`update_baselines=true`, then download, review, and commit its baseline artifact.
 
 **Artifacts** (uploaded by `visual-regression.yml`):
 - `review-screenshots-<run>` — fresh captures

@@ -1,0 +1,126 @@
+import { execFile } from 'node:child_process';
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+const exec = promisify(execFile);
+const root = resolve(import.meta.dirname, '..');
+let dir;
+let server;
+
+async function listen(handler = (_req, res) => res.end('OK')) {
+  const instance = createServer(handler);
+  await new Promise((resolve) => instance.listen(0, '127.0.0.1', resolve));
+  return instance;
+}
+
+async function run(env = {}) {
+  const available = server ?? await listen();
+  const port = available.address().port;
+  if (!server) await new Promise((resolve) => available.close(resolve));
+  return exec(process.execPath, [join(dir, 'scripts/vr-manifest.mjs')], {
+    env: { ...process.env, VR_TWIN_PORT: String(port), ...env },
+    timeout: 15000,
+  });
+}
+
+async function manifest() {
+  return JSON.parse(await readFile(join(dir, 'src/generated/repo-manifest.json'), 'utf8'));
+}
+
+async function fixture(files = {}) {
+  const tree = Object.keys(files).sort().map((path) => ({ path, type: 'blob' }));
+  await writeFile(join(dir, 'twins/github/fixtures/vr-repo.json'), JSON.stringify({ tree, files, dirs: {} }));
+}
+
+describe('visual regression manifest fixture isolation', () => {
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'vr-manifest-'));
+    await mkdir(join(dir, 'scripts'), { recursive: true });
+    await mkdir(join(dir, 'content/guides'), { recursive: true });
+    await mkdir(join(dir, 'twins/github'), { recursive: true });
+    await cp(join(root, 'scripts/vr-manifest.mjs'), join(dir, 'scripts/vr-manifest.mjs'));
+    await cp(join(root, 'twins/github/server.js'), join(dir, 'twins/github/server.js'));
+    await cp(join(root, 'twins/github/fixtures'), join(dir, 'twins/github/fixtures'), { recursive: true });
+    await cp(join(root, 'twins/github/scenarios'), join(dir, 'twins/github/scenarios'), { recursive: true });
+    await writeFile(join(dir, 'package.json'), '{"type":"module"}');
+    await symlink(join(root, 'node_modules'), join(dir, 'node_modules'), 'dir');
+    await writeFile(join(dir, 'content/config.yaml'), '{}');
+    await fixture();
+  });
+
+  afterEach(async () => {
+    if (server) await new Promise((resolve) => server.close(resolve));
+    server = undefined;
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('uses the pinned theme outside content and live themes inside content', async () => {
+    await fixture({ 'theme.yaml': 'pinned theme' });
+    await writeFile(join(dir, 'theme.yaml'), 'disk theme');
+    await writeFile(join(dir, 'content/config.yaml'), 'theme:\n  themesFile: theme.yaml\n');
+    await run();
+    expect((await manifest()).themeFileRaw).toBe('pinned theme');
+    await writeFile(join(dir, 'content/config.yaml'), 'theme:\n  themesFile: content/theme.yaml\n');
+    await writeFile(join(dir, 'content/theme.yaml'), 'live theme');
+    await run();
+    expect((await manifest()).themeFileRaw).toBe('live theme');
+  });
+
+  it('detects an engine bypass of the pinned theme reader', async () => {
+    await fixture({ 'theme.yaml': 'pinned theme' });
+    await writeFile(join(dir, 'theme.yaml'), 'disk theme');
+    await writeFile(join(dir, 'content/config.yaml'), 'theme:\n  themesFile: theme.yaml\n');
+    const script = join(dir, 'scripts/vr-manifest.mjs');
+    const source = await readFile(script, 'utf8');
+    await writeFile(script, source.replace('async resolveThemeFileRaw() {', 'async renamedThemeReader() {'));
+    await expect(run()).rejects.toMatchObject({ stderr: expect.stringContaining('file reads differ') });
+  });
+
+  it('lists live content nodemap directories', async () => {
+    await fixture({ 'nodemap.yaml': 'nodes:\n  - id: guides\n    directory: content/guides\n' });
+    await writeFile(join(dir, 'content/guides/new.md'), 'new guide');
+    await run();
+    expect((await manifest()).nodemapDirs['content/guides']).toEqual([
+      { path: 'content/guides/new.md', type: 'blob', size: 9 },
+    ]);
+  });
+
+  it.each(['missing', 'yml'])('accepts %s optional maps', async (kind) => {
+    await fixture(kind === 'missing' ? {} : {
+      'nodemap.yml': 'nodes: []',
+      'structured-node-map.yml': 'nodes: []',
+    });
+
+    await run();
+    const result = await manifest();
+    expect(result.nodemapRaw ?? null).toBe(kind === 'missing' ? null : 'nodes: []');
+    expect(result.structuredNodeMapRaw ?? null).toBe(kind === 'missing' ? null : 'nodes: []');
+  });
+
+  it('prefers yaml over yml for both optional maps', async () => {
+    await fixture({
+      'nodemap.yaml': 'nodes: []\n# yaml',
+      'nodemap.yml': 'nodes: []\n# yml',
+      'structured-node-map.yaml': 'nodes: []\n# yaml',
+      'structured-node-map.yml': 'nodes: []\n# yml',
+    });
+    await run();
+    expect((await manifest()).nodemapRaw).toContain('# yaml');
+    expect((await manifest()).structuredNodeMapRaw).toContain('# yaml');
+  });
+
+  it('ignores inherited twin scenarios', async () => {
+    await run({ TWIN_SCENARIO: 'empty-repo' });
+    expect((await manifest()).issues.length).toBeGreaterThan(0);
+  });
+
+  it('fails instead of using an unrelated server on the requested port', async () => {
+    server = await listen();
+    await expect(run()).rejects.toMatchObject({ stderr: expect.stringContaining('EADDRINUSE') });
+    await expect(readFile(join(dir, 'src/generated/repo-manifest.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+});
