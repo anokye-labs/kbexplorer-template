@@ -94,10 +94,13 @@ describe('cross-repo smoke transport', () => {
 
   it('does not count third-party rate limits or ordinary GitHub 403s', async () => {
     const stats = freshStats();
-    const fetch = createSmokeFetch(async (url) => new Response(null, {
-      status: url.includes('wikipedia.org') ? 429 : 403,
-      headers: url.includes('wikipedia.org') ? { 'Retry-After': '31' } : {},
-    }), () => stats);
+    const fetch = createSmokeFetch(async (url) => {
+      const isWikipedia = new URL(url).hostname === 'en.wikipedia.org';
+      return new Response(null, {
+        status: isWikipedia ? 429 : 403,
+        headers: isWikipedia ? { 'Retry-After': '31' } : {},
+      });
+    }, () => stats);
     await fetch('https://en.wikipedia.org/test');
     await fetch('https://api.github.com/repos/example/repo');
     expect(stats.rateLimited).toBe(0);
