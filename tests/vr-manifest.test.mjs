@@ -17,11 +17,11 @@ async function listen(handler = (_req, res) => res.end('OK')) {
   return instance;
 }
 
-async function run(env = {}) {
+async function run(env = {}, args = []) {
   const available = server ?? await listen();
   const port = available.address().port;
   if (!server) await new Promise((resolve) => available.close(resolve));
-  return exec(process.execPath, [join(dir, 'scripts/vr-manifest.mjs')], {
+  return exec(process.execPath, [join(dir, 'scripts/vr-manifest.mjs'), ...args], {
     env: { ...process.env, VR_TWIN_PORT: String(port), ...env },
     timeout: 15000,
   });
@@ -82,11 +82,16 @@ describe('visual regression manifest fixture isolation', () => {
 
   it('lists live content nodemap directories', async () => {
     await fixture({ 'nodemap.yaml': 'nodes:\n  - id: guides\n    directory: content/guides\n' });
+    await run();
+    expect((await manifest()).nodemapDirs['content/guides']).toEqual([]);
     await writeFile(join(dir, 'content/guides/new.md'), 'new guide');
     await run();
     expect((await manifest()).nodemapDirs['content/guides']).toEqual([
       { path: 'content/guides/new.md', type: 'blob', size: 9 },
     ]);
+    await rm(join(dir, 'content/guides/new.md'));
+    await run();
+    expect((await manifest()).nodemapDirs['content/guides']).toEqual([]);
   });
 
   it.each(['missing', 'yml'])('accepts %s optional maps', async (kind) => {
@@ -111,6 +116,21 @@ describe('visual regression manifest fixture isolation', () => {
     await run();
     expect((await manifest()).nodemapRaw).toContain('# yaml');
     expect((await manifest()).structuredNodeMapRaw).toContain('# yaml');
+  });
+
+  it.each(['missing', 'yml'])('refreshes the fixture with %s maps from git', async (kind) => {
+    await exec('git', ['init', '-q'], { cwd: dir });
+    if (kind === 'yml') {
+      await writeFile(join(dir, 'nodemap.yml'), 'nodes: []');
+      await writeFile(join(dir, 'structured-node-map.yml'), 'nodes: []');
+      await exec('git', ['add', 'nodemap.yml', 'structured-node-map.yml'], { cwd: dir });
+    }
+    await exec('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+      'commit', '-q', '--allow-empty', '-m', 'fixture'], { cwd: dir });
+    await run({}, ['--refresh-repo-fixture']);
+    const result = await manifest();
+    expect(result.nodemapRaw ?? null).toBe(kind === 'missing' ? null : 'nodes: []');
+    expect(result.structuredNodeMapRaw ?? null).toBe(kind === 'missing' ? null : 'nodes: []');
   });
 
   it('ignores inherited twin scenarios', async () => {
