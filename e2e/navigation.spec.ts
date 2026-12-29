@@ -14,15 +14,16 @@ test.describe('Navigation', () => {
     await expect(page.locator('.kb-prose')).toBeVisible({ timeout: 10000 });
   });
 
-  test('relocated source references navigate to file nodes', async ({ page }) => {
+  test('relocated source references navigate to legacy file identities', async ({ page }) => {
     await page.goto('/#/node/theme-system', { timeout: 60000 });
     const source = page.locator('.kb-prose .kb-file-link').filter({
       hasText: 'packages/template-atlas/src/hooks/useTheme.ts',
     });
     await expect(source).toBeVisible({ timeout: 10000 });
-    await expect(source).toHaveAttribute('href', '#/node/file-packages%2Ftemplate-atlas%2Fsrc%2Fhooks%2FuseTheme.ts');
+    await expect(source).toHaveAttribute('href', '#/node/file-src%2Fhooks%2FuseTheme.ts');
     await source.click();
-    await expect(page).toHaveURL(/file-packages%2Ftemplate-atlas%2Fsrc%2Fhooks%2FuseTheme\.ts/);
+    await expect(page).toHaveURL(/file-src%2Fhooks%2FuseTheme\.ts/);
+    await expect(page.getByText('File · packages/template-atlas/src/hooks/useTheme.ts')).toBeVisible();
   });
 
   test('browser back button works', async ({ page }) => {
