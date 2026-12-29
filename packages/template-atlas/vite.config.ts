@@ -8,7 +8,7 @@ import { parseEnv } from 'node:util';
 import { build as viteBuild, defineConfig, isFileLoadingAllowed, normalizePath, parseAst, searchForWorkspaceRoot, type Plugin, type ResolvedConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { parse as parseYaml } from 'yaml';
-import { parseMarkdownFile } from '@anokye-labs/kbexplorer-engine';
+import { isAccessWithheld, parseMarkdownFile } from '@anokye-labs/kbexplorer-engine';
 import { FileSystemSource } from '@anokye-labs/kbexplorer-engine/sources';
 import { transform as analyzeCss } from 'lightningcss';
 import sanitizeHtml from 'sanitize-html';
@@ -494,6 +494,7 @@ export function hostContentAssetsPlugin(
     const references: string[] = [];
     for (const [path, raw] of Object.entries(content)) {
       const node = parseMarkdownFile(path, raw);
+      if (isAccessWithheld(node)) continue;
       if (node.image) references.push(node.image);
       if (node.sprite) references.push(node.sprite);
       if (node.content) {

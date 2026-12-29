@@ -1060,6 +1060,38 @@ describe('Atlas host content assets', () => {
     expect(readFileSync(join(root, 'build', 'assets', 'good.png'), 'utf8')).toBe('good-image');
   });
 
+  it('does not publish media referenced only by access-withheld authored content', async () => {
+    const { root, contentRoot } = contentFixture();
+    const manifest = join(root, 'manifest.json');
+    writeFileSync(join(contentRoot, 'config.yaml'), 'title: Fixture');
+    for (const name of ['private.png', 'sprite.png', 'embedded.png', 'shared.png']) {
+      writeFileSync(join(root, 'assets', name), name);
+    }
+    writeFileSync(manifest, JSON.stringify({
+      authoredContent: {
+        'private.md': '---\nid: private\naccess:\n  visibility: private\nimage: assets/private.png\nsprite: assets/sprite.png\n---\n![hidden](assets/embedded.png)\n![shared](assets/shared.png)',
+        'public.md': '---\nid: public\n---\n![shared](assets/shared.png)',
+      },
+    }));
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    const options = {
+      configFile: false as const, root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot, manifest)], logLevel: 'silent' as const,
+    };
+    const server = await createServer({ ...options, server: { port: 0 } });
+    servers.push(server);
+    await server.listen();
+    const base = server.resolvedUrls!.local[0];
+    const privateResponse = await fetch(new URL('assets/private.png', base), { headers: { accept: 'image/png' } });
+    expect(privateResponse.status).toBe(404);
+    expect(await (await fetch(new URL('assets/shared.png', base))).text()).toBe('shared.png');
+    await build({ ...options, build: { outDir: join(root, 'build'), emptyOutDir: true } });
+    for (const name of ['private.png', 'sprite.png', 'embedded.png']) {
+      expect(() => readFileSync(join(root, 'build', 'assets', name))).toThrow();
+    }
+    expect(readFileSync(join(root, 'build', 'assets', 'shared.png'), 'utf8')).toBe('shared.png');
+  });
+
   it('rejects public theme modules and dependencies redirected outside public', async () => {
     const { root, contentRoot } = contentFixture();
     mkdirSync(join(root, 'public', 'themes'), { recursive: true });
