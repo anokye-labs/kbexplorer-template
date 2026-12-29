@@ -5,7 +5,7 @@ import { defineConfig } from '@playwright/test';
  *
  * Tests the real deployment shape end-to-end:
  *   actor mutates twin
- *     → CLI regenerates manifest (KBEXPLORER_GH_API_BASE)
+ *     → engine buildManifest() regenerates manifest (KBEXPLORER_GH_API_BASE)
  *     → app serves in local mode from the freshly generated manifest
  *     → spec asserts the mutation is visible in the rendered graph
  *
