@@ -35,6 +35,24 @@ function fixture() {
 }
 
 describe('Atlas manifest synchronization', () => {
+  it('uses the configured host manifest by default', async () => {
+    const { root, destination } = fixture();
+    const host = join(root, 'host');
+    const source = join(host, 'src', 'generated', 'repo-manifest.json');
+    mkdirSync(join(host, 'src', 'generated'), { recursive: true });
+    writeFileSync(source, '{"host":true}');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    process.env.VITE_KB_HOST_ROOT = host;
+    process.env.VITE_KB_LOCAL = 'true';
+    process.env.VITE_KB_SKIP_REGEN = '1';
+    await build({
+      configFile: false, root: join(root, 'app'),
+      plugins: [manifestPlugin(undefined, destination)],
+      build: { outDir: join(root, 'build') }, logLevel: 'silent',
+    });
+    expect(readFileSync(destination, 'utf8')).toBe('{"host":true}');
+  });
+
   it('reflects host manifest creation, changes and removal while dev is running', async () => {
     const { root, source, destination } = fixture();
     const server = await createServer({
@@ -677,6 +695,7 @@ describe('Atlas host content assets', () => {
       configFile: false, root: join(root, 'app'), plugins: [hostContentAssetsPlugin(contentRoot)],
       server: { port: 0 }, logLevel: 'silent',
     });
+
     servers.push(server);
     await server.listen();
     expect(await (await fetch(new URL('assets/current.png', server.resolvedUrls!.local[0]))).text()).toBe('current-image');
@@ -687,6 +706,30 @@ describe('Atlas host content assets', () => {
       const response = await fetch(new URL('assets/readme-new.png', server.resolvedUrls!.local[0]));
       return response.status === 200 ? response.text() : '';
     }).toBe('readme-new');
+  });
+
+  it('revokes stale manifest media when current authored content is withheld', async () => {
+    const { root, contentRoot } = contentFixture();
+    const manifest = join(root, 'manifest.json');
+    const doc = join(contentRoot, 'guide.md');
+    writeFileSync(join(root, 'assets', 'formerly-public.png'), 'formerly-public');
+    writeFileSync(manifest, JSON.stringify({
+      authoredContent: { 'content/guide.md': '---\nid: guide\nimage: assets/formerly-public.png\n---\nPublic' },
+    }));
+    writeFileSync(doc, '---\nid: guide\nimage: assets/formerly-public.png\n---\nPublic');
+    const server = await createServer({
+      configFile: false, root: join(root, 'app'), plugins: [hostContentAssetsPlugin(contentRoot, manifest)],
+      server: { port: 0 }, logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const url = new URL('assets/formerly-public.png', server.resolvedUrls!.local[0]);
+    const fetchImage = () => fetch(url, { headers: { accept: 'image/png' } });
+    expect((await fetchImage()).status).toBe(200);
+    writeFileSync(doc, '---\nid: guide\naccess:\n  visibility: private\nimage: assets/formerly-public.png\n---\nPrivate');
+    await expect.poll(async () => (await fetchImage()).status).toBe(404);
+    writeFileSync(join(contentRoot, 'shared.md'), '---\nid: shared\nimage: assets/formerly-public.png\n---\nPublic');
+    await expect.poll(async () => (await fetchImage()).status).toBe(200);
   });
 
   it.each(['true', 'false'])('serves authored media in development without a generated manifest (local=%s)', async (localMode) => {

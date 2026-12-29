@@ -16,8 +16,11 @@ import { parseSrcset } from 'srcset';
 
 const appRoot = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(appRoot, '../..');
-const sourceManifest = join(repoRoot, 'src', 'generated', 'repo-manifest.json');
 const buildOutDir = resolve(process.cwd()) === appRoot ? join(appRoot, 'dist') : join(repoRoot, 'dist');
+
+function hostManifestPath(): string {
+  return join(resolve(process.env.VITE_KB_HOST_ROOT ?? repoRoot), 'src', 'generated', 'repo-manifest.json');
+}
 
 const CONTENT_TYPES: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
@@ -42,7 +45,7 @@ function kbxBin(): string {
 }
 
 export function manifestPlugin(
-  manifest = sourceManifest,
+  manifest = hostManifestPath(),
   destination = join(appRoot, 'src', 'generated', 'repo-manifest.json'),
 ): Plugin {
   let command: 'build' | 'serve';
@@ -271,8 +274,11 @@ export function hostContentAssetsPlugin(
   let cachedAssets = new Set<string>();
   let cachedThemeModule: string | undefined;
   let manifestRevision = '';
-  let nodeAssetReferences: string[] = [];
-  let localAssetReferences: Promise<string[]> | undefined;
+  type ContentAssetSnapshot = { authoredContent: Record<string, string[]>; readme: string[] | null };
+  let manifestContent: ContentAssetSnapshot = {
+    authoredContent: {}, readme: null,
+  };
+  let localContent: Promise<ContentAssetSnapshot> | undefined;
   const warnedMissingAssets = new Set<string>();
   let explicitFsAllow: string[] = [];
   let lastDiscoveryError = '';
@@ -513,6 +519,15 @@ export function hostContentAssetsPlugin(
     return references;
   }
 
+  function collectContentAssets(authoredContent: Record<string, string>, readme: string | null): ContentAssetSnapshot {
+    return {
+      authoredContent: Object.fromEntries(
+        Object.entries(authoredContent).map(([path, raw]) => [path, collectNodeAssets({ [path]: raw })]),
+      ),
+      readme: readme === null ? null : collectNodeAssets({ 'README.md': readme }),
+    };
+  }
+
   async function publicAssets(isAllowed?: (path: string) => boolean): Promise<Map<string, string>> {
     const assets = new Map<string, string>();
     const references: string[] = [];
@@ -525,32 +540,32 @@ export function hostContentAssetsPlugin(
           authoredContent?: Record<string, string>;
           readme?: string | null;
         };
-        nodeAssetReferences = [
-          ...collectNodeAssets(manifest.authoredContent ?? {}),
-          ...collectNodeAssets(manifest.readme ? { 'README.md': manifest.readme } : {}),
-        ];
+        manifestContent = collectContentAssets(manifest.authoredContent ?? {}, manifest.readme ?? null);
         manifestRevision = revision;
       }
-      references.push(...nodeAssetReferences);
     } else {
       manifestRevision = '';
-      nodeAssetReferences = [];
+      manifestContent = { authoredContent: {}, readme: null };
     }
+    let content = manifestContent;
     if (command === 'serve') {
-      const pending = localAssetReferences ??= new FileSystemSource(hostRoot, {
+      const pending = localContent ??= new FileSystemSource(hostRoot, {
         contentPath: relative(hostRoot, resolvedContentRoot).split(sep).join('/'),
         includeFileTree: false,
-      }).getRepoData().then(data => [
-        ...collectNodeAssets(data.authoredContent),
-        ...collectNodeAssets(data.readme ? { 'README.md': data.readme } : {}),
-      ]);
+      }).getRepoData().then(data => collectContentAssets(data.authoredContent, data.readme));
       try {
-        references.push(...await pending);
+        const live = await pending;
+        content = {
+          authoredContent: { ...manifestContent.authoredContent, ...live.authoredContent },
+          readme: live.readme ?? manifestContent.readme,
+        };
       } catch (error) {
-        if (localAssetReferences === pending) localAssetReferences = undefined;
+        if (localContent === pending) localContent = undefined;
         throw error;
       }
     }
+    references.push(...Object.values(content.authoredContent).flat());
+    if (content.readme) references.push(...content.readme);
 
     class InvalidAssetReference extends Error {}
 
@@ -681,7 +696,7 @@ export function hostContentAssetsPlugin(
       server.watcher.add([resolvedContentRoot, join(hostRoot, 'README.md')]);
       server.watcher.on('all', (_event, path) => {
         if (isInside(resolvedContentRoot, resolve(path)) || resolve(path) === join(hostRoot, 'README.md')) {
-          localAssetReferences = undefined;
+          localContent = undefined;
         }
       });
       server.middlewares.use((request, response, next) => {
@@ -873,7 +888,7 @@ export default defineConfig({
   base: process.env.VITE_BASE_PATH ?? '/',
   root: appRoot,
   envDir: process.env.VITE_ENV_DIR ?? repoRoot,
-  plugins: [manifestPlugin(), hostContentAssetsPlugin(undefined, sourceManifest), hostPublicAssetsPlugin(), react()],
+  plugins: [manifestPlugin(), hostContentAssetsPlugin(), hostPublicAssetsPlugin(), react()],
   build: {
     outDir: buildOutDir,
     emptyOutDir: true,
