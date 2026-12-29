@@ -55,6 +55,8 @@ export function renderCanvasDocument(state) {
         --accent: #3f79ff;
         --accent-strong: #204fd1;
         --border: rgba(0,0,0,0.08);
+        --success: #12683e;
+        --error: #b42318;
         --shadow: rgba(23, 31, 41, 0.08);
       }
 
@@ -67,6 +69,8 @@ export function renderCanvasDocument(state) {
         --accent: #a7671a;
         --accent-strong: #7c4a15;
         --border: rgba(88,63,33,0.14);
+        --success: #12683e;
+        --error: #a32018;
         --shadow: rgba(72, 52, 31, 0.1);
       }
 
@@ -145,8 +149,8 @@ export function renderCanvasDocument(state) {
 
       button:focus-visible,
       a:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 2px;
+        outline: 0.125rem solid var(--accent);
+        outline-offset: 0.125rem;
       }
 
       .content {
@@ -159,7 +163,7 @@ export function renderCanvasDocument(state) {
         display: inline-flex;
         align-items: center;
         gap: 0.5rem;
-        border-radius: 999px;
+        border-radius: 100vmax;
         padding: 0.35rem 0.7rem;
         border: 1px solid var(--border);
         background: var(--panel-alt);
@@ -206,7 +210,7 @@ export function renderCanvasDocument(state) {
       .tag {
         display: inline-flex;
         padding: 0.2rem 0.5rem;
-        border-radius: 999px;
+        border-radius: 100vmax;
         font-size: 0.74rem;
         border: 1px solid var(--border);
         background: rgba(255,255,255,0.04);
@@ -232,10 +236,25 @@ export function renderCanvasDocument(state) {
       }
 
       [hidden] { display: none !important; }
+
+      @media (max-width: 36rem) {
+        .toolbar {
+          align-items: flex-start;
+          flex-direction: column;
+        }
+
+        .actions {
+          width: 100%;
+        }
+
+        .actions button {
+          flex: 1 1 8rem;
+        }
+      }
     </style>
   </head>
-  <body data-theme="${escapeHtml(normalizedTheme)}">
-    <div class="shell">
+  <body data-theme="${escapeHtml(normalizedTheme)}" data-artifact-id="${escapeHtml(state && state.artifactId ? state.artifactId : '')}">
+    <main class="shell">
       <header class="card toolbar">
         <div>
           <h1 class="title">${escapeHtml(state && state.title ? state.title : 'KBX Canvas')}</h1>
@@ -246,24 +265,24 @@ export function renderCanvasDocument(state) {
         </div>
       </header>
 
-      <div class="card content">
-        <div id="loading" class="status" hidden>Loading…</div>
-        <div id="error" class="status" data-severity="error" hidden>Unable to load this canvas.</div>
-        <div id="empty" class="placeholder" hidden>No items are currently available for this KBX canvas.</div>
+      <div id="content" class="card content">
+        <div id="loading" class="status" role="status" aria-live="polite">Loading canvas…</div>
+        <div id="error" class="status" data-severity="error" role="alert" aria-live="assertive" hidden>Unable to load this canvas.</div>
+        <div id="empty" class="placeholder" role="status" aria-live="polite" hidden>No items are currently available for this KBX canvas.</div>
 
-        <div id="shell" class="section" hidden>
-          <div class="status" data-severity="${status === 'error' ? 'error' : 'success'}">${escapeHtml(status)}</div>
+        <div id="shell" class="section" aria-busy="true" hidden>
+          <div id="stateBadge" class="status" data-severity="${status === 'error' ? 'error' : 'success'}" role="status" aria-live="polite">${escapeHtml(status)}</div>
           <div class="section">
             <h2>Items</h2>
-            <ul id="items"></ul>
+            <ul id="items" aria-label="Canvas items"></ul>
           </div>
           <div class="section">
             <h2>Links</h2>
-            <ul id="links"></ul>
+            <ul id="links" aria-label="Canvas links"></ul>
           </div>
         </div>
       </div>
-    </div>
+    </main>
 
     <script type="module">
       const root = document.body;
@@ -271,13 +290,19 @@ export function renderCanvasDocument(state) {
       const errorEl = document.getElementById('error');
       const emptyEl = document.getElementById('empty');
       const shellEl = document.getElementById('shell');
+      const stateBadge = document.getElementById('stateBadge');
       const itemListEl = document.getElementById('items');
       const linkListEl = document.getElementById('links');
       const themeToggle = document.getElementById('themeToggle');
       const addItemButton = document.getElementById('addItem');
+      const titleEl = document.querySelector('.title');
       const params = new URLSearchParams(window.location.search);
-      const artifactId = params.get('artifactId');
+      const artifactId = params.get('artifactId') || root.dataset.artifactId;
+      const capability = params.get('capability');
       const themeCycle = ['dark', 'light', 'sepia', 'ocean'];
+      const renderStatuses = ['loading', 'ready', 'empty', 'error'];
+      let renderedRevision = -1;
+      let renderCount = 0;
 
       function isSafeHref(value) {
         if (typeof value !== 'string' || value.trim().length === 0) {
@@ -299,63 +324,81 @@ export function renderCanvasDocument(state) {
 
       function renderState(state) {
         if (!state || !state.artifactId) {
-          shellEl.hidden = true;
-          emptyEl.hidden = false;
-          loadingEl.hidden = true;
-          errorEl.hidden = true;
+          showError('Canvas state is missing its artifact identity.');
           return;
         }
+        const revision = state.revision ?? 0;
+        if (!Number.isSafeInteger(revision) || revision < 0) {
+          showError('Canvas state has an invalid revision.');
+          return;
+        }
+        if (revision < renderedRevision) return;
+        renderedRevision = revision;
+        renderCount += 1;
 
         itemListEl.replaceChildren();
         linkListEl.replaceChildren();
 
-        const items = Array.isArray(state.items) ? state.items : [];
-        const links = Array.isArray(state.links) ? state.links : [];
-        const theme = state.theme || 'dark';
+        const items = Array.isArray(state.items) ? state.items.filter((item) => item && typeof item === 'object') : [];
+        const links = Array.isArray(state.links) ? state.links.filter((link) => link && typeof link === 'object') : [];
+        const theme = themeCycle.includes(state.theme) ? state.theme : 'dark';
+        const status = renderStatuses.includes(state.status) ? state.status : 'ready';
+        const message = typeof state.message === 'string' ? state.message : '';
         root.dataset.theme = theme;
+        document.title = state.title || 'KBX canvas';
+        titleEl.textContent = state.title || 'KBX Canvas';
+        shellEl.setAttribute('aria-busy', status === 'loading' ? 'true' : 'false');
+        loadingEl.textContent = message || 'Loading canvas…';
+        errorEl.textContent = message || 'Unable to load this canvas.';
+        emptyEl.textContent = message || 'No items are currently available for this KBX canvas.';
+        loadingEl.hidden = status !== 'loading';
+        errorEl.hidden = status !== 'error';
+        emptyEl.hidden = status !== 'empty' && !(status === 'ready' && items.length === 0);
+        shellEl.hidden = status !== 'ready' && status !== 'empty';
+        stateBadge.textContent = status === 'ready' && message ? message : status;
+        stateBadge.dataset.severity = status === 'error' ? 'error' : status === 'ready' ? 'success' : '';
 
-        if (items.length === 0) {
-          emptyEl.hidden = false;
-        } else {
-          emptyEl.hidden = true;
-          for (const item of items) {
-            const li = document.createElement('li');
-            li.className = 'item';
+        if (status === 'loading' || status === 'error') {
+          return;
+        }
 
-            const header = document.createElement('div');
-            header.className = 'item-header';
+        for (const item of items) {
+          const li = document.createElement('li');
+          li.className = 'item';
 
-            const title = document.createElement('strong');
-            title.textContent = item.title || 'Untitled item';
+          const header = document.createElement('div');
+          header.className = 'item-header';
 
-            const tag = document.createElement('span');
-            tag.className = 'tag';
-            tag.textContent = item.status || 'active';
+          const title = document.createElement('strong');
+          title.textContent = item.title || 'Untitled item';
 
-            header.append(title, tag);
+          const tag = document.createElement('span');
+          tag.className = 'tag';
+          tag.textContent = item.status || 'active';
 
-            const description = document.createElement('div');
-            description.className = 'muted';
-            description.textContent = item.description || '';
+          header.append(title, tag);
 
-            li.append(header, description);
+          const description = document.createElement('div');
+          description.className = 'muted';
+          description.textContent = item.description || '';
 
-            if (item.url) {
-              const anchor = document.createElement('a');
-              if (isSafeHref(item.url)) {
-                anchor.href = item.url;
-                anchor.rel = 'noreferrer noopener';
-              } else {
-                anchor.href = '#';
-                anchor.setAttribute('aria-disabled', 'true');
-                anchor.setAttribute('data-invalid', 'true');
-              }
-              anchor.textContent = 'Open';
-              li.appendChild(anchor);
+          li.append(header, description);
+
+          if (item.url) {
+            const anchor = document.createElement('a');
+            if (isSafeHref(item.url)) {
+              anchor.href = item.url;
+              anchor.rel = 'noreferrer noopener';
+            } else {
+              anchor.href = '#';
+              anchor.setAttribute('aria-disabled', 'true');
+              anchor.setAttribute('data-invalid', 'true');
             }
-
-            itemListEl.appendChild(li);
+            anchor.textContent = 'Open';
+            li.appendChild(anchor);
           }
+
+          itemListEl.appendChild(li);
         }
 
         if (links.length === 0) {
@@ -381,17 +424,21 @@ export function renderCanvasDocument(state) {
             linkListEl.appendChild(li);
           }
         }
+      }
 
-        document.title = state.title || 'KBX canvas';
-        shellEl.hidden = false;
+      function showError(message, keepContent = false) {
+        errorEl.textContent = message;
+        errorEl.hidden = false;
         loadingEl.hidden = true;
-        errorEl.hidden = true;
+        if (!keepContent) {
+          shellEl.hidden = true;
+          emptyEl.hidden = true;
+        }
+        shellEl.setAttribute('aria-busy', 'false');
       }
 
       function handleError() {
-        shellEl.hidden = true;
-        errorEl.hidden = false;
-        loadingEl.hidden = true;
+        showError('Unable to load this canvas. Please try again.');
       }
 
       async function loadState() {
@@ -401,31 +448,61 @@ export function renderCanvasDocument(state) {
         }
 
         loadingEl.hidden = false;
+        errorEl.hidden = true;
+        shellEl.setAttribute('aria-busy', 'true');
+        const startingRenderCount = renderCount;
         try {
-          const response = await fetch(\`/api/canvas/\${encodeURIComponent(artifactId)}\`);
+          const response = await fetch(\`/api/canvas/\${encodeURIComponent(artifactId)}\`, {
+            headers: { 'x-kbx-canvas-token': capability },
+          });
           if (!response.ok) {
             throw new Error('Request failed');
           }
           const state = await response.json();
           renderState(state);
-        } catch (error) {
-          handleError();
+        } catch {
+          if (startingRenderCount === renderCount) {
+            handleError();
+          }
         }
       }
 
-      themeToggle.addEventListener('click', () => {
+      async function sendAction(action, payload) {
+        if (!artifactId) {
+          showError('This canvas cannot be updated because it has no artifact identity.', true);
+          return;
+        }
+
+        try {
+          const response = await fetch(\`/api/canvas/\${encodeURIComponent(artifactId)}\`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-kbx-canvas-token': capability },
+            body: JSON.stringify({ action, payload }),
+          });
+          if (!response.ok) {
+            throw new Error('Canvas update failed.');
+          }
+          const state = await response.json();
+          renderState(state);
+        } catch {
+          showError('Unable to update this canvas. Please try again.', true);
+        }
+      }
+
+      themeToggle.addEventListener('click', async () => {
+        if (themeToggle.disabled) return;
+        themeToggle.disabled = true;
         const current = root.dataset.theme || 'dark';
         const index = themeCycle.indexOf(current);
         const next = themeCycle[(index + 1) % themeCycle.length];
-        root.dataset.theme = next;
-        fetch(\`/api/canvas/\${encodeURIComponent(artifactId)}\`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ action: 'set_theme', payload: { theme: next } }),
-        }).catch(() => {});
+        try {
+          await sendAction('set_theme', { theme: next });
+        } finally {
+          themeToggle.disabled = false;
+        }
       });
 
-      addItemButton.addEventListener('click', () => {
+      addItemButton.addEventListener('click', async () => {
         const next = {
           title: 'Follow-up action',
           description: 'Auto-created from the generic canvas shell.',
@@ -433,20 +510,13 @@ export function renderCanvasDocument(state) {
           url: 'https://example.com/next-step',
         };
 
-        fetch(\`/api/canvas/\${encodeURIComponent(artifactId)}\`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ action: 'append_item', payload: next }),
-        }).then(async (response) => {
-          if (!response.ok) {
-            return;
-          }
-          const state = await response.json();
-          renderState(state);
-        }).catch(() => {});
+        await sendAction('append_item', next);
       });
 
       document.addEventListener('click', (event) => {
+        if (!(event.target instanceof Element)) {
+          return;
+        }
         const anchor = event.target.closest('a[href]');
         if (!anchor) {
           return;
@@ -468,15 +538,15 @@ export function renderCanvasDocument(state) {
           return;
         }
 
-        const source = new EventSource(\`/api/canvas/\${encodeURIComponent(artifactId)}/events\`);
+        const source = new EventSource(\`/api/canvas/\${encodeURIComponent(artifactId)}/events?capability=\${encodeURIComponent(capability)}\`);
         window.__kbxCanvasEventSource = source;
 
         source.addEventListener('state', (event) => {
           try {
             const message = JSON.parse(event.data);
             renderState(message);
-          } catch (error) {
-            handleError();
+          } catch {
+            showError('Received an invalid live canvas update.');
           }
         });
 
