@@ -128,6 +128,13 @@ export function validateAgainstSchema(schema, value, path = 'root') {
     errors.push(`${path}: Expected object but received ${Array.isArray(value) ? 'array' : typeof value}`);
   }
 
+  if (Array.isArray(value) && schema.items) {
+    value.forEach((item, index) => {
+      const result = validateAgainstSchema(schema.items, item, `${path}[${index}]`);
+      errors.push(...result.errors);
+    });
+  }
+
   if (schema.enum && Array.isArray(schema.enum) && value !== undefined && value !== null && !schema.enum.includes(value)) {
     errors.push(`${path}: Value must be one of ${schema.enum.join(', ')}`);
   }
@@ -222,8 +229,8 @@ export function getActionInputSchema(actionName) {
           title: { type: 'string' },
           theme: { type: 'string', enum: ['dark', 'light', 'sepia', 'ocean'] },
           status: { type: 'string', enum: ['loading', 'ready', 'empty', 'error'] },
-          items: { type: 'array' },
-          links: { type: 'array' },
+          items: { type: 'array', items: { type: 'object' } },
+          links: { type: 'array', items: { type: 'object' } },
           metadata: { type: 'object' },
         },
         required: ['artifactId'],

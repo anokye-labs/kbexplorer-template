@@ -165,6 +165,32 @@ describe('kbx canvas foundation', () => {
     expect(stateStore.get('artifact-a').links).toHaveLength(1);
   });
 
+  it('accepts set_state without an artifact ID in the published schema', () => {
+    const provider = createCanvasProvider({ bridge: { port: 3000 }, stateStore: new Map() });
+    const setState = provider.actions.find(({ name }) => name === 'set_state');
+    expect(validateAgainstSchema(setState.inputSchema, { items: [], links: [] }).valid).toBe(true);
+    expect(validateAgainstSchema(getActionInputSchema('set_state'), { items: [], links: [] }).valid).toBe(false);
+  });
+
+  it('rejects malformed state array entries without throwing or changing state', async () => {
+    const stateStore = new Map();
+    const provider = createCanvasProvider({ bridge: { port: 3000 }, stateStore });
+    await provider.open({ instanceId: 'panel-a', input: { artifactId: 'artifact-a' } });
+    const setState = provider.actions.find(({ name }) => name === 'set_state');
+    const initial = stateStore.get('artifact-a');
+
+    for (const field of ['items', 'links']) {
+      for (const invalid of [null, 'invalid', 2, []]) {
+        const input = { [field]: [invalid] };
+        expect(validateAgainstSchema(setState.inputSchema, input).valid).toBe(false);
+        const result = await setState.handler({ instanceId: 'panel-a', input });
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain(`${field}[0]`);
+        expect(stateStore.get('artifact-a')).toBe(initial);
+      }
+    }
+  });
+
   it('serves canvas HTML and rejects malformed POST state updates through the validated boundary', async () => {
     const stateStore = new Map();
     const bridge = await createBridge({ stateStore, providerId: 'kbx-canvas-foundation' });

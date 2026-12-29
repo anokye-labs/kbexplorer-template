@@ -24,7 +24,7 @@ export function createCanvasProvider({
       {
         name: 'set_state',
         description: 'Replace the durable state for a canvas artifact.',
-        inputSchema: getActionInputSchema('set_state'),
+        inputSchema: { ...getActionInputSchema('set_state'), required: [] },
       },
       {
         name: 'append_item',
