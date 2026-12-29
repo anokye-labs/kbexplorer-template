@@ -207,10 +207,40 @@ describe('visual regression manifest fixture isolation', () => {
   it('fails when a tracked external theme has not been captured', async () => {
     await fixture();
     await writeFile(join(dir, 'twins/github/fixtures/vr-repo.json'), JSON.stringify({
-      tree: [{ path: 'theme.yaml', type: 'blob' }], files: {}, dirs: {}, nodemapKeys: { files: [], dirs: [] },
+      tree: [], pinnedBlobs: ['.theme.yaml'], files: {}, dirs: {}, nodemapKeys: { files: [], dirs: [] },
     }));
-    await writeFile(join(dir, 'content/config.yaml'), 'theme:\n  themesFile: theme.yaml\n');
+    await writeFile(join(dir, 'content/config.yaml'), 'theme:\n  themesFile: .theme.yaml\n');
     await expect(run()).rejects.toMatchObject({ stderr: expect.stringContaining('--refresh-repo-fixture') });
+  });
+
+  it('pins the direct children of the root nodemap directory', async () => {
+    const nodemap = 'nodes:\n  - id: root\n    directory: .\n';
+    await fixture({ 'nodemap.yaml': nodemap, 'pinned.txt': 'pinned' });
+    const fixturePath = join(dir, 'twins/github/fixtures/vr-repo.json');
+    const pin = JSON.parse(await readFile(fixturePath, 'utf8'));
+    pin.dirs[''] = [
+      { path: 'nodemap.yaml', type: 'blob', size: Buffer.byteLength(nodemap) },
+      { path: 'pinned.txt', type: 'blob', size: Buffer.byteLength('pinned') },
+    ];
+    await writeFile(fixturePath, JSON.stringify(pin));
+
+    await run();
+    expect((await manifest()).nodemapDirs['.']).toEqual([
+      { path: './nodemap.yaml', type: 'blob', size: Buffer.byteLength(nodemap) },
+      { path: './pinned.txt', type: 'blob', size: Buffer.byteLength('pinned') },
+    ]);
+  });
+
+  it('excludes live content CODEOWNERS from pinned structural keys', async () => {
+    await fixture();
+    await writeFile(join(dir, 'content/guides/CODEOWNERS'), '* @maintainers\n');
+    const fixturePath = join(dir, 'twins/github/fixtures/vr-repo.json');
+    const pin = JSON.parse(await readFile(fixturePath, 'utf8'));
+    pin.pinnedKeys = { structuralFiles: [], contentModelFiles: [] };
+    await writeFile(fixturePath, JSON.stringify(pin));
+
+    await run();
+    expect((await manifest()).structuralFiles['content/guides/CODEOWNERS']).toBe('* @maintainers\n');
   });
 
   it.each(['nodemapFiles', 'nodemapDirs'])('detects missing pinned %s entries', async (field) => {
@@ -235,6 +265,8 @@ describe('visual regression manifest fixture isolation', () => {
     await run({}, ['--refresh-repo-fixture']);
     expect((await manifest()).nodemapFiles['.gitignore']).toBe('ignored\n');
     expect((await manifest()).tree.some((e) => e.path === '.gitignore')).toBe(false);
+    const refreshedPin = JSON.parse(await readFile(join(dir, 'twins/github/fixtures/vr-repo.json'), 'utf8'));
+    expect(refreshedPin.pinnedBlobs).toContain('.gitignore');
     await run();
     expect((await manifest()).nodemapFiles['.gitignore']).toBe('ignored\n');
   });

@@ -48,7 +48,10 @@ const refresh = Boolean(refreshArg);
 const refreshRef = refreshArg?.split('=')[1] || 'HEAD';
 
 // content/ is the knowledge base under test; everything else is pinned.
-const normalize = (p) => posix.normalize(p.replaceAll('\\', '/')).replace(/\/$/, '');
+const normalize = (p) => {
+  const normalized = posix.normalize(p.replaceAll('\\', '/')).replace(/\/$/, '');
+  return normalized === '.' ? '' : normalized;
+};
 const isLive = (p) => normalize(p) === 'content' || normalize(p).startsWith('content/');
 const comparePaths = (a, b) => a.path.localeCompare(b.path, 'en-US');
 
@@ -92,7 +95,7 @@ class PinnedSource extends FileSystemSource {
     const path = themePath(await this.readConfigRaw());
     if (!path) return null;
     const text = await this.readSafe(path);
-    if (!isLive(path) && text === null && this.pin.tree.some((entry) => entry.path === path && entry.type === 'blob')) {
+    if (!isLive(path) && text === null && this.pin.pinnedBlobs?.includes(normalize(path))) {
       throw new Error(`[vr-manifest] theme ${path} was not captured; run --refresh-repo-fixture`);
     }
     return text;
@@ -148,7 +151,7 @@ function checkPin(manifest, pin) {
     .map((p) => normalize(`${model.root}/${p}`))
     .sort();
   const pinnedStructuralMismatch = pin.pinnedKeys &&
-    (!same(emittedStructuralKeys, [...pin.pinnedKeys.structuralFiles ?? []].map(normalize).sort()) ||
+    (!same(emittedStructuralKeys.filter((p) => !isLive(p)), [...pin.pinnedKeys.structuralFiles ?? []].map(normalize).filter((p) => !isLive(p)).sort()) ||
       !same(emittedContentModelKeys, [...pin.pinnedKeys.contentModelFiles ?? []].map(normalize).sort()));
   const off = [
     !same(tree, pin.tree) && 'tree',
@@ -202,23 +205,27 @@ function pinFromGit() {
     .map(({ path, type }) => ({ path, type: type === 'blob' ? 'blob' : 'tree' }))
     .sort(comparePaths);
   const blobs = new Map(entries.filter((e) => e.type === 'blob').map((e) => [e.path, Number(e.size)]));
+  const pinnedBlobs = [...blobs.keys()].sort((a, b) => a.localeCompare(b, 'en-US'));
   const files = {};
   const dirs = {};
   return {
     tree,
     files,
     dirs,
+    pinnedBlobs,
     readFile(p) {
       if (!blobs.has(p)) return null;
       return (files[p] = git('show', `${refreshRef}:${p}`));
     },
     listDir(dir) {
+      const normalizedDir = normalize(dir);
+      const prefix = normalizedDir ? `${normalizedDir}/` : '';
       const listed = entries
-        .filter((e) => e.path.startsWith(`${dir}/`) && !e.path.slice(dir.length + 1).includes('/'))
-        .filter((e) => !e.path.slice(dir.length + 1).startsWith('.'))
+        .filter((e) => e.path.startsWith(prefix) && !e.path.slice(prefix.length).includes('/'))
+        .filter((e) => !e.path.slice(prefix.length).startsWith('.'))
         .map((e) => (e.type === 'blob' ? { path: e.path, type: 'blob', size: Number(e.size) } : { path: e.path, type: 'tree' }))
         .sort(comparePaths);
-      return (dirs[dir] = listed);
+      return (dirs[normalizedDir] = listed);
     },
   };
 }
@@ -229,6 +236,7 @@ function pinFromFixture() {
     tree: fx.tree,
     nodemapKeys: fx.nodemapKeys,
     pinnedKeys: fx.pinnedKeys,
+    pinnedBlobs: fx.pinnedBlobs ?? fx.tree.filter((entry) => entry.type === 'blob').map((entry) => entry.path),
     readFile: (p) => fx.files[p] ?? null,
     listDir: (dir) => fx.dirs[dir] ?? [],
   };
@@ -296,7 +304,7 @@ try {
   });
   if (refresh) {
     pin.pinnedKeys = {
-      structuralFiles: Object.keys(manifest.structuralFiles ?? {}),
+      structuralFiles: Object.keys(manifest.structuralFiles ?? {}).filter((p) => !isLive(p)),
       contentModelFiles: Object.entries(manifest.contentModel?.files ?? {})
         .map(([p]) => normalize(`${manifest.contentModel.root}/${p}`)),
     };
@@ -312,6 +320,7 @@ try {
       JSON.stringify({
         commit, tree: pin.tree, files: sorted(pin.files), dirs: sorted(pin.dirs),
         pinnedKeys: pin.pinnedKeys,
+        pinnedBlobs: pin.pinnedBlobs,
         nodemapKeys: {
           files: Object.keys(manifest.nodemapFiles ?? {}).filter((p) => !isLive(p)),
           dirs: Object.keys(manifest.nodemapDirs ?? {}).filter((p) => !isLive(p)),

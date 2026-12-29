@@ -20,7 +20,7 @@
 
 import { chromium } from 'playwright';
 import http from 'node:http';
-import { spawn } from 'child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync, mkdirSync, writeFileSync, statSync, existsSync } from 'fs';
 import { resolve, dirname, join, relative, sep } from 'path';
 import { fileURLToPath } from 'url';
@@ -168,7 +168,7 @@ async function startPreview(preferredPort) {
   ]);
 
   if (!actualPort) {
-    proc.kill();
+    stopPreview(proc);
     throw new Error('Vite preview server did not emit a port within 12s');
   }
 
@@ -178,11 +178,19 @@ async function startPreview(preferredPort) {
   // Verify it's actually responding
   const ready = await pollHttp(baseUrl, 8000);
   if (!ready) {
-    proc.kill();
+    stopPreview(proc);
     throw new Error(`Vite preview server did not respond at ${baseUrl}`);
   }
   console.log(`[capture] Server ready at ${baseUrl}`);
   return { proc, port: actualPort, baseUrl };
+}
+
+function stopPreview(proc) {
+  if (process.platform === 'win32' && proc.pid && proc.exitCode === null) {
+    execFileSync('taskkill', ['/F', '/T', '/PID', String(proc.pid)], { stdio: 'ignore' });
+  } else if (proc.exitCode === null) {
+    proc.kill();
+  }
 }
 
 // ── Surface actions ───────────────────────────────────────────────────────────
@@ -257,6 +265,28 @@ function checkSize(path) {
 
 async function main() {
   const { surfacesFile, outDir, baselinesDir, skipBuild, updateBaselines } = parseArgs();
+  const manifest = JSON.parse(readFileSync(surfacesFile, 'utf-8'));
+  const { surfaces, themes, viewports } = manifest;
+  const wikipediaFixture = JSON.parse(
+    readFileSync(resolve(repoRoot, 'tests', 'golden', 'fixtures', 'wikipedia.json'), 'utf-8'),
+  );
+  if (!wikipediaFixture || typeof wikipediaFixture !== 'object' || Array.isArray(wikipediaFixture)) {
+    throw new Error('[capture] Wikipedia fixture must be a URL-keyed JSON object');
+  }
+  if (Object.entries(wikipediaFixture).some(([url, entry]) =>
+    !url.startsWith('https://en.wikipedia.org/api/rest_v1/page/summary/') ||
+    !entry || entry.ok !== true || !Number.isInteger(entry.status) ||
+    entry.status < 200 || entry.status >= 300 ||
+    !entry.json || typeof entry.json !== 'object' || Array.isArray(entry.json))
+  ) {
+    throw new Error('[capture] Wikipedia fixture contains an invalid URL-keyed recording');
+  }
+  const pagesBadgeUrl = 'https://github.com/anokye-labs/kbexplorer-template/actions/workflows/github-pages.yml/badge.svg';
+  const pagesBadgeSvg = readFileSync(
+    resolve(repoRoot, 'tests', 'golden', 'fixtures', 'github-pages-badge.svg'),
+    'utf-8',
+  );
+  const missingWikipediaUrls = new Set();
 
   // Build the app in local mode unless explicitly skipped
   if (!skipBuild) {
@@ -269,9 +299,6 @@ async function main() {
   } else {
     console.log('[capture] Skipping build (--skip-build). Using existing dist/.');
   }
-
-  const manifest = JSON.parse(readFileSync(surfacesFile, 'utf-8'));
-  const { surfaces, themes, viewports } = manifest;
 
   mkdirSync(outDir, { recursive: true });
   mkdirSync(resolve(repoRoot, 'review'), { recursive: true });
@@ -288,9 +315,6 @@ async function main() {
 
   const browser = await chromium.launch({ headless: true });
   const report = { capturedAt: new Date().toISOString(), surfaces: [] };
-  const wikipediaFixture = JSON.parse(
-    readFileSync(resolve(repoRoot, 'tests', 'golden', 'fixtures', 'wikipedia.json'), 'utf-8'),
-  );
 
   let totalCaptured = 0;
   let totalSkipped = 0;
@@ -303,8 +327,10 @@ async function main() {
           viewport: { width: vp.width, height: vp.height },
         });
         await context.route('https://en.wikipedia.org/**', async (route) => {
-          const entry = wikipediaFixture[route.request().url()];
+          const url = route.request().url();
+          const entry = wikipediaFixture[url];
           if (!entry) {
+            missingWikipediaUrls.add(url);
             await route.abort('blockedbyclient');
             return;
           }
@@ -312,6 +338,13 @@ async function main() {
             status: entry.status ?? 200,
             contentType: 'application/json',
             body: JSON.stringify(entry.json),
+          });
+        });
+        await context.route(pagesBadgeUrl, async (route) => {
+          await route.fulfill({
+            status: 200,
+            contentType: 'image/svg+xml',
+            body: pagesBadgeSvg,
           });
         });
         const page = await context.newPage();
@@ -442,19 +475,16 @@ async function main() {
     }
   } finally {
     await browser.close();
-    if (previewProc) {
-      previewProc.kill();
-      // On Windows, also kill child processes
-      if (process.platform === 'win32') {
-        try {
-          const { execSync } = await import('child_process');
-          execSync(`taskkill /F /T /PID ${previewProc.pid} 2>nul`, { stdio: 'ignore' });
-        } catch { /* ignore */ }
-      }
-    }
+    if (previewProc) stopPreview(previewProc);
   }
 
   // Write report
+  if (missingWikipediaUrls.size) {
+    throw new Error(
+      `[capture] Wikipedia recordings are missing for:\n${[...missingWikipediaUrls].join('\n')}\n` +
+      'Refresh them with node tests/golden/fixtures/record-wikipedia.mjs.',
+    );
+  }
   const reportPath = resolve(repoRoot, 'review', 'capture-report.json');
   report.summary = {
     totalSurfaces: surfaces.length,

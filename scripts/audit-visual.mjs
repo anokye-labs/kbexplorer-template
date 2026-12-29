@@ -35,8 +35,9 @@
  *
  * Boot sequence
  * -------------
- * 1. (unless --skip-build) `node scripts/vr-manifest.mjs` then
- *    `vite build` with VITE_KB_LOCAL=true and VITE_KB_SKIP_REGEN=1.
+ * 1. (unless --skip-build) `kbx manifest --augment anokye-labs/kbexplorer-template`
+ *    then `vite build` with VITE_KB_LOCAL=true and VITE_KB_SKIP_REGEN=1.
+ *    `--fixture-manifest` opts into the pinned fixture manifest instead.
  * 2. Start vite preview, parse the actual bound port from its stdout.
  * 3. Launch headless chromium, run the checks, print a report.
  *
@@ -46,6 +47,7 @@
  *   npm run audit:visual:strict                  # same, fails CI on any HIGH
  *   node scripts/audit-visual.mjs --skip-build
  *   node scripts/audit-visual.mjs --base-url http://127.0.0.1:5173
+ *   node scripts/audit-visual.mjs --fixture-manifest
  *   node scripts/audit-visual.mjs --fail-on=map-label-coverage,legend-cluster-count
  *
  * The script depends on `window.__kbeNetworks[slot]` being populated by
@@ -55,7 +57,8 @@
  */
 import { chromium } from 'playwright';
 import http from 'node:http';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -68,6 +71,7 @@ function parseArgs(argv) {
   const opts = {
     skipBuild: false,
     baseUrl: null,
+    fixtureManifest: false,
     failOn: new Set(),
     verbose: false,
   };
@@ -75,6 +79,7 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === '--skip-build') opts.skipBuild = true;
     else if (a === '--base-url' && argv[i + 1]) opts.baseUrl = argv[++i];
+    else if (a === '--fixture-manifest') opts.fixtureManifest = true;
     else if (a === '--verbose') opts.verbose = true;
     else if (a.startsWith('--fail-on=')) {
       for (const id of a.slice('--fail-on='.length).split(',')) {
@@ -100,7 +105,7 @@ function runCmd(cmd, args, env) {
     const proc = spawn(cmd, args, {
       cwd: repoRoot,
       stdio: 'inherit',
-      shell: process.platform === 'win32',
+      shell: process.platform === 'win32' && cmd.endsWith('.cmd'),
       env: { ...process.env, ...(env ?? {}) },
     });
     proc.on('close', code => code === 0 ? res() : rej(new Error(`${cmd} exited ${code}`)));
@@ -110,7 +115,15 @@ function runCmd(cmd, args, env) {
 
 async function buildLocalMode() {
   console.log('[audit-visual] Building local-mode bundle…');
-  await runCmd(process.execPath, [join(repoRoot, 'scripts', 'vr-manifest.mjs')]);
+  const manifestCommand = opts.fixtureManifest
+    ? [join(repoRoot, 'scripts', 'vr-manifest.mjs')]
+    : [
+      join(repoRoot, 'node_modules', '@anokye-labs', 'kbx', 'bin', 'kbx.js'),
+      'manifest',
+      '--augment',
+      'anokye-labs/kbexplorer-template',
+    ];
+  await runCmd(process.execPath, manifestCommand);
   await runCmd(viteBin(), ['build'], { VITE_KB_LOCAL: 'true', VITE_KB_SKIP_REGEN: '1' });
 }
 
@@ -161,15 +174,24 @@ async function startPreview(preferredPort = 4399) {
     portPromise,
     new Promise(res => setTimeout(() => res(null), 12000)),
   ]);
-  if (!port) { proc.kill(); throw new Error('vite preview did not emit a port'); }
+  if (!port) { await stopPreview(proc); throw new Error('vite preview did not emit a port'); }
   const base = `http://localhost:${port}`;
   await new Promise(r => setTimeout(r, 400));
   if (!await pollHttp(base, 8000)) {
-    proc.kill();
+    await stopPreview(proc);
     throw new Error(`vite preview did not respond at ${base}`);
   }
   console.log(`[audit-visual] Preview ready at ${base}`);
   return { proc, baseUrl: base };
+}
+
+async function stopPreview(proc) {
+  if (proc.exitCode !== null) return;
+  if (process.platform === 'win32' && proc.pid) {
+    execFileSync('taskkill', ['/F', '/T', '/PID', String(proc.pid)], { stdio: 'ignore' });
+  } else {
+    proc.kill();
+  }
 }
 
 // ── Findings collector ───────────────────────────────────────
@@ -312,6 +334,20 @@ async function probeCanvasPixels(page, slot) {
 // ── Main audit ───────────────────────────────────────────────
 
 async function main() {
+  const wikipediaFixture = !opts.baseUrl
+    ? JSON.parse(await readFile(join(repoRoot, 'tests', 'golden', 'fixtures', 'wikipedia.json'), 'utf-8'))
+    : null;
+  if (wikipediaFixture && (
+    typeof wikipediaFixture !== 'object' ||
+    Array.isArray(wikipediaFixture) ||
+    Object.entries(wikipediaFixture).some(([url, entry]) =>
+      !url.startsWith('https://en.wikipedia.org/api/rest_v1/page/summary/') ||
+      !entry || entry.ok !== true || !Number.isInteger(entry.status) ||
+      entry.status < 200 || entry.status >= 300 ||
+      !entry.json || typeof entry.json !== 'object' || Array.isArray(entry.json))
+  )) {
+    throw new Error('[audit-visual] Wikipedia fixture has an invalid URL-keyed recording');
+  }
   if (!opts.skipBuild && !opts.baseUrl) await buildLocalMode();
 
   let server = null;
@@ -323,6 +359,23 @@ async function main() {
 
   const browser = await chromium.launch({ headless: true });
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const missingWikipediaUrls = new Set();
+  if (wikipediaFixture) {
+    await ctx.route('https://en.wikipedia.org/**', async (route) => {
+      const url = route.request().url();
+      const entry = wikipediaFixture[url];
+      if (!entry) {
+        missingWikipediaUrls.add(url);
+        await route.abort('blockedbyclient');
+        return;
+      }
+      await route.fulfill({
+        status: entry.status ?? 200,
+        contentType: 'application/json',
+        body: JSON.stringify(entry.json),
+      });
+    });
+  }
   const page = await ctx.newPage();
 
   try {
@@ -617,7 +670,13 @@ async function main() {
   } finally {
     await browser.close();
     if (server) {
-      try { server.proc.kill(); } catch { /* */ }
+      await stopPreview(server.proc);
+    }
+    if (missingWikipediaUrls.size) {
+      throw new Error(
+        `[audit-visual] Wikipedia recordings are missing for:\n${[...missingWikipediaUrls].join('\n')}\n` +
+        'Refresh them with node tests/golden/fixtures/record-wikipedia.mjs.',
+      );
     }
   }
 
