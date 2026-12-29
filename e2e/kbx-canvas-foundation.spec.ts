@@ -93,12 +93,12 @@ test('host theme tokens update the canvas while preserving palette fallback', as
       const body = (await response.text()).replace('<head>', `<head><style id="host-theme">:root {
         color-scheme: light;
         --background-color-default: #f6f8fa;
-        --background-color-muted: #eaeef2;
-        --background-color-button-default-rest: #dce1e6;
         --text-color-default: #1f2328;
         --text-color-muted: #59636e;
-        --text-color-accent: #0969da;
         --border-color-default: #d1d9e0;
+        --color-focus-outline: #663399;
+        --outline-color-focus-default: #ff0000;
+        --text-color-accent: #ff0000;
         --font-sans: monospace;
       }</style>`);
       await route.fulfill({ response, body });
@@ -108,11 +108,15 @@ test('host theme tokens update the canvas while preserving palette fallback', as
     await expect(page.locator('body')).toHaveCSS('color', 'rgb(31, 35, 40)');
     await expect(page.locator('body')).toHaveCSS('font-family', 'monospace');
     await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
-    await expect(page.locator('.card').first()).toHaveCSS('background-color', 'rgb(234, 238, 242)');
-    await expect(page.getByRole('link', { name: 'Host theme link' })).toHaveCSS('color', 'rgb(9, 105, 218)');
-    await expect(page.getByRole('button', { name: 'Add sample item' })).toHaveCSS('background-color', 'rgb(220, 225, 230)');
+    await expect(page.locator('.card').first()).toHaveCSS('background-color', 'rgb(246, 248, 250)');
+    await expect(page.getByRole('link', { name: 'Host theme link' })).toHaveCSS('color', 'rgb(31, 35, 40)');
+    await expect(page.getByRole('button', { name: 'Add sample item' })).toHaveCSS('background-color', 'rgb(246, 248, 250)');
     await expect(page.getByRole('button', { name: 'Toggle theme' })).toBeDisabled();
     await expect(page.getByText('Theme follows the host.')).toBeVisible();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name: 'Host theme link' })).toBeFocused();
+    await expect(page.getByRole('link', { name: 'Host theme link' })).toHaveCSS('outline-color', 'rgb(102, 51, 153)');
 
     await page.evaluate(() => {
       const style = document.getElementById('host-theme');
@@ -122,9 +126,6 @@ test('host theme tokens update the canvas while preserving palette fallback', as
     await expect(page.getByRole('link', { name: 'Host theme link' })).toHaveCSS('color', 'rgb(17, 17, 17)');
     await expect(page.getByRole('link', { name: 'Host theme link' })).toHaveCSS('text-decoration-line', 'underline');
     await expect(page.getByText('Theme follows the host.')).toHaveCSS('color', 'rgb(17, 17, 17)');
-    await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: 'Add sample item' })).toBeFocused();
-    await page.keyboard.press('Tab');
     const hostLink = page.getByRole('link', { name: 'Host theme link' });
     await expect(hostLink).toBeFocused();
     await expect(hostLink).toHaveCSS('outline-color', 'rgb(17, 17, 17)');
@@ -182,6 +183,78 @@ test('host theme tokens update the canvas while preserving palette fallback', as
     await expect(toggle).toBeDisabled();
     await page.emulateMedia({ colorScheme: 'light' });
     await expect(toggle).toBeEnabled();
+
+    await page.evaluate(() => {
+      document.body.style.setProperty('--background-color-default', '#ffffff');
+    });
+    await expect(toggle).toBeEnabled();
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(243, 246, 251)');
+    await page.evaluate(() => {
+      document.body.style.setProperty('--text-color-default', '#111111');
+      document.body.style.setProperty('--color-focus-outline', '#663399');
+    });
+    await expect(toggle).toBeDisabled();
+    await expect(page.getByText('Theme follows the host.')).toBeVisible();
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await page.getByRole('button', { name: 'Add sample item' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(hostLink).toBeFocused();
+    await expect(hostLink).toHaveCSS('outline-color', 'rgb(102, 51, 153)');
+    await page.evaluate(() => {
+      document.body.style.setProperty('--color-focus-outline', '#008000');
+    });
+    await expect(hostLink).toHaveCSS('outline-color', 'rgb(0, 128, 0)');
+    await page.evaluate(() => {
+      document.body.style.removeProperty('--text-color-default');
+    });
+    await expect(toggle).toBeEnabled();
+    await expect(page.getByText('Theme follows the host.')).toBeHidden();
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(243, 246, 251)');
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--text-color-default', '#111111');
+    });
+    await expect(toggle).toBeDisabled();
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+
+    await page.evaluate(() => {
+      document.body.removeAttribute('style');
+      document.documentElement.removeAttribute('style');
+      const style = document.createElement('style');
+      style.id = 'host-attributes';
+      style.textContent = `
+        html[data-color-mode="light"] { --background-color-default: #ffffff; }
+        body[data-theme-tone="light"] { --text-color-default: #111111; --color-focus-outline: #663399; }
+      `;
+      document.head.append(style);
+    });
+    await expect(toggle).toBeEnabled();
+    await page.locator('html').evaluate(element => element.setAttribute('data-color-mode', 'light'));
+    await expect(toggle).toBeEnabled();
+    await page.locator('body').evaluate(element => element.setAttribute('data-theme-tone', 'light'));
+    await expect(toggle).toBeDisabled();
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(hostLink).toHaveCSS('outline-color', 'rgb(102, 51, 153)');
+    await page.locator('body').evaluate(element => element.removeAttribute('data-theme-tone'));
+    await expect(toggle).toBeEnabled();
+
+    await page.evaluate(() => {
+      document.getElementById('host-attributes')?.remove();
+      const style = document.createElement('style');
+      style.id = 'host-cssom';
+      document.head.append(style);
+    });
+    await expect(toggle).toBeEnabled();
+    await page.evaluate(() => {
+      const style = document.getElementById('host-cssom') as HTMLStyleElement;
+      style.sheet!.insertRule('body { --background-color-default: #ffffff; --text-color-default: #111111; }');
+    });
+    await expect(toggle).toBeDisabled();
+    await page.evaluate(() => {
+      const style = document.getElementById('host-cssom') as HTMLStyleElement;
+      style.sheet!.disabled = true;
+    });
+    await expect(toggle).toBeEnabled();
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(243, 246, 251)');
   } finally {
     await bridge.close();
   }
