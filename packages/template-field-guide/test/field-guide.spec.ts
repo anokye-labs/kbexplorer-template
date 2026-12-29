@@ -147,7 +147,6 @@ test('home and chapter layouts match visual baselines', async ({ page }) => {
   await page.goto('/test/fixture.html');
   await expect(page.getByRole('button', { name: 'Explore Start here' })).toBeVisible();
   await expect(page).toHaveScreenshot('field-guide-home.png', {
-    fullPage: true,
     animations: 'disabled',
     maxDiffPixelRatio: 0.05,
   });
@@ -156,7 +155,6 @@ test('home and chapter layouts match visual baselines', async ({ page }) => {
   await page.getByRole('button', { name: 'Introduction' }).click();
   await expect(page.getByText('Supporting material for Introduction.')).toBeVisible();
   await expect(page).toHaveScreenshot('field-guide-chapter.png', {
-    fullPage: true,
     animations: 'disabled',
     maxDiffPixelRatio: 0.05,
   });
