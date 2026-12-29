@@ -149,13 +149,13 @@ export function renderCanvasDocument(state) {
 
       button:focus-visible,
       a:focus-visible {
-        outline: 0.125rem solid var(--outline-color-focus-default, var(--text-color-accent, var(--accent)));
+        outline: 0.125rem solid var(--outline-color-focus-default, var(--text-color-accent, var(--text-color-default, var(--accent))));
         outline-offset: 0.125rem;
       }
 
       button:disabled { cursor: not-allowed; }
 
-      .theme-notice { color: var(--text-color-muted, var(--muted)); }
+      .theme-notice { color: var(--text-color-muted, var(--text-color-default, var(--muted))); }
 
       .content {
         display: grid;
@@ -225,11 +225,9 @@ export function renderCanvasDocument(state) {
       }
 
       a {
-        color: var(--text-color-accent, var(--text-color-link, var(--accent)));
-        text-decoration: none;
+        color: var(--text-color-accent, var(--text-color-link, var(--text-color-default, var(--accent))));
+        text-decoration: underline;
       }
-
-      a:hover { text-decoration: underline; }
 
       .placeholder {
         background: var(--background-color-muted, var(--background-color-default, var(--panel-alt)));

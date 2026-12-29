@@ -117,6 +117,15 @@ test('host theme tokens update the canvas while preserving palette fallback', as
     await page.evaluate(() => {
       const style = document.getElementById('host-theme');
       if (!style) throw new Error('Host stylesheet is missing');
+      style.textContent = ':root { --background-color-default: #ffffff; --text-color-default: #111111; }';
+    });
+    await expect(page.getByRole('link', { name: 'Host theme link' })).toHaveCSS('color', 'rgb(17, 17, 17)');
+    await expect(page.getByRole('link', { name: 'Host theme link' })).toHaveCSS('text-decoration-line', 'underline');
+    await expect(page.getByText('Theme follows the host.')).toHaveCSS('color', 'rgb(17, 17, 17)');
+
+    await page.evaluate(() => {
+      const style = document.getElementById('host-theme');
+      if (!style) throw new Error('Host stylesheet is missing');
       style.textContent = ':root { --background-color-default: #0d1117; --text-color-default: #f0f6fc; }';
     });
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(13, 17, 23)');
