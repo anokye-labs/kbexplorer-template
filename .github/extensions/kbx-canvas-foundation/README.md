@@ -80,13 +80,34 @@ The current state contract is deliberately small:
 | `src/renderer.mjs` | Accessible generic shell, theme/status handling, and item/link presentation. |
 | `fixtures/` and tests | Durable examples and contract, reload, action, and rendering coverage. |
 
-When adapting the implementation in a local fork, keep domain schemas,
-relationships, and rendering separate from the generic state helpers; add and
-validate domain-specific actions in that fork's provider; and retain the
-artifact/revision/persistence and bridge lifecycle invariants. Test invalid
-input, reloads, multiple panel instances, links, keyboard operation, and
-responsive layout. This guidance describes how the current extension is
-structured; it does not create a shared module boundary.
+The current generic state has `items` (`id`, `title`, `description`, `status`,
+`url`), `links` (`id`, `label`, `href`), and an open `metadata` object. It does
+**not** define DAG edges or issue semantics. A graph variant must define and
+validate its own versioned relationship data, persisted under the same durable
+artifact identity; it must not make the foundation's item or action contract
+issue-aware. The current generic normalization and mutation path rebuilds this
+fixed top-level shape and drops unknown top-level fields. If a local fork uses
+the generic `set_state` contract, keep variant data in a namespaced object under
+`metadata` and validate/version it in the variant. A separately implemented
+variant must own a persistence path that preserves its domain state.
+
+For a new variant:
+
+1. Choose whether it is a local fork or an independently implemented extension.
+   The latter must own its provider, domain validation, persistence, bridge, and
+   renderer unless a separately scoped foundation change first exposes a
+   documented public adapter seam.
+2. Define stable domain IDs, relationship direction, status meanings, metadata,
+   and URL behavior. Version variant-specific persisted relationship data.
+3. Validate variant actions and state before writing. Retain the same
+   `artifactId`; never use a panel `instanceId` as a record key.
+4. Publish successful changes through the bridge used by that variant so open
+   panels receive live updates, and verify state rehydrates after reload.
+5. Add focused contract and browser coverage for multiple panel instances,
+   invalid input, persistence, links, keyboard access, and responsive layout.
+
+Do not import the foundation's private `src/` modules or assume unknown item or
+top-level fields survive its generic mutation path.
 
 ## Future DAG variant work item
 
@@ -101,24 +122,29 @@ cutover.
 
 Acceptance criteria:
 
-- Before implementation, produce a field-mapping inventory from the legacy
-  source. At minimum, map stable item ID to `items[].id`, display title to
-  `items[].title`, description to `items[].description`, status to
-  `items[].status`, and canonical item URL to `items[].url`. Explicitly map
-  every additional source field; preserve its name and value under a
-  versioned variant metadata envelope or document an approved disposition.
-  Record each source field's name, source location, target field, and any
-  conversion. Enumerate every legacy status value and its target status.
-  No source field may be silently dropped.
+- Choose and document the ownership boundary before implementation: use a
+  documented public foundation adapter if one exists, or keep the DAG provider,
+  persistence, bridge, and renderer in the variant. Do not depend on private
+  foundation imports. The chosen persistence path must preserve versioned
+  relationship data across mutations and reloads.
+- Identify the canonical legacy DAG source and capture its migration-input
+  shape in a versioned fixture/schema before implementation. Record every
+  source field's name, location, type, target field, conversion, or approved
+  disposition. Include item IDs, titles, descriptions, statuses, URLs, edge
+  endpoints, and every metadata key found in that source. Map generic fields
+  to `items[].id`, `items[].title`, `items[].description`, `items[].status`, and
+  `items[].url` as applicable; map relationships and other metadata to
+  variant-owned, versioned data. Enumerate every source status value and its
+  target. No field may be silently dropped.
 - The new variant uses stable item IDs and a versioned, durable relationship
   model keyed to the existing `artifactId`; it persists prerequisite-to-dependent
-  edges without changing the generic foundation contract. One target shape for
-  the migration is `metadata.dagV1.edges`, with each edge represented by
-  `{ prerequisiteId, dependentId }`; validate this shape in variant-owned code.
-- Because foundation normalization discards item-level extra fields, preserve
-  any legacy per-item metadata in a variant-owned map keyed by the stable item
-  ID (for example `metadata.dagV1.itemMetadataById[id]`), not as unrecognized
-  properties on `items[]`.
+  edges without changing the generic foundation contract. Validate the edge
+  direction in variant-owned code.
+- The foundation normalizes items to `id`, `title`, `description`, `status`,
+  and `url`; do not rely on arbitrary per-item fields being preserved. Store
+  other item metadata in the variant's versioned representation (or in a
+  namespaced `metadata` object when using the generic state contract), keyed by
+  stable item ID and validated by variant-owned code.
 - Each edge has an unambiguous `prerequisite -> dependent` direction, is rendered
   clearly, and appears in open panels after SSE or equivalent live refresh.
 - Items preserve the `blocked`, `active`, and `done` states, explicit safe URLs,
@@ -126,10 +152,10 @@ Acceptance criteria:
 - On reload, the same artifact rehydrates with every item, edge, status, URL,
   and metadata value intact; opening another panel does not create a duplicate
   artifact.
-- Before cutover, migration-parity checks compare the legacy and new DAG by
-  stable item IDs, directed edge pairs, statuses, URLs, and every field in the
-  mapping inventory. The checks report missing, extra, or changed records; they
-  must pass on a representative fixture and the live migration input.
+- Migration-parity checks compare the legacy and new DAG by stable item IDs,
+  directed edge pairs, statuses, URLs, and every field in the source inventory.
+  The checks report missing, extra, or changed records; they pass on the
+  versioned fixture/schema and the documented live migration input.
 - Keep the historical Issue DAG available as a comparison/reference until
   parity is verified; do not disable or remove it as part of the migration
   implementation.
