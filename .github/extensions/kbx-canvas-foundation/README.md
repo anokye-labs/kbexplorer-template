@@ -20,7 +20,9 @@ The versioned state contract is keyed by `artifactId`; panel `instanceId` values
 
 The loopback bridge issues a new random capability on each extension start. The host-provided canvas URL carries it, and the renderer uses it for state requests and the event stream. Treat that URL as a secret; responses disable caching and referrers. Mutations also require the exact loopback Host and Origin plus `application/json`, so browser-simple cross-origin requests cannot update state. SDK actions remain in-process and do not use the HTTP endpoint. Direct HTTP clients must supply the capability in `x-kbx-canvas-token` and send the bridge's exact origin on POST.
 
-The renderer uses semantic CSS custom properties for its built-in theme palettes, native buttons and links for keyboard operation, visible focus indicators, live status announcements, and a narrow-viewport layout. Keep future renderer variants on this shared state/bridge contract rather than coupling them to Issue DAG or engine modules.
+The renderer consumes host semantic CSS tokens when supplied (including background, text, border, focus, and font tokens). CSS updates apply without reloading. When both host foreground and background are present, the theme button is disabled and the shell explains that the host controls the theme. Otherwise the persisted dark, light, sepia, and ocean palettes remain available as fallbacks. The bundled Copilot app's Azure DevOps canvas documents and uses these token names, but the SDK does not declare a theme callback; injection into this session canvas has not been independently verified.
+
+The shell uses native buttons and links for keyboard operation, visible focus indicators, live status announcements, and a narrow-viewport layout. Keep future renderer variants on this shared state/bridge contract rather than coupling them to Issue DAG or engine modules.
 
 The Copilot host injects `@microsoft/copilot-sdk/extension` into extension processes.
 Its `joinSession({ canvases: { definitions: [...] } })` contract was verified with

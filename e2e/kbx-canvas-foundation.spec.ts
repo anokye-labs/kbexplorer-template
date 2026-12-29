@@ -79,6 +79,101 @@ test('generic canvas shell renders and toggles theme', async ({ page }) => {
   await bridge.close();
 });
 
+test('host theme tokens update the canvas while preserving palette fallback', async ({ page }) => {
+  const stateStore = new Map();
+  const bridge = await createBridge({ stateStore });
+  stateStore.set('theme-tokens', createFoundationState({
+    artifactId: 'theme-tokens',
+    theme: 'dark',
+    links: [{ id: 'docs', label: 'Host theme link', href: 'https://example.com' }],
+  }));
+  try {
+    await page.route('**/canvas/theme-tokens?*', async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace('<head>', `<head><style id="host-theme">:root {
+        color-scheme: light;
+        --background-color-default: #f6f8fa;
+        --background-color-muted: #eaeef2;
+        --background-color-button-default-rest: #dce1e6;
+        --text-color-default: #1f2328;
+        --text-color-muted: #59636e;
+        --text-color-accent: #0969da;
+        --border-color-default: #d1d9e0;
+        --font-sans: monospace;
+      }</style>`);
+      await route.fulfill({ response, body });
+    });
+    await page.goto(`http://127.0.0.1:${bridge.port}/canvas/theme-tokens?artifactId=theme-tokens&capability=${bridge.capability}`);
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(246, 248, 250)');
+    await expect(page.locator('body')).toHaveCSS('color', 'rgb(31, 35, 40)');
+    await expect(page.locator('body')).toHaveCSS('font-family', 'monospace');
+    await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+    await expect(page.locator('.card').first()).toHaveCSS('background-color', 'rgb(234, 238, 242)');
+    await expect(page.getByRole('link', { name: 'Host theme link' })).toHaveCSS('color', 'rgb(9, 105, 218)');
+    await expect(page.getByRole('button', { name: 'Add sample item' })).toHaveCSS('background-color', 'rgb(220, 225, 230)');
+    await expect(page.getByRole('button', { name: 'Toggle theme' })).toBeDisabled();
+    await expect(page.getByText('Theme follows the host.')).toBeVisible();
+
+    await page.evaluate(() => {
+      const style = document.getElementById('host-theme');
+      if (!style) throw new Error('Host stylesheet is missing');
+      style.textContent = ':root { --background-color-default: #0d1117; --text-color-default: #f0f6fc; }';
+    });
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(13, 17, 23)');
+    await expect(page.locator('body')).toHaveCSS('color', 'rgb(240, 246, 252)');
+
+    await page.locator('#host-theme').evaluate(element => element.remove());
+    const toggle = page.getByRole('button', { name: 'Toggle theme' });
+    await expect(toggle).toBeEnabled();
+    await expect(page.getByText('Theme follows the host.')).toBeHidden();
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(11, 13, 18)');
+    await toggle.click();
+    await expect(page.locator('body')).toHaveAttribute('data-theme', 'light');
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(243, 246, 251)');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.evaluate(() => {
+      const style = document.createElement('style');
+      style.textContent = '@media (prefers-color-scheme: dark) { :root { --background-color-default: #0d1117; --text-color-default: #f0f6fc; } }';
+      document.head.append(style);
+    });
+    await expect(toggle).toBeEnabled();
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(toggle).toBeDisabled();
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect(toggle).toBeEnabled();
+  } finally {
+    await bridge.close();
+  }
+});
+
+test('keyboard alone reaches and activates foundation controls', async ({ page }) => {
+  const stateStore = new Map();
+  const bridge = await createBridge({ stateStore });
+  stateStore.set('keyboard', createFoundationState({
+    artifactId: 'keyboard',
+    links: [{ id: 'docs', label: 'Keyboard link', href: 'https://example.com/docs' }],
+  }));
+  try {
+    await page.goto(`http://127.0.0.1:${bridge.port}/canvas/keyboard?artifactId=keyboard&capability=${bridge.capability}`);
+    await expect(page.getByRole('link', { name: 'Keyboard link' })).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Toggle theme' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('body')).toHaveAttribute('data-theme', 'light');
+    await expect(page.getByRole('button', { name: 'Toggle theme' })).toBeEnabled();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Add sample item' })).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(page.getByText('Follow-up action')).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name: 'Open' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name: 'Keyboard link' })).toBeFocused();
+  } finally {
+    await bridge.close();
+  }
+});
+
 test('renders status transitions and applies live state updates', async ({ page }) => {
   const stateStore = new Map();
   const bridge = await createBridge({ stateStore, providerId: 'kbx-canvas-foundation' });
@@ -192,9 +287,24 @@ test('serializes theme toggles while a save is pending', async ({ page }) => {
     await expect(toggle).toBeDisabled();
     await toggle.evaluate(element => (element as HTMLButtonElement).click());
     expect(posts).toBe(1);
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--background-color-default', '#fff');
+      document.documentElement.style.setProperty('--text-color-default', '#111');
+    });
+    await expect(page.getByText('Theme follows the host.')).toBeVisible();
+    const savedResponse = page.waitForResponse(response =>
+      response.url().endsWith('/api/canvas/theme-demo') && response.request().method() === 'POST');
     release();
-    await expect(toggle).toBeEnabled();
+    await savedResponse;
+    await expect.poll(() => page.evaluate(() => performance.getEntriesByType('resource')
+      .filter(entry => entry.name.endsWith('/api/canvas/theme-demo') && (entry as PerformanceResourceTiming).responseEnd > 0).length)).toBeGreaterThanOrEqual(2);
     await expect(page.locator('body')).toHaveAttribute('data-theme', 'light');
+    await expect(toggle).toBeDisabled();
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty('--background-color-default');
+      document.documentElement.style.removeProperty('--text-color-default');
+    });
+    await expect(toggle).toBeEnabled();
     await toggle.click();
     await expect(page.locator('body')).toHaveAttribute('data-theme', 'sepia');
     expect(stateStore.get('theme-demo').theme).toBe('sepia');
