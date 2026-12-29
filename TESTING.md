@@ -110,7 +110,9 @@ static twin.
 **Twin used:** `twins/github/` — canned JSON fixtures served by
 `twins/github/server.js` on port 3456. The twin is started automatically by
 `playwright.config.ts`'s `webServer` array alongside `vite preview` on port
-4173.
+4173. The CI app bundle sets `VITE_GH_API_BASE=http://localhost:3456` so
+browser requests use the twin rather than the live GitHub API; local bundles
+used by Playwright need the same build-time setting.
 
 **Where it runs:** PR gate (inside `github-pages.yml` `test` job) and every
 push to `main`.

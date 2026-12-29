@@ -118,6 +118,20 @@ describe('visual regression manifest fixture isolation', () => {
     expect((await manifest()).nodemapDirs['content/guides']).toEqual([]);
   });
 
+  it('omits content when the directory is missing or a symlink', async () => {
+    await rm(join(dir, 'content'), { recursive: true, force: true });
+    await run();
+    expect((await manifest()).tree).not.toContainEqual({ path: 'content', type: 'tree' });
+
+    const externalContent = join(dir, 'external-content');
+    await mkdir(externalContent);
+    await writeFile(join(externalContent, 'outside.md'), 'outside');
+    await symlink(externalContent, join(dir, 'content'), process.platform === 'win32' ? 'junction' : 'dir');
+    await run();
+    expect((await manifest()).tree).not.toContainEqual({ path: 'content', type: 'tree' });
+    expect((await manifest()).tree).not.toContainEqual({ path: 'content/outside.md', type: 'blob' });
+  });
+
   it('sorts live content nodemap directory entries deterministically', async () => {
     await fixture({ 'nodemap.yaml': 'nodes:\n  - id: guides\n    directory: content/guides\n' });
     await writeFile(join(dir, 'content/guides/zeta.md'), 'z');
@@ -346,6 +360,22 @@ describe('visual regression manifest fixture isolation', () => {
     expect(refreshedPin.pinnedBlobs).toContain('.gitignore');
     await run();
     expect((await manifest()).nodemapFiles['.gitignore']).toBe('ignored\n');
+  });
+
+  it('keeps .github out of a refreshed root nodemap listing', async () => {
+    await execGit(['init', '-q'], { cwd: dir });
+    await mkdir(join(dir, '.github'), { recursive: true });
+    await writeFile(join(dir, '.github/CODEOWNERS'), '* @maintainers\n');
+    await writeFile(join(dir, 'nodemap.yaml'), 'nodes:\n  - id: root\n    directory: .\n');
+    await execGit(['add', '.github/CODEOWNERS', 'nodemap.yaml'], { cwd: dir });
+    await execGit(['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+      '-c', 'commit.gpgsign=false', '-c', `core.hooksPath=${join(dir, 'empty-hooks')}`,
+      'commit', '-q', '-m', 'root nodemap'], { cwd: dir });
+
+    await run({}, ['--refresh-repo-fixture']);
+    const result = await manifest();
+    expect(result.tree).toContainEqual({ path: '.github', type: 'tree' });
+    expect(result.nodemapDirs['.'].map((entry) => entry.path)).not.toContain('./.github');
   });
 
   it('excludes tracked symlinks from refreshed tree and directory pins', async () => {

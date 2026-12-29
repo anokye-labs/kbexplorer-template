@@ -107,6 +107,7 @@ jobs:
         env:
           VITE_KB_LOCAL: 'true'
           VITE_KB_SKIP_REGEN: '1'
+          VITE_GH_API_BASE: http://localhost:3456
           GH_TOKEN: ${{ github.token }}
 
       # Tier 3: E2E tests

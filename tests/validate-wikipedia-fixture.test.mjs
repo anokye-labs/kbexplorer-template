@@ -16,12 +16,30 @@ describe('Wikipedia fixture validation', () => {
     })).toThrow('invalid recording');
   });
 
+  it.each([
+    { title: 'Example' },
+    { title: 'Example', extract: 'Summary' },
+    { title: 'Example', extract: 'Summary', content_urls: { desktop: {} } },
+  ])('rejects successful responses missing provider-required fields', (json) => {
+    expect(() => validateWikipediaFixture({
+      'https://en.wikipedia.org/api/rest_v1/page/summary/Example': {
+        ok: true,
+        status: 200,
+        json,
+      },
+    })).toThrow('invalid recording');
+  });
+
   it('accepts a successful URL-keyed summary recording', () => {
     const fixture = {
       'https://en.wikipedia.org/api/rest_v1/page/summary/Example': {
         ok: true,
         status: 200,
-        json: { title: 'Example' },
+        json: {
+          title: 'Example',
+          extract: 'Summary',
+          content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/Example' } },
+        },
       },
     };
     expect(validateWikipediaFixture(fixture)).toBe(fixture);

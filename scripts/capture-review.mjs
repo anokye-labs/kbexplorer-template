@@ -24,6 +24,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync, mkdirSync, writeFileSync, statSync, existsSync } from 'fs';
 import { resolve, dirname, join, relative, sep } from 'path';
 import { fileURLToPath } from 'url';
+import { replayPagesBadge } from './replay-visual-fixtures.mjs';
 import { validateWikipediaFixture } from './validate-wikipedia-fixture.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -271,7 +272,6 @@ async function main() {
   const wikipediaFixture = validateWikipediaFixture(JSON.parse(
     readFileSync(resolve(repoRoot, 'tests', 'golden', 'fixtures', 'wikipedia.json'), 'utf-8'),
   ));
-  const pagesBadgeUrl = 'https://github.com/anokye-labs/kbexplorer-template/actions/workflows/github-pages.yml/badge.svg';
   const pagesBadgeSvg = readFileSync(
     resolve(repoRoot, 'tests', 'golden', 'fixtures', 'github-pages-badge.svg'),
     'utf-8',
@@ -330,13 +330,7 @@ async function main() {
             body: JSON.stringify(entry.json),
           });
         });
-        await context.route(pagesBadgeUrl, async (route) => {
-          await route.fulfill({
-            status: 200,
-            contentType: 'image/svg+xml',
-            body: pagesBadgeSvg,
-          });
-        });
+        await replayPagesBadge(context, pagesBadgeSvg);
         const page = await context.newPage();
 
         // Prime localStorage once for this (theme, viewport) context

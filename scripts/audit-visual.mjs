@@ -64,6 +64,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { manifestCommand, parseAuditArgs } from './audit-visual-options.mjs';
+import { replayPagesBadge } from './replay-visual-fixtures.mjs';
 import { validateWikipediaFixture } from './validate-wikipedia-fixture.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -323,6 +324,11 @@ async function main() {
   const browser = await chromium.launch({ headless: true });
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const missingWikipediaUrls = new Set();
+  const pagesBadgeSvg = await readFile(
+    join(repoRoot, 'tests', 'golden', 'fixtures', 'github-pages-badge.svg'),
+    'utf-8',
+  );
+  await replayPagesBadge(ctx, pagesBadgeSvg);
   if (wikipediaFixture) {
     await ctx.route('https://en.wikipedia.org/**', async (route) => {
       const url = route.request().url();

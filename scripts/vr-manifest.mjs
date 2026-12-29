@@ -33,7 +33,7 @@
  */
 
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildManifest, FileSystemSource, GitHubApiSource } from '@anokye-labs/kbexplorer-engine/sources';
@@ -121,8 +121,9 @@ class PinnedSource extends FileSystemSource {
 
 /** Live content/ entries, with FileSystemSource.walk()'s skip rules. */
 function walkContent() {
+  const contentPath = join(root, 'content');
+  if (!lstatSync(contentPath, { throwIfNoEntry: false })?.isDirectory()) return [];
   const out = [{ path: 'content', type: 'tree' }];
-  if (!existsSync(join(root, 'content'))) return out;
   const visit = (rel) => {
     for (const entry of readdirSync(join(root, rel), { withFileTypes: true })) {
       if (entry.name.startsWith('.') && entry.name !== '.github') continue;
@@ -249,7 +250,7 @@ function pinFromGit() {
         .filter((e) => e.path.startsWith(prefix) && !e.path.slice(prefix.length).includes('/'))
         .filter((e) => {
           const name = e.path.slice(prefix.length);
-          return !name.startsWith('.') || name === '.github';
+          return !name.startsWith('.');
         })
         .map((e) => (e.type === 'blob' ? { path: e.path, type: 'blob', size: Number(e.size) } : { path: e.path, type: 'tree' }))
         .sort(comparePaths);
