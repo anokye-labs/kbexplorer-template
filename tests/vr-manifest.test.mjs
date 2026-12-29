@@ -305,6 +305,19 @@ describe('visual regression manifest fixture isolation', () => {
     expect(result.contentModel.files['item.yaml']).toBe('id: default\n');
   });
 
+  it('refreshes when the shadowed root config is invalid YAML', async () => {
+    await execGit(['init', '-q'], { cwd: dir });
+    await mkdir(join(dir, 'content-model'));
+    await writeFile(join(dir, 'config.yaml'), 'theme: [unclosed\n');
+    await writeFile(join(dir, 'content-model/item.yaml'), 'id: default\n');
+    await execGit(['add', 'config.yaml', 'content-model'], { cwd: dir });
+    await execGit(['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+      '-c', 'commit.gpgsign=false', '-c', `core.hooksPath=${join(dir, 'empty-hooks')}`,
+      'commit', '-q', '-m', 'invalid root config'], { cwd: dir });
+    await run({}, ['--refresh-repo-fixture']);
+    expect((await manifest()).contentModel.files['item.yaml']).toBe('id: default\n');
+  });
+
   it('preserves equals signs in a fixture refresh ref', async () => {
     await execGit(['init', '-q'], { cwd: dir });
     await writeFile(join(dir, 'README.md'), 'first');
@@ -522,6 +535,13 @@ describe('visual regression manifest fixture isolation', () => {
   it('scans root Markdown when the configured worktree content directory is absent', async () => {
     await writeFile(join(dir, 'root-page.md'), 'root page');
     await run({ VITE_KB_PATH: 'missing' }, ['--worktree']);
+    expect((await manifest()).authoredContent['root-page.md']).toBe('root page');
+  });
+
+  it.each(['not-a-dir', 'not-a-dir/child'])('scans root Markdown when the content path is %s', async (path) => {
+    await writeFile(join(dir, 'not-a-dir'), 'plain file');
+    await writeFile(join(dir, 'root-page.md'), 'root page');
+    await run({ VITE_KB_PATH: path }, ['--worktree']);
     expect((await manifest()).authoredContent['root-page.md']).toBe('root page');
   });
 

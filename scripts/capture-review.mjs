@@ -300,13 +300,14 @@ async function main() {
     process.exit(1);
   }
 
-  const browser = await chromium.launch({ headless: true });
+  let browser;
   const report = { capturedAt: new Date().toISOString(), surfaces: [] };
 
   let totalCaptured = 0;
   let totalSkipped = 0;
 
   try {
+    browser = await chromium.launch({ headless: true });
     // Outer loop: theme × viewport — create one context per combo, reuse for all surfaces
     for (const theme of themes) {
       for (const vp of viewports) {
@@ -457,8 +458,11 @@ async function main() {
       }
     }
   } finally {
-    await browser.close();
-    if (previewProc) stopPreview(previewProc);
+    try {
+      await browser?.close();
+    } finally {
+      if (previewProc) stopPreview(previewProc);
+    }
   }
 
   // Write report

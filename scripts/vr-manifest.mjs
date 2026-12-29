@@ -99,6 +99,17 @@ function hasSymlinkComponent(path) {
   return false;
 }
 
+// A regular file at or above the content path means there is no content directory.
+function isMissingDirectory(path) {
+  try {
+    const stat = lstatSync(path, { throwIfNoEntry: false });
+    return !stat || stat.isFile();
+  } catch (error) {
+    if (error.code === 'ENOTDIR') return true;
+    throw error;
+  }
+}
+
 function themePath(configRaw) {
   let path;
   try {
@@ -398,7 +409,7 @@ try {
     { VITE_GH_API_BASE: base, GITHUB_TOKEN: 'vr-twin' },
   );
   const pin = worktreeMode ? null : refresh ? pinFromGit() : pinFromFixture();
-  const sourceContentPath = worktreeMode && !lstatSync(resolve(root, contentPath), { throwIfNoEntry: false })
+  const sourceContentPath = worktreeMode && isMissingDirectory(resolve(root, contentPath))
     ? ''
     : contentPath;
   const access = createFileAccess(pin, worktreeMode);
@@ -423,7 +434,12 @@ try {
   });
   if (refresh) {
     const rootConfig = pin.readFile('config.yaml');
-    const fallbackModelPath = contentModelPath(rootConfig);
+    let fallbackModelPath = 'content-model';
+    try {
+      fallbackModelPath = contentModelPath(rootConfig);
+    } catch {
+      // A shadowed root config that does not parse must not abort the refresh.
+    }
     const fallbackTheme = rootConfig ? themePath(rootConfig) : null;
     if (fallbackTheme && !isLive(fallbackTheme)) pin.readFile(fallbackTheme);
     const fallbackModelFiles = [];
