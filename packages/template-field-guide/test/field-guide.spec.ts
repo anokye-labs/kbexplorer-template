@@ -185,6 +185,26 @@ test('long unbroken chapter and topic titles stay within mobile containers', asy
   await fits();
 });
 
+test('long search results wrap within their chapter card on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto('/test/fixture.html?state=long');
+  await page.getByRole('searchbox', { name: 'Find a topic' }).fill('VeryLong');
+  const result = page.locator('.chapter-card li button');
+  await expect(result).toHaveCount(1);
+  const bounds = await result.evaluate(element => {
+    const button = element.getBoundingClientRect();
+    const card = element.closest('.chapter-card')!.getBoundingClientRect();
+    return {
+      buttonFits: element.scrollWidth <= element.clientWidth,
+      insideCard: button.left >= card.left && button.right <= card.right,
+      pageFits: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    };
+  });
+  expect(bounds).toEqual({ buttonFits: true, insideCard: true, pageFits: true });
+  await result.click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('VeryLongUnbrokenTopicIdentifier'.repeat(4));
+});
+
 for (const width of [375, 900, 1280]) {
   test(`guide remains usable without horizontal overflow at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
