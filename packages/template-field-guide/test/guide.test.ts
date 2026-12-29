@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { KBNode } from '@anokye-labs/kbexplorer-core';
 import { App } from '../src/App';
-import { buildGuideChapters, findChapter, filterChapters } from '../src/guide';
+import { buildGuideChapters, findChapter, filterChapters, relatedNodes, topicText } from '../src/guide';
 
 const node = (id: string, title: string, cluster = 'learning'): KBNode => ({
   id,
@@ -55,6 +55,36 @@ describe('Field Guide presentation', () => {
     expect(filterChapters(chapters, '  INTRO  ')[0].nodes.map(item => item.id)).toEqual(['intro']);
     expect(filterChapters(chapters, 'unknown')).toEqual([]);
     expect(filterChapters(chapters, ' ')).toEqual(chapters);
+  });
+
+  it('finds topics by body text and issue reference', () => {
+    const issue: KBNode = {
+      ...node('issue-58', 'Layout', 'start'),
+      rawContent: 'Improve responsive layout.',
+      source: { type: 'issue', number: 58, state: 'open', labels: [] },
+    };
+    const issueChapters = [{ id: 'start', title: 'Start', description: '', nodes: [issue] }];
+    expect(filterChapters(issueChapters, 'responsive layout')[0].nodes).toEqual([issue]);
+    expect(filterChapters(issueChapters, '#58')[0].nodes).toEqual([issue]);
+  });
+
+  it('includes incoming and outgoing edge neighbors after ranked suggestions without duplicates', () => {
+    const edge = (from: string, to: string) => ({
+      from, to, type: 'related' as const, description: '', source: 'inferred' as const, weight: 1,
+    });
+    const result = relatedNodes({
+      ...graph,
+      related: { intro: ['concept', 'intro', 'missing'] },
+      edges: [edge('intro', 'setup'), edge('concept', 'intro'), edge('setup', 'intro'), edge('intro', 'missing')],
+    }, 'intro');
+    expect(result.map(item => item.id)).toEqual(['concept', 'setup']);
+  });
+
+  it('uses structured source text when Markdown is absent', () => {
+    const item = { ...node('person', 'Person'), rawContent: '', sourceFile: { path: 'person.yaml', raw: 'name: Ada', format: 'yaml' as const } };
+    expect(topicText(item)).toBe('name: Ada');
+    expect(topicText({ ...item, sourceFile: undefined, data: { name: 'Ada' } })).toContain('"name": "Ada"');
+    expect(topicText({ ...item, sourceFile: undefined })).toBe('No text is available for this topic.');
   });
 
   it('makes the missing integration explicit instead of displaying invented knowledge', () => {

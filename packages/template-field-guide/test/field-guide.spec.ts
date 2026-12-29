@@ -56,6 +56,7 @@ test('title filtering and recovery work with keyboard', async ({ page }) => {
   await page.getByRole('button', { name: 'Try again' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Preparing your guide' })).toBeFocused();
+  await page.evaluate(() => window.dispatchEvent(new Event('fixture:finish-retry')));
   await expect(page.getByRole('heading', { name: 'Find your way through the knowledge base.' })).toBeFocused();
   await page.getByLabel('Find a topic').fill('concept');
   await page.getByRole('button', { name: 'A concept' }).focus();
@@ -66,6 +67,7 @@ test('title filtering and recovery work with keyboard', async ({ page }) => {
   await page.getByRole('button', { name: 'Try loading again' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Preparing your guide' })).toBeFocused();
+  await page.evaluate(() => window.dispatchEvent(new Event('fixture:finish-retry')));
   await expect(page.getByRole('heading', { name: 'Find your way through the knowledge base.' })).toBeFocused();
   await page.goto('/test/fixture.html?state=loading');
   await expect(page.getByRole('status')).toContainText('Loading');
@@ -78,6 +80,7 @@ test('keyboard retry does not steal focus after the user moves elsewhere', async
   await expect(page.getByRole('heading', { name: 'Preparing your guide' })).toBeFocused();
   const skipLink = page.getByRole('link', { name: 'Skip to content' });
   await skipLink.focus();
+  await page.evaluate(() => window.dispatchEvent(new Event('fixture:finish-retry')));
   await expect(page.getByLabel('Find a topic')).toBeVisible();
   await expect(skipLink).toBeFocused();
 });
@@ -94,6 +97,17 @@ test('failed repository retrieval shows an error and retry loads through the Eng
   await page.unroute(repositoryApi);
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByLabel('Find a topic')).toBeVisible({ timeout: 5000 });
+});
+
+test('loads available repository content when only metadata retrieval fails', async ({ page }) => {
+  let metadataRequests = 0;
+  await page.route('http://127.0.0.1:3456/repos/anokye-labs/kbexplorer-template', route => {
+    metadataRequests += 1;
+    return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+  });
+  await page.goto('/');
+  await expect(page.locator('.chapter-card').first()).toBeVisible({ timeout: 30000 });
+  expect(metadataRequests).toBeGreaterThan(0);
 });
 
 test('keyboard home-link focus outline meets 3:1 non-text contrast', async ({ page }) => {
@@ -132,8 +146,11 @@ test('keyboard home-link focus outline meets 3:1 non-text contrast', async ({ pa
 test('search context returns after opening a topic and the current breadcrumb is identified', async ({ page }) => {
   await page.goto('/test/fixture.html');
   const search = page.getByRole('searchbox', { name: 'Find a topic' });
+  const status = page.getByRole('status');
+  await expect(status).toBeAttached();
+  await expect(status).toBeEmpty();
   await search.fill('concept');
-  await expect(page.getByRole('status')).toHaveText('1 topic found.');
+  await expect(status).toHaveText('1 topic found.');
   await page.getByRole('button', { name: 'A concept' }).click();
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByText('A concept')).toHaveAttribute('aria-current', 'page');
   await page.getByRole('button', { name: 'Back to previous step' }).click();

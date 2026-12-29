@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import type { KBNode } from '@anokye-labs/kbexplorer-core';
-import { buildGuideChapters, filterChapters, findChapter, type GuideState } from './guide';
+import { buildGuideChapters, filterChapters, findChapter, relatedNodes, topicText, type GuideState } from './guide';
 import { templateDescriptor } from './template';
 
 interface AppProps {
@@ -79,9 +79,7 @@ export function App({ state = { status: 'unavailable' }, onRetry }: AppProps) {
   const chapter = chapters.find(item => item.id === chapterId);
   const selectedNode = state.status === 'ready' ? state.graph.nodes.find(node => node.id === nodeId) : undefined;
   const related = state.status === 'ready' && selectedNode
-    ? (state.graph.related[selectedNode.id] ?? [])
-      .map(id => state.graph.nodes.find(node => node.id === id))
-      .filter((node): node is KBNode => Boolean(node))
+    ? relatedNodes(state.graph, selectedNode.id)
     : [];
   const position = chapter && selectedNode ? chapter.nodes.findIndex(node => node.id === selectedNode.id) : -1;
   const next = chapter && position >= 0 ? chapter.nodes[position + 1] : undefined;
@@ -126,12 +124,12 @@ export function App({ state = { status: 'unavailable' }, onRetry }: AppProps) {
             ) : (
               <>
                 <label htmlFor="topic-search">Find a topic</label>
-                <input id="topic-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search topic titles" />
-                {query.trim() && <p className="search-status" role="status" aria-live="polite">
-                  {matchingTopicCount === 0
-                    ? 'No topics match. Try another title.'
-                    : `${matchingTopicCount} ${matchingTopicCount === 1 ? 'topic' : 'topics'} found.`}
-                </p>}
+                <input id="topic-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search topics and issues" />
+                <p className="search-status" role="status" aria-live="polite">
+                  {query.trim() && (matchingTopicCount === 0
+                    ? 'No topics match. Try another search.'
+                    : `${matchingTopicCount} ${matchingTopicCount === 1 ? 'topic' : 'topics'} found.`)}
+                </p>
                 <div className="chapter-list">
                   {filteredChapters.map(item => (
                     <section className="chapter-card" key={item.id}>
@@ -161,7 +159,7 @@ export function App({ state = { status: 'unavailable' }, onRetry }: AppProps) {
           <article>
             <p className="eyebrow">{chapter?.title ?? 'Explore'}</p>
             <h1 ref={headingRef} tabIndex={-1}>{selectedNode.title}</h1>
-            <div className="reading">{selectedNode.rawContent || 'No text is available for this topic.'}</div>
+            <div className="reading">{topicText(selectedNode)}</div>
             {next && <section className="next-card"><h2>Next on your path</h2><button type="button" className="primary" onClick={() => openNode(next, chapter!.id)}>{next.title} →</button></section>}
             {related.length > 0 && (
               <section><h2>Explore related topics</h2><p>Branch out, then return to your chapter when you are ready.</p>

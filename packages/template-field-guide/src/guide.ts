@@ -44,13 +44,35 @@ export function findChapter(chapters: GuideChapter[], nodeId: string, fallback: 
   return chapters.find(chapter => chapter.nodes.some(node => node.id === nodeId))?.id ?? fallback;
 }
 
+export function relatedNodes(graph: KBGraph, nodeId: string): KBNode[] {
+  const ids = new Set(graph.related[nodeId] ?? []);
+  for (const edge of graph.edges) {
+    if (edge.from === nodeId) ids.add(edge.to);
+    if (edge.to === nodeId) ids.add(edge.from);
+  }
+  ids.delete(nodeId);
+  const nodes = new Map(graph.nodes.map(node => [node.id, node]));
+  return [...ids].map(id => nodes.get(id)).filter((node): node is KBNode => Boolean(node));
+}
+
+export function topicText(node: KBNode): string {
+  if (node.rawContent) return node.rawContent;
+  if (node.sourceFile?.raw) return node.sourceFile.raw;
+  if (node.data && Object.keys(node.data).length > 0) return JSON.stringify(node.data, null, 2);
+  if (node.jsonld) return JSON.stringify(node.jsonld, null, 2);
+  return 'No text is available for this topic.';
+}
+
 export function filterChapters(chapters: GuideChapter[], query: string): GuideChapter[] {
   const term = query.trim().toLocaleLowerCase();
   if (!term) return chapters;
   return chapters
     .map(chapter => ({
       ...chapter,
-      nodes: chapter.nodes.filter(node => node.title.toLocaleLowerCase().includes(term)),
+      nodes: chapter.nodes.filter(node => {
+        const reference = node.source.type === 'issue' ? `#${node.source.number}` : '';
+        return [node.title, node.rawContent, reference].some(value => value.toLocaleLowerCase().includes(term));
+      }),
     }))
     .filter(chapter => chapter.nodes.length > 0);
 }

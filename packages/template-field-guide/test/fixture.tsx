@@ -31,10 +31,10 @@ const longGraph: KBGraph = {
 export function Fixture() {
   const [scenario, setScenario] = useState(new URLSearchParams(location.search).get('state') ?? 'ready');
   useEffect(() => {
-    if (scenario !== 'retrying') return;
-    const timer = setTimeout(() => setScenario('ready'), 200);
-    return () => clearTimeout(timer);
-  }, [scenario]);
+    const finishRetry = () => setScenario('ready');
+    window.addEventListener('fixture:finish-retry', finishRetry);
+    return () => window.removeEventListener('fixture:finish-retry', finishRetry);
+  }, []);
 
   const retry = () => setScenario('retrying');
   if (scenario === 'retrying') return <App state={{ status: 'loading' }} onRetry={retry} />;

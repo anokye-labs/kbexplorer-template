@@ -248,10 +248,12 @@ state takes the public core `KBGraph` and can accept an explicitly ordered
 chapter list; otherwise, the presentation groups graph nodes by their declared
 clusters, following cluster order and then first-seen order for unlisted
 clusters. This is a presentation mapping, not Engine graph logic. It displays
-the graph's `related` index rather than constructing relationships. Its topic
-filter matches titles within those chapters; returning from a topic restores
-the prior search query. It is not the KBX search service. Node text is shown as
-plain Markdown, not as provider-specific rendered views.
+ranked suggestions from the graph's `related` index followed by additional
+incoming and outgoing edge neighbors. Its topic filter matches titles,
+Markdown text, and issue references within those chapters; returning from a
+topic restores the prior search query. It is not the KBX search service. Node text is shown as
+plain Markdown or, when absent, as structured source/data text, not as
+provider-specific rendered views.
 
 The standalone entry handles loading, errors, and retry around the Engine
 request. Playwright starts the local GitHub API twin and checks graph loading,

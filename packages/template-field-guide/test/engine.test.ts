@@ -69,4 +69,9 @@ describe('Field Guide Engine adapter', () => {
     await expect(loadGuideGraph()).rejects.toThrow(/repository metadata/i);
     expect(engine.loadKnowledgeBase).not.toHaveBeenCalled();
   });
+
+  it('accepts repository content when optional metadata is unavailable', async () => {
+    engine.source.getRepoData.mockResolvedValue({ repoMetadata: null, readme: 'Repository introduction' });
+    await expect(loadGuideGraph()).resolves.toBe(graph);
+  });
 });

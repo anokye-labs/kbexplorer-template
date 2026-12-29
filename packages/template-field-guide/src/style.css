@@ -94,6 +94,7 @@ h1, .primary, .eyebrow, .chapter-card h2, .chapter-card p, .chapter-card li butt
 .primary:hover { background: #0d392f; }
 .path-list button:hover, .related-list button:hover { color: #fff; background: #124f42; transform: translateY(-0.08rem); }
 .search-status { margin: 0.7rem 0; color: #52665c; font-weight: 700; }
+.search-status:empty { margin: 0; }
 .path-list, .related-list { padding-left: 1.5rem; }
 .path-list li, .related-list li { margin: 0.8rem 0; }
 .path-list button, .related-list button {

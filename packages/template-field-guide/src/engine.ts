@@ -32,7 +32,12 @@ export async function loadGuideGraph(): Promise<KBGraph> {
     source.resolveConfig(),
     source.getRepoData(),
   ]);
-  if (!repoData.repoMetadata) {
+  const hasRepositoryData = repoData.repoMetadata || repoData.readme != null ||
+    repoData.tree?.length || repoData.issues?.length || repoData.pullRequests?.length ||
+    repoData.branches?.length || repoData.releases?.length || repoData.commits?.length ||
+    Object.keys(repoData.authoredContent ?? {}).length || Object.keys(repoData.structuralFiles ?? {}).length ||
+    repoData.nodemapRaw != null || repoData.structuredNodeMapRaw != null || repoData.contentModel != null;
+  if (!hasRepositoryData) {
     throw new Error(`Repository metadata could not be loaded for ${config.source.owner}/${config.source.repo}. Check the repository settings and access.`);
   }
   const { graph } = await loadKnowledgeBase(source, resolvedConfig, env);
