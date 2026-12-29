@@ -47,13 +47,15 @@ function LoadingView() {
   );
 }
 
-function EmptyView() {
+function EmptyView({ onRetry }: { onRetry?: () => void }) {
   return (
     <main className="brief-state" id="main-content">
       <p className="eyebrow">Execution briefing</p>
       <h1>No work to brief yet</h1>
-      <p className="state-copy">This source has no briefing items. Return to the top and try another view.</p>
-      <a className="text-link" href="#overview">Back to briefing overview</a>
+      <p className="state-copy">This source has no briefing items.</p>
+      {onRetry ? (
+        <button className="button button-primary" type="button" onClick={onRetry}>Try again</button>
+      ) : null}
     </main>
   );
 }
@@ -68,7 +70,6 @@ function ErrorView({ message, onRetry }: { message: string; onRetry?: () => void
         {onRetry ? (
           <button className="button button-primary" type="button" onClick={onRetry}>Try again</button>
         ) : null}
-        <a className="text-link" href="#overview">Back to briefing overview</a>
       </div>
     </main>
   );
@@ -211,7 +212,7 @@ export function App({
 
   if (viewState === 'loading') return <LoadingView />;
   if (viewState === 'error') return <ErrorView message={errorMessage} onRetry={onRetry} />;
-  if (viewState === 'empty') return <EmptyView />;
+  if (viewState === 'empty') return <EmptyView onRetry={onRetry} />;
 
   const leadItem = items.find(item => item.statusGroup === 'blocked') ?? items.find(item => item.statusGroup === 'open');
 

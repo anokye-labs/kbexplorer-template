@@ -62,7 +62,7 @@ describe('briefing projection', () => {
 
   it('renders explicit recovery content for loading, empty, and source-error states', () => {
     const loading = renderApp({ graph: null, status: 'loading' });
-    const empty = renderApp({ graph: { ...demoGraph, nodes: [] } });
+    const empty = renderApp({ graph: { ...demoGraph, nodes: [] }, onRetry: () => undefined });
     const error = renderApp({
       graph: null,
       status: 'error',
@@ -72,8 +72,12 @@ describe('briefing projection', () => {
 
     expect(loading).toContain('role="status"');
     expect(loading).toContain('Preparing your readout');
-    expect(empty).toContain('Back to briefing overview');
+    expect(empty).toContain('Try again');
+    expect(empty).not.toContain('href="#overview"');
     expect(error).toContain('Twin unavailable');
     expect(error).toContain('Try again');
+    expect(error).not.toContain('href="#overview"');
+    expect(renderApp({ graph: null, status: 'error' })).not.toContain('href="#overview"');
+    expect(renderApp({ graph: null, status: 'ready' })).not.toContain('href="#overview"');
   });
 });

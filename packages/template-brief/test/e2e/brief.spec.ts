@@ -79,6 +79,22 @@ test('engine load errors show a retry action and recover when the chunk returns'
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'The briefing could not load' })).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('could not be loaded');
+  await expect(page.getByRole('link', { name: 'Back to briefing overview' })).toHaveCount(0);
+
+  unavailable = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('heading', { name: 'Execution Briefing.' })).toBeVisible({ timeout: 20000 });
+});
+
+test('empty source state retries and recovers when the source becomes available', async ({ page }) => {
+  let unavailable = true;
+  await page.route('http://127.0.0.1:3456/**', route => unavailable
+    ? route.abort()
+    : route.continue());
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'No work to brief yet' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Back to briefing overview' })).toHaveCount(0);
 
   unavailable = false;
   await page.getByRole('button', { name: 'Try again' }).click();
