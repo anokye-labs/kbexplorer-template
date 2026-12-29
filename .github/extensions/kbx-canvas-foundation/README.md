@@ -7,9 +7,18 @@ This extension is the reusable Stage 1 foundation for Template 4. It is intentio
 - `extension.mjs` — entry point that registers the canvas using the host-provided `@microsoft/copilot-sdk/extension` `createCanvas` / `joinSession` API.
 - `src/contracts.mjs` — durable artifact contract and state normalization helpers. The `artifactId` is the durable identity; `instanceId` stays panel-scoped and transient.
 - `src/provider.mjs` — action metadata and canvas-provider behavior, including schema validation and rehydration rules.
+- `src/store.mjs` — per-session artifact persistence using the host's session workspace, with atomic replacement before publishing updates.
 - `src/http-server.mjs` — local bridge bound to `127.0.0.1` on an ephemeral port. It exposes the HTML renderer and SSE state feed.
 - `src/renderer.mjs` — HTML/CSS/JS shell for generic canvas rendering, theme support, empty/loading/error states, and safe link handling.
 - `fixtures/example-kbx-state.mjs` — sample seed state for tests and future variant authoring.
+
+## State and rendering
+
+The versioned state contract is keyed by `artifactId`; panel `instanceId` values are only used to route actions and never create a second copy of an artifact. State is stored under the host-provided session workspace's `files/kbx-canvas-foundation` directory and rehydrates after an extension restart in the same session. Different sessions have separate stores. The SDK's `session.workspacePath` is preferred; when absent, the extension asks `session.rpc.workspaces.getWorkspace()` for its documented local path. A host without an accessible local session workspace reports an error instead of silently falling back to volatile state. Corrupt or unsupported persisted state is also reported rather than overwritten.
+
+`status` selects the loading, ready, empty, or error presentation, and the optional `message` supplies accessible status text. Complete state snapshots from the bridge and its SSE stream replace the rendered view, so reconnects and repeated snapshots are safe to apply.
+
+The renderer uses semantic CSS custom properties for its built-in theme palettes, native buttons and links for keyboard operation, visible focus indicators, live status announcements, and a narrow-viewport layout. Keep future renderer variants on this shared state/bridge contract rather than coupling them to Issue DAG or engine modules.
 
 The Copilot host injects `@microsoft/copilot-sdk/extension` into extension processes.
 Its `joinSession({ canvases: { definitions: [...] } })` contract was verified with

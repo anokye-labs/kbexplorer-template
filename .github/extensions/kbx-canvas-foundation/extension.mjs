@@ -1,9 +1,10 @@
 import { createCanvas, joinSession } from '@microsoft/copilot-sdk/extension';
 import { createBridge } from './src/http-server.mjs';
 import { createCanvasProvider } from './src/provider.mjs';
+import { createPersistentStore } from './src/store.mjs';
 
 const bridge = await createBridge({
-  stateStore: new Map(),
+  stateStore: createPersistentStore(),
   providerId: 'kbx-canvas-foundation',
 });
 

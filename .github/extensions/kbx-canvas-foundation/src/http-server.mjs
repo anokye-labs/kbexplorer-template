@@ -56,8 +56,21 @@ export async function createBridge({ stateStore = createDefaultStore(), provider
       });
 
       req.on('end', () => {
+        let parsed;
         try {
-          const parsed = body ? JSON.parse(body) : {};
+          parsed = body ? JSON.parse(body) : {};
+        } catch (error) {
+          res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, error: error.message }));
+          return;
+        }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, error: 'Request body must be an object.' }));
+          return;
+        }
+
+        try {
           const actionName = parsed.action ?? 'set_state';
           const payload = parsed.payload ?? {};
           const result = resolveActionRequest({
@@ -78,7 +91,7 @@ export async function createBridge({ stateStore = createDefaultStore(), provider
           res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify(result.state));
         } catch (error) {
-          res.writeHead(400, { 'content-type': 'application/json; charset=utf-8' });
+          res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' });
           res.end(JSON.stringify({ ok: false, error: error.message }));
         }
       });

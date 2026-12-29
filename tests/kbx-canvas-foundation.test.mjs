@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import {
   applyAction,
@@ -10,6 +13,7 @@ import {
 import { createBridge } from '../.github/extensions/kbx-canvas-foundation/src/http-server.mjs';
 import { createCanvasProvider } from '../.github/extensions/kbx-canvas-foundation/src/provider.mjs';
 import { renderCanvasDocument } from '../.github/extensions/kbx-canvas-foundation/src/renderer.mjs';
+import { createPersistentStore } from '../.github/extensions/kbx-canvas-foundation/src/store.mjs';
 
 describe('kbx canvas foundation', () => {
   it('normalizes an artifact ID and default theme', () => {
@@ -17,17 +21,34 @@ describe('kbx canvas foundation', () => {
       artifactId: 'Issue DAG#1',
       title: 'Issue DAG preview',
       theme: 'WARM',
+      status: 'error',
+      message: 'A readable failure.',
     });
 
     expect(state.artifactId).toBe('Issue-DAG#1');
     expect(state.theme).toBe('dark');
-    expect(state.version).toBe(1);
+    expect(state.status).toBe('error');
+    expect(state.message).toBe('A readable failure.');
+    expect(state.version).toBe(2);
   });
 
   it('enforces required schema properties before validating present keys', () => {
     const result = validateAgainstSchema({ type: 'object', required: ['action'] }, {});
     expect(result.valid).toBe(false);
     expect(result.errors.some((error) => String(error).includes("Missing required property 'action'"))).toBe(true);
+  });
+
+  it('clears a state message when changing status without a replacement message', () => {
+    const errorState = createFoundationState({
+      artifactId: 'message-state',
+      status: 'error',
+      message: 'Could not load.',
+    });
+
+    const readyState = applyAction(errorState, 'set_state', { status: 'ready' });
+
+    expect(readyState.status).toBe('ready');
+    expect(readyState.message).toBe('');
   });
 
   it('rejects malformed payloads for action schemas', () => {
@@ -59,16 +80,29 @@ describe('kbx canvas foundation', () => {
 
     await provider.open({
       instanceId: 'panel-a',
-      input: { artifactId: 'artifact-1', title: 'Persistent canvas', theme: 'light' },
+      input: {
+        artifactId: 'artifact-1',
+        title: 'Persistent canvas',
+        theme: 'light',
+        items: [{ id: 'stable-item', title: 'Original item' }],
+      },
     });
 
     const reopened = await provider.open({
       instanceId: 'panel-b',
-      input: { artifactId: 'artifact-1', title: 'Unrelated title', theme: 'dark' },
+      input: {
+        artifactId: 'artifact-1',
+        title: 'Unrelated title',
+        theme: 'dark',
+        items: [{ id: 'stable-item', title: 'Original item' }],
+      },
     });
 
     expect(reopened.title).toBe('Persistent canvas');
     expect(stateStore.get('artifact-1').title).toBe('Persistent canvas');
+    expect(stateStore.get('artifact-1').items).toEqual([
+      expect.objectContaining({ id: 'stable-item', title: 'Original item' }),
+    ]);
 
     const custom = await provider.open({
       instanceId: 'panel-c',
@@ -95,6 +129,90 @@ describe('kbx canvas foundation', () => {
     expect(detached.ok).toBe(true);
     expect(detached.detached).toBe(true);
     expect(stateStore.has('artifact-1')).toBe(true);
+  });
+
+  it('rehydrates artifact updates after recreating the provider and store', async () => {
+    const workspacePath = mkdtempSync(join(tmpdir(), 'kbx-foundation-'));
+    try {
+      const session = {
+        sessionId: 'session-one',
+        workspacePath,
+        rpc: { workspaces: { getWorkspace: vi.fn() } },
+      };
+      const bridge = { port: 3000, publishState: vi.fn() };
+      const firstStore = createPersistentStore();
+      const first = createCanvasProvider({ bridge, stateStore: firstStore });
+      await first.open({ instanceId: 'one', session, input: { artifactId: 'stable-artifact', title: 'Original' } });
+      const action = first.actions.find(({ name }) => name === 'append_item');
+      expect((await action.handler({ instanceId: 'one', input: { id: 'item-1', title: 'Saved item' } })).ok).toBe(true);
+
+      const secondStore = createPersistentStore();
+      const second = createCanvasProvider({ bridge, stateStore: secondStore });
+      const reopened = await second.open({
+        instanceId: 'two',
+        session: { ...session, workspacePath: undefined, rpc: { workspaces: { getWorkspace: async () => ({ path: workspacePath }) } } },
+        input: { artifactId: 'stable-artifact', title: 'Ignored new title' },
+      });
+      expect(reopened.title).toBe('Original');
+      expect(secondStore.get('stable-artifact').items).toEqual([
+        expect.objectContaining({ id: 'item-1', title: 'Saved item' }),
+      ]);
+      await expect(second.open({
+        instanceId: 'other',
+        session: { ...session, sessionId: 'different-session' },
+        input: { artifactId: 'stable-artifact' },
+      })).rejects.toThrow('session');
+    } finally {
+      rmSync(workspacePath, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects persistence when the host does not provide a local session workspace', async () => {
+    const store = createPersistentStore();
+    const provider = createCanvasProvider({ bridge: { port: 3000 }, stateStore: store });
+    const session = { sessionId: 'session-one', rpc: { workspaces: { getWorkspace: async () => ({ workspace: null }) } } };
+    await expect(provider.open({ instanceId: 'one', session, input: { artifactId: 'artifact' } }))
+      .rejects.toThrow('session workspace');
+    expect(store.size).toBe(0);
+    const action = provider.actions.find(({ name }) => name === 'append_item');
+    expect((await action.handler({ instanceId: 'one', input: { title: 'Not saved' } })).ok).toBe(false);
+  });
+
+  it('surfaces corrupt persisted state without replacing it with a new artifact', async () => {
+    const workspacePath = mkdtempSync(join(tmpdir(), 'kbx-foundation-'));
+    try {
+      const session = { sessionId: 'session-one', workspacePath };
+      const bridge = { port: 3000 };
+      const provider = createCanvasProvider({ bridge, stateStore: createPersistentStore() });
+      await provider.open({ instanceId: 'one', session, input: { artifactId: 'artifact' } });
+      const directory = join(workspacePath, 'files', 'kbx-canvas-foundation');
+      const filename = readdirSync(directory).find(name => name.endsWith('.json'));
+      writeFileSync(join(directory, filename), '{"invalid":true}');
+
+      const reopened = createCanvasProvider({ bridge, stateStore: createPersistentStore() });
+      await expect(reopened.open({ instanceId: 'two', session, input: { artifactId: 'artifact' } }))
+        .rejects.toThrow('Invalid persisted canvas state');
+    } finally {
+      rmSync(workspacePath, { recursive: true, force: true });
+    }
+  });
+
+  it('isolates identical artifact IDs in different session workspaces', async () => {
+    const firstPath = mkdtempSync(join(tmpdir(), 'kbx-foundation-a-'));
+    const secondPath = mkdtempSync(join(tmpdir(), 'kbx-foundation-b-'));
+    try {
+      const firstStore = createPersistentStore();
+      const secondStore = createPersistentStore();
+      const first = createCanvasProvider({ bridge: { port: 3000 }, stateStore: firstStore });
+      const second = createCanvasProvider({ bridge: { port: 3000 }, stateStore: secondStore });
+      await first.open({ instanceId: 'one', session: { sessionId: 'one', workspacePath: firstPath }, input: { artifactId: 'shared', title: 'First' } });
+      await second.open({ instanceId: 'two', session: { sessionId: 'two', workspacePath: secondPath }, input: { artifactId: 'shared', title: 'Second' } });
+      expect(firstStore.get('shared').title).toBe('First');
+      expect(secondStore.get('shared').title).toBe('Second');
+    } finally {
+      rmSync(firstPath, { recursive: true, force: true });
+      rmSync(secondPath, { recursive: true, force: true });
+    }
   });
 
   it('routes SDK canvas action input to the artifact opened by that instance', async () => {
@@ -227,6 +345,26 @@ describe('kbx canvas foundation', () => {
     const state = await validUpdateResponse.json();
     expect(state.items).toHaveLength(2);
     await bridge.close();
+  });
+
+  it('reports storage failures without publishing or changing canvas state', async () => {
+    const stateStore = new Map();
+    const original = createFoundationState({ artifactId: 'save-failure', title: 'Saved' });
+    stateStore.set('save-failure', original);
+    stateStore.set = () => { throw new Error('Storage unavailable'); };
+    const bridge = await createBridge({ stateStore });
+    try {
+      const response = await fetch(`http://127.0.0.1:${bridge.port}/api/canvas/save-failure`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'set_state', payload: { title: 'Not saved' } }),
+      });
+      expect(response.status).toBe(500);
+      expect((await response.json()).error).toContain('Storage unavailable');
+      expect(stateStore.get('save-failure')).toBe(original);
+    } finally {
+      await bridge.close();
+    }
   });
 
   it('escapes untrusted strings and prevents unsafe href interpolation in the renderer', () => {

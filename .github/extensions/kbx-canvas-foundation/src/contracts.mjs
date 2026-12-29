@@ -1,4 +1,4 @@
-export const CANVAS_VERSION = 1;
+export const CANVAS_VERSION = 2;
 export const KNOWN_THEME_IDS = ['dark', 'light', 'sepia', 'ocean'];
 export const KNOWN_ITEM_STATUSES = ['blocked', 'active', 'done'];
 export const KNOWN_RENDER_STATUSES = ['loading', 'ready', 'empty', 'error'];
@@ -61,6 +61,7 @@ export function normalizeInput(input = {}) {
     title: typeof input.title === 'string' && input.title.trim() ? input.title.trim() : 'KBX Canvas',
     theme: normalizeTheme(input.theme),
     status: normalizeStatus(input.status),
+    message: typeof input.message === 'string' ? input.message : '',
     items: Array.isArray(input.items) ? input.items.map(normalizeItem) : [],
     links: Array.isArray(input.links) ? input.links.map(normalizeLink) : [],
     metadata: input.metadata && typeof input.metadata === 'object' ? { ...input.metadata } : {},
@@ -76,6 +77,7 @@ export function createFoundationState(input = {}) {
     title: normalized.title,
     theme: normalized.theme,
     status: normalized.status,
+    message: normalized.message,
     items: normalized.items,
     links: normalized.links,
     metadata: normalized.metadata,
@@ -97,6 +99,7 @@ export function mergeState(current, incoming = {}) {
     title: incoming.title ?? current.title ?? 'KBX Canvas',
     theme: incoming.theme ?? current.theme ?? 'dark',
     status: incoming.status ?? current.status ?? 'ready',
+    message: incoming.message ?? (incoming.status === undefined ? current.message ?? '' : ''),
     items: Array.isArray(incoming.items) ? incoming.items : current.items ?? [],
     links: Array.isArray(incoming.links) ? incoming.links : current.links ?? [],
     metadata: { ...(current.metadata ?? {}), ...(incoming.metadata ?? {}) },
@@ -229,6 +232,7 @@ export function getActionInputSchema(actionName) {
           title: { type: 'string' },
           theme: { type: 'string', enum: ['dark', 'light', 'sepia', 'ocean'] },
           status: { type: 'string', enum: ['loading', 'ready', 'empty', 'error'] },
+          message: { type: 'string' },
           items: { type: 'array', items: { type: 'object' } },
           links: { type: 'array', items: { type: 'object' } },
           metadata: { type: 'object' },

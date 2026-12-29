@@ -43,14 +43,17 @@ export function createCanvasProvider({
       },
     ],
     open: async (request = {}) => {
+      if (typeof stateStore.initialize === 'function') {
+        await stateStore.initialize(request.session);
+      }
       const input = normalizeInput(request.input ?? {});
       const artifactId = getStateKey(request.artifactId ?? request.documentId ?? request.id ?? input.artifactId ?? 'kbx-canvas-artifact');
       const current = stateStore.get(artifactId);
-      if (request.instanceId) {
-        instanceArtifacts.set(request.instanceId, artifactId);
-      }
 
       if (current) {
+        if (request.instanceId) {
+          instanceArtifacts.set(request.instanceId, artifactId);
+        }
         return {
           url: `http://127.0.0.1:${bridge.port}/canvas/${encodeURIComponent(artifactId)}?artifactId=${encodeURIComponent(artifactId)}&instanceId=${encodeURIComponent(request.instanceId || 'default')}`,
           title: current.title,
@@ -60,6 +63,9 @@ export function createCanvasProvider({
 
       const durable = createFoundationState({ ...input, artifactId });
       stateStore.set(artifactId, durable);
+      if (request.instanceId) {
+        instanceArtifacts.set(request.instanceId, artifactId);
+      }
 
       return {
         url: `http://127.0.0.1:${bridge.port}/canvas/${encodeURIComponent(artifactId)}?artifactId=${encodeURIComponent(artifactId)}&instanceId=${encodeURIComponent(request.instanceId || 'default')}`,
