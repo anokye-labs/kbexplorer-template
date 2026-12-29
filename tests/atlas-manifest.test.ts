@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -74,6 +74,10 @@ describe('Atlas manifest synchronization', () => {
 });
 
 describe('Atlas host content assets', () => {
+  beforeEach(() => {
+    process.env.VITE_KB_LOCAL = 'true';
+  });
+
   function contentFixture() {
     const { root } = fixture();
     const contentRoot = join(root, 'content');
@@ -801,6 +805,23 @@ describe('Atlas host content assets', () => {
       build: { outDir: join(root, 'build'), emptyOutDir: true },
       logLevel: 'silent',
     })).rejects.toThrow('assets/missing.svg');
+  });
+
+  it('builds remote mode without requiring host copies of remote assets', async () => {
+    const { root, contentRoot } = contentFixture();
+    process.env.VITE_KB_LOCAL = 'false';
+    mkdirSync(join(root, 'public'));
+    writeFileSync(join(root, 'public', 'published.svg'), 'public');
+    writeFileSync(join(contentRoot, 'config.yaml'), 'branding:\n  logo: assets/remote.svg\n');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    await build({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot), hostPublicAssetsPlugin(root)],
+      build: { outDir: join(root, 'build'), emptyOutDir: true },
+      logLevel: 'silent',
+    });
+    expect(readFileSync(join(root, 'build', 'published.svg'), 'utf8')).toBe('public');
   });
 
   it('rejects a host asset that would overwrite a generated build file', async () => {

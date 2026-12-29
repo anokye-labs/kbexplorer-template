@@ -811,7 +811,7 @@ export function hostContentAssetsPlugin(
       });
     },
     async closeBundle() {
-      if (command !== 'build') return;
+      if (command !== 'build' || config.env.VITE_KB_LOCAL !== 'true') return;
       const environmentConfig = { ...config.environments.client, ...config };
       const isAllowed = (path: string) =>
         isFileLoadingAllowed(environmentConfig, normalizePath(path));

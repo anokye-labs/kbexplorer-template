@@ -79,8 +79,10 @@ symlinks must stay within that directory; `public/` itself cannot redirect to
 another location.
 
 Local images referenced by the repository README and authored nodes are also
-discovered from the Engine manifest. During development, current local authored
-content and the README are checked even when an older manifest exists.
+discovered from the Engine manifest for local-mode builds. During development,
+current local authored content and the README are checked even when an older
+manifest exists. Remote-mode production builds do not copy non-public host
+assets based on the local manifest; publish browser-relative media in `public/`.
 
 ## The render half (lenses)
 
