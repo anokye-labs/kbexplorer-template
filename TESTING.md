@@ -280,8 +280,9 @@ captures always use `content/`. If the selected worktree directory is absent,
 the audit scans root-level Markdown, matching the CLI's fallback.
 
 The capture and property audit replay recorded Wikipedia summary API responses
-and the Pages badge. Other Wikipedia resources, including images, are not
-replayed and may require network access. To add a missing summary without
+and the Pages badge. Summary URLs are canonicalized on loading; invalid keys
+and keys that normalize to the same URL are rejected. Other Wikipedia resources,
+including images, are not replayed and may require network access. To add a missing summary without
 replacing existing recordings, run
 `node tests/golden/fixtures/record-wikipedia.mjs <summary-url>`; running it
 without URLs replaces the recording from the default content configuration.

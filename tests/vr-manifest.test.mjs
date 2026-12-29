@@ -418,6 +418,31 @@ describe('visual regression manifest fixture isolation', () => {
     expect(Object.values(result.contentModel.files)).toContain('id: local\n');
   });
 
+  it('does not read or list through symlinks beneath the configured worktree content path', async () => {
+    await mkdir(join(dir, 'docs'));
+    await writeFile(join(dir, 'docs/config.yaml'), '{}');
+    await writeFile(join(dir, 'nodemap.yaml'), 'nodes:\n  - id: linked-file\n    file: docs/linked/outside.md\n  - id: linked-dir\n    directory: docs/linked\n');
+    const external = join(dir, 'external-docs');
+    await mkdir(external);
+    await writeFile(join(external, 'outside.md'), 'outside');
+    await symlink(external, join(dir, 'docs/linked'), process.platform === 'win32' ? 'junction' : 'dir');
+
+    await run({ VITE_KB_PATH: 'docs' }, ['--worktree']);
+    const result = await manifest();
+    expect(result.nodemapFiles).not.toHaveProperty('docs/linked/outside.md');
+    expect(result.nodemapDirs['docs/linked']).toEqual([]);
+  });
+
+  it('does not read config through a symlinked worktree content root', async () => {
+    const external = join(dir, 'external-docs');
+    await mkdir(external);
+    await writeFile(join(external, 'config.yaml'), 'theme:\n  default: light\n');
+    await symlink(external, join(dir, 'docs'), process.platform === 'win32' ? 'junction' : 'dir');
+
+    await run({ VITE_KB_PATH: 'docs' }, ['--worktree']);
+    expect((await manifest()).configRaw).toBeNull();
+  });
+
   it.each([
     ['VITE_KB_PATH=content\nVITE_KB_PATH=docs\n', 'docs/page.md'],
     ['VITE_KB_PATH=docs\nVITE_KB_PATH=\n', 'content/page.md'],

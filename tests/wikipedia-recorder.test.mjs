@@ -79,6 +79,24 @@ it('preserves validated entries and fetches each missing canonical URL only once
   });
 });
 
+it('preserves an existing noncanonical recording under its replay key', async () => {
+  dir = await mkdtemp(join(tmpdir(), 'wikipedia-recorder-'));
+  const path = join(dir, 'wikipedia.json');
+  const entry = {
+    ok: true, status: 200,
+    json: { title: 'Known page', extract: 'known', content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/Known_page' } } },
+  };
+  await writeFile(path, JSON.stringify({
+    'https://en.wikipedia.org/api/rest_v1/page/summary/Known%20page': entry,
+  }));
+  await recordWikipediaUrls(['https://en.wikipedia.org/api/rest_v1/page/summary/Known_page'], path, async () => {
+    throw new Error('an existing recording must not be fetched');
+  });
+  expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({
+    'https://en.wikipedia.org/api/rest_v1/page/summary/Known_page': entry,
+  });
+});
+
 it('rejects conflicting existing keys that canonicalize to the same URL without writing', async () => {
   dir = await mkdtemp(join(tmpdir(), 'wikipedia-recorder-'));
   const path = join(dir, 'wikipedia.json');

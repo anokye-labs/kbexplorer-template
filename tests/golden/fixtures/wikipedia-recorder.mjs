@@ -14,19 +14,7 @@ export async function recordWikipediaUrls(urls, outPath, fetchSummary = fetch) {
 }
 
 async function recordUrls(urls, outPath, recordings, fetchSummary) {
-  const canonicalRecordings = {};
-  const originalUrlsByCanonical = new Map();
-  for (const [url, entry] of Object.entries(recordings)) {
-    const canonicalUrl = canonicalizeWikipediaSummaryUrl(url);
-    const originalUrl = originalUrlsByCanonical.get(canonicalUrl);
-    if (originalUrl) {
-      throw new Error(
-        `Wikipedia fixture canonical URL conflict: ${originalUrl} and ${url} both normalize to ${canonicalUrl}`,
-      );
-    }
-    originalUrlsByCanonical.set(canonicalUrl, url);
-    canonicalRecordings[canonicalUrl] = entry;
-  }
+  const canonicalRecordings = { ...recordings };
   for (const input of urls) {
     const url = canonicalizeWikipediaSummaryUrl(input);
     if (Object.hasOwn(canonicalRecordings, url)) continue;

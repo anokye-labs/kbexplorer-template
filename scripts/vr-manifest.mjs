@@ -119,9 +119,11 @@ function contentModelPath(configRaw) {
 }
 
 function createFileAccess(pin, useWorktree) {
+  const needsSymlinkCheck = (path) => isLive(path) ||
+    (useWorktree && (!contentPath || path === contentPath || path.startsWith(`${contentPath}/`)));
   async function read(p) {
     const path = normalize(p);
-    if (isLive(path) && hasSymlinkComponent(path)) return null;
+    if (needsSymlinkCheck(path) && hasSymlinkComponent(path)) return null;
     if (!useWorktree && !isLive(path)) return pin.readFile(path);
     try {
       return readFileSync(join(root, path), 'utf8');
@@ -132,7 +134,7 @@ function createFileAccess(pin, useWorktree) {
   }
   async function listDir(dir) {
     const path = normalize(dir);
-    if (isLive(path) && hasSymlinkComponent(path)) return [];
+    if (needsSymlinkCheck(path) && hasSymlinkComponent(path)) return [];
     let entries;
     if (!useWorktree && !isLive(path)) {
       entries = pin.listDir(path);
