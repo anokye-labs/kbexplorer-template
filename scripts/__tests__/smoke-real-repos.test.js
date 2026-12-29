@@ -56,6 +56,22 @@ describe('cross-repo smoke transport', () => {
     }
   });
 
+  it('times out a stalled retryable response body before retrying', async () => {
+    const stats = freshStats();
+    const realFetch = vi.fn(async (_url, { signal }) => new Response(new ReadableStream({
+      start(controller) {
+        signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+      },
+    }), { status: 503, headers: { 'Retry-After': '0.08' } }));
+    const fetch = createSmokeFetch(realFetch, () => stats, { timeoutMs: 30 });
+    const url = 'https://api.github.com/repos/example/repo';
+
+    await expect(fetch(url)).rejects.toThrow(`fetch timed out after 0.03s: ${url}`);
+    expect(realFetch).toHaveBeenCalledTimes(1);
+    expect(stats.apiTimedOut).toBe(url);
+    expect(stats.networkErrors).toBe(1);
+  });
+
   it.each([
     [429, { 'Retry-After': '31' }],
     [429, {}],

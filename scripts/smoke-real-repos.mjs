@@ -191,7 +191,10 @@ export function createSmokeFetch(realFetch, getStats, options = {}) {
     pending.set(id, [url, Date.now()]);
     try {
       const res = await realFetch(url, { ...init, headers, signal });
-      const retryable = RETRYABLE_STATUS.has(res.status) || isSecondaryRateLimit(res);
+      // Fetch resolves at headers; keep the attempt timeout active through the
+      // body, including responses that would otherwise be retried.
+      const body = await res.clone().arrayBuffer();
+      const retryable = RETRYABLE_STATUS.has(res.status) || isSecondaryRateLimit(res, body);
       if (retryable && attempt < maxAttempts) {
         const retryAfter = Number(res.headers.get('Retry-After'));
         if (Number.isFinite(retryAfter) && retryAfter > MAX_RETRY_AFTER_S) {
@@ -202,9 +205,6 @@ export function createSmokeFetch(realFetch, getStats, options = {}) {
           continue;
         }
       }
-      // Fetch resolves at headers; keep the timeout and heartbeat active until
-      // the body finishes, without consuming the response returned to callers.
-      const body = await res.clone().arrayBuffer();
       // Record unrecoverable transport-health problems (404/304 are normal and
       // ignored). Scope health to api.github.com ONLY: a third-party provider
       // host (e.g. en.wikipedia.org via the template's WikipediaProvider) having
