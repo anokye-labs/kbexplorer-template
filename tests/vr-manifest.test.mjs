@@ -465,6 +465,16 @@ describe('visual regression manifest fixture isolation', () => {
     expect(Object.values(result.contentModel.files)).toContain('id: local\n');
   });
 
+  it('ignores a symlinked .env.kbx in worktree mode', async () => {
+    const external = join(dir, 'external-env');
+    await mkdir(external);
+    await symlink(external, join(dir, '.env.kbx'), process.platform === 'win32' ? 'junction' : 'dir');
+    await writeFile(join(dir, 'content/page.md'), 'content page');
+
+    await run({}, ['--worktree']);
+    expect(Object.keys((await manifest()).authoredContent)).toContain('content/page.md');
+  });
+
   it('does not read or list through symlinks beneath the configured worktree content path', async () => {
     await mkdir(join(dir, 'docs'));
     await writeFile(join(dir, 'docs/config.yaml'), '{}');

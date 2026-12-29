@@ -57,6 +57,7 @@ const normalize = (p) => {
 function resolveContentPath() {
   if (!worktreeMode) return 'content';
   if (process.env.VITE_KB_PATH) return normalize(process.env.VITE_KB_PATH);
+  if (hasSymlinkComponent('.env.kbx')) return 'content';
   let envFile = '';
   try {
     envFile = readFileSync(join(root, '.env.kbx'), 'utf8');

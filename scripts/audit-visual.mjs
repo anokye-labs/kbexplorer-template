@@ -321,31 +321,33 @@ async function main() {
     baseUrl = server.baseUrl;
   }
 
-  const browser = await chromium.launch({ headless: true });
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  let browser = null;
   const missingWikipediaUrls = new Set();
-  await replayPagesBadge(ctx, pagesBadgeSvg);
-  if (wikipediaFixture) {
-    await routeWikipediaSummaryApi(ctx, async (route) => {
-      const { url, entry } = lookupWikipediaSummaryFixture(
-        wikipediaFixture,
-        route.request().url(),
-      );
-      if (!entry) {
-        missingWikipediaUrls.add(url);
-        await route.abort('blockedbyclient');
-        return;
-      }
-      await route.fulfill({
-        status: entry.status ?? 200,
-        contentType: 'application/json',
-        body: JSON.stringify(entry.json),
-      });
-    });
-  }
-  const page = await ctx.newPage();
 
   try {
+    browser = await chromium.launch({ headless: true });
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await replayPagesBadge(ctx, pagesBadgeSvg);
+    if (wikipediaFixture) {
+      await routeWikipediaSummaryApi(ctx, async (route) => {
+        const { url, entry } = lookupWikipediaSummaryFixture(
+          wikipediaFixture,
+          route.request().url(),
+        );
+        if (!entry) {
+          missingWikipediaUrls.add(url);
+          await route.abort('blockedbyclient');
+          return;
+        }
+        await route.fulfill({
+          status: entry.status ?? 200,
+          contentType: 'application/json',
+          body: JSON.stringify(entry.json),
+        });
+      });
+    }
+    const page = await ctx.newPage();
+
     // ── Check 1: HUD related-links on repo-meta ────────────
     // After the fix, every issue/PR/branch/commit is tracked-in repo-meta.
     // Before the fix, repo-meta showed ~14 related items; now it should
@@ -635,16 +637,21 @@ async function main() {
       }
     }
   } finally {
-    await browser.close();
-    if (server) {
-      await stopPreview(server.proc);
+    try {
+      await browser?.close();
+    } finally {
+      if (server) await stopPreview(server.proc);
+      // Logged here so it shows even when another error is propagating.
+      if (missingWikipediaUrls.size) {
+        console.error(
+          `[audit-visual] Wikipedia recordings are missing for:\n${[...missingWikipediaUrls].join('\n')}\n` +
+          'Add them with node tests/golden/fixtures/record-wikipedia.mjs <summary-url> [summary-url ...].',
+        );
+      }
     }
-    if (missingWikipediaUrls.size) {
-      throw new Error(
-        `[audit-visual] Wikipedia recordings are missing for:\n${[...missingWikipediaUrls].join('\n')}\n` +
-        'Add them with node tests/golden/fixtures/record-wikipedia.mjs <summary-url> [summary-url ...].',
-      );
-    }
+  }
+  if (missingWikipediaUrls.size) {
+    throw new Error('[audit-visual] Wikipedia recordings are missing (listed above).');
   }
 
   // ── Report ────────────────────────────────────────────────
