@@ -110,8 +110,11 @@ const templatePackageNameFromRoot = (templateRoot: string): string =>
 const isForbiddenTemplateImport = (templateRoot: string, fromFile: string, specifier: string): boolean => {
   if (specifier === 'src/engine' || specifier.startsWith('src/engine/')) return true;
   if (specifier.includes('/src/engine/')) return true;
-  if (specifier.startsWith('@anokye-labs/kbexplorer-engine/')) {
-    return templateRoot !== FIELD_GUIDE_ROOT || specifier !== ENGINE_BROWSER_ENTRY;
+  if (
+    specifier === '@anokye-labs/kbexplorer-engine' ||
+    specifier.startsWith('@anokye-labs/kbexplorer-engine/')
+  ) {
+    return !PRESENTATION_BOUNDARY_POLICY.allowedEngineEntryPoints.some(entryPoint => entryPoint === specifier);
   }
 
   if (
@@ -186,7 +189,20 @@ describe('template workspace dependency boundaries', () => {
         '@anokye-labs/kbexplorer-engine/sources',
       ),
     ).toBe(true);
-    expect(isForbiddenTemplateImport(atlasRoot, atlasSourceFile, ENGINE_BROWSER_ENTRY)).toBe(true);
+    expect(
+      isForbiddenTemplateImport(
+        atlasRoot,
+        atlasSourceFile,
+        '@anokye-labs/kbexplorer-engine/browser',
+      ),
+    ).toBe(false);
+    expect(
+      isForbiddenTemplateImport(
+        atlasRoot,
+        atlasSourceFile,
+        '@anokye-labs/kbexplorer-engine/internal',
+      ),
+    ).toBe(true);
   });
 
   for (const templateRoot of TEMPLATE_ROOTS) {
