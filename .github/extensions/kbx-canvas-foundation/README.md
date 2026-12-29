@@ -1,10 +1,11 @@
 # KBX Canvas Foundation
 
-This extension is the self-contained Stage 1 reference implementation for Template 4. It is intentionally generic and is not coupled to the repo's current Issue DAG or the engine internals.
+This extension provides a generic Template 4 canvas foundation, independent of the current Issue DAG and engine internals.
 
 ## Architecture
 
 - `extension.mjs` — entry point that registers the canvas using the host-provided `@microsoft/copilot-sdk/extension` `createCanvas` / `joinSession` API.
+- `index.mjs` — supported version 1 adapter for independently authored variants in a checkout containing this foundation.
 - `src/contracts.mjs` — durable artifact contract and state normalization helpers. The `artifactId` is the durable identity; `instanceId` stays panel-scoped and transient.
 - `src/provider.mjs` — action metadata and canvas-provider behavior, including schema validation and rehydration rules.
 - `src/store.mjs` — per-session artifact persistence using the host's session workspace, with atomic replacement before publishing updates.
@@ -24,7 +25,7 @@ The canvas authoring contract documents host CSS theme variables including `--ba
 
 Synthetic browser tests do not establish whether a real host injects these variables. Validate embedded injection, visual appearance, and keyboard operation in the target host; the absence of an SDK theme callback does not establish whether CSS injection occurs. Agent-run checks did not directly observe the embedded canvas.
 
-The shell uses native buttons and links for keyboard operation, visible focus indicators, live status announcements, and a narrow-viewport layout. When extending or forking this implementation, keep renderer variants aligned with its generic state/bridge invariants rather than coupling foundation state to Issue DAG or engine modules. This is a design constraint, not a public API for independently loaded extensions.
+The shell uses native buttons and links for keyboard operation, visible focus indicators, live status announcements, and a narrow-viewport layout. Variant authors must maintain those properties in their own renderer.
 
 The Copilot host injects `@microsoft/copilot-sdk/extension` into extension processes.
 Its `joinSession({ canvases: { definitions: [...] } })` contract was verified with
@@ -34,22 +35,40 @@ extension SDK and its `1.0.14` package does not export `@github/copilot-sdk/canv
 This extension requires a host that provides the canvas extension API; running its
 entry point with plain Node and the repository's npm dependencies is not supported.
 
-## Authoring status and current contract
+## Version 1 variant authoring contract
 
-This directory is a self-contained host extension and reference implementation,
-not a published or workspace library. `extension.mjs` imports its implementation
-through private relative paths and registers one fixed provider. There is no
-public module entry point or variant-registration API. The file map below
-describes the implementation to adapt in a local fork; it is **not** an API that
-another extension can import.
+Import `createCanvasFoundation` from `.github/extensions/kbx-canvas-foundation/index.mjs`.
+This is the supported module boundary; `src/` is private. The foundation is
+shared from this checkout, not a separately published package. An independently
+installed extension must ensure this module is present and resolve its path;
+copying it would be a fork. The runnable independent example is
+`tests/fixtures/canvas-variant/variant.mjs` and its sibling `renderer.mjs`.
 
-Today, a separate extension can use this implementation as a reference and
-maintain its own copy, but that is a fork: it does not receive foundation fixes
-automatically. Do not import `.github/extensions/kbx-canvas-foundation/src/*`
-from another extension and do not claim independent variants share this code.
-If the future DAG must be a separately installed extension, establishing a
-versioned, supported module boundary is a prerequisite implementation decision,
-not a capability provided by this documentation.
+Call `await createCanvasFoundation({ id, displayName, description, rendererPath,
+validateState })`, register the returned `provider` using the host's
+`createCanvas`, and call `close()` if registration fails or the extension
+shuts down. `id` is a stable string of letters, digits, `_` or `-`, unique per
+variant; changing it changes the session storage namespace. `rendererPath` is
+the absolute path to a trusted ES module, read at startup. `validateState(state)`
+is synchronous and returns an array of error strings (empty means valid).
+The bridge serves that module only; bundle browser dependencies into the file
+rather than relying on relative module or asset imports.
+It must validate the complete variant payload on creation, rehydration, and
+every proposed action. Failed validation is reported and never persisted or
+published. Unsupported or corrupt persisted data must be migrated explicitly,
+not silently discarded. Use provider actions so validation, revisions,
+persistence, and publication stay together.
+
+The renderer module exports `render(state, container, { createSafeLink,
+sendAction })`. The foundation owns the shell, theme, status, authenticated
+bridge, revision ordering and SSE subscription, and calls `render` for every
+accepted snapshot; it clears `container` first. Use DOM APIs and `textContent`
+for data, and `createSafeLink(href, label)` for links. Renderers are trusted
+extension code, not sandboxed untrusted content: they must not insert raw
+untrusted HTML or construct unsafe links themselves. `sendAction(name, payload)`
+uses the standard actions below; it reports update failures in the shell.
+Variant renderers own their keyboard access, responsive layout, and any domain
+interaction. They should not embed the capability URL in links or logs.
 
 The current state contract is deliberately small:
 
@@ -64,21 +83,9 @@ The current state contract is deliberately small:
 - `metadata` is an open object at the foundation boundary; the foundation does
   not define or validate domain-specific keys inside it. A variant must own and
   validate its metadata schema.
-- The provider currently offers only `set_state`, `append_item`, `set_theme`,
-  and `append_link`. It has no generic action-registration hook and the
-  foundation defines no edge or issue semantics.
-
-### Internal implementation map
-
-| File | Responsibility when adapting this local implementation |
-|---|---|
-| `extension.mjs` | Host registration and wiring the single provider, bridge, and store. |
-| `src/contracts.mjs` | Fixed foundation state shape, normalization, and the four generic action schemas. |
-| `src/provider.mjs` | Fixed provider lifecycle and action dispatch. |
-| `src/store.mjs` | Session-scoped persistence, core-state validation, and rehydration. |
-| `src/http-server.mjs` | Loopback bridge, state reads, and SSE publication. |
-| `src/renderer.mjs` | Accessible generic shell, theme/status handling, and item/link presentation. |
-| `fixtures/` and tests | Durable examples and contract, reload, action, and rendering coverage. |
+- The provider offers `set_state`, `append_item`, `set_theme`, and `append_link`.
+  The foundation defines no edge or issue semantics. Domain data is updated
+  with `set_state` and a validated namespaced `metadata` object.
 
 The current generic state has `items` (`id`, `title`, `description`, `status`,
 `url`), `links` (`id`, `label`, `href`), and an open `metadata` object. It does
@@ -86,24 +93,20 @@ The current generic state has `items` (`id`, `title`, `description`, `status`,
 validate its own versioned relationship data, persisted under the same durable
 artifact identity; it must not make the foundation's item or action contract
 issue-aware. The current generic normalization and mutation path rebuilds this
-fixed top-level shape and drops unknown top-level fields. If a local fork uses
-the generic `set_state` contract, keep variant data in a namespaced object under
-`metadata` and validate/version it in the variant. A separately implemented
-variant must own a persistence path that preserves its domain state.
+fixed top-level shape and drops unknown top-level fields. Keep variant data in a
+namespaced object under `metadata` and validate/version it in the variant.
+Metadata updates merge top-level keys; replace the entire namespaced value when
+changing domain data.
 
 For a new variant:
 
-1. Choose whether it is a local fork or an independently implemented extension.
-   The latter must own its provider, domain validation, persistence, bridge, and
-   renderer unless a separately scoped foundation change first exposes a
-   documented public adapter seam.
-2. Define stable domain IDs, relationship direction, status meanings, metadata,
+1. Define stable domain IDs, relationship direction, status meanings, metadata,
    and URL behavior. Version variant-specific persisted relationship data.
-3. Validate variant actions and state before writing. Retain the same
+2. Implement the public validator and renderer; register the returned provider.
+   Seed valid variant metadata when opening a new artifact. Retain the same
    `artifactId`; never use a panel `instanceId` as a record key.
-4. Publish successful changes through the bridge used by that variant so open
-   panels receive live updates, and verify state rehydrates after reload.
-5. Add focused contract and browser coverage for multiple panel instances,
+3. Use the provider's actions for mutations so open panels receive live updates.
+4. Add focused contract and browser coverage for multiple panel instances,
    invalid input, persistence, links, keyboard access, and responsive layout.
 
 Do not import the foundation's private `src/` modules or assume unknown item or
@@ -122,11 +125,8 @@ cutover.
 
 Acceptance criteria:
 
-- Choose and document the ownership boundary before implementation: use a
-  documented public foundation adapter if one exists, or keep the DAG provider,
-  persistence, bridge, and renderer in the variant. Do not depend on private
-  foundation imports. The chosen persistence path must preserve versioned
-  relationship data across mutations and reloads.
+- Use the public foundation adapter, not private foundation imports, and
+  preserve versioned relationship data across mutations and reloads.
 - Identify the canonical legacy DAG source and capture its migration-input
   shape in a versioned fixture/schema before implementation. Record every
   source field's name, location, type, target field, conversion, or approved
@@ -162,14 +162,12 @@ Acceptance criteria:
 - The variant supports keyboard focus and operation, safe explicit links, and
   responsive layout without pixel-based sizing.
 - Domain behavior remains variant-owned; foundation contracts stay generic and
-  decoupled from the coordinator's session/DAG shell and engine internals. If
-  the variant is to share foundation code rather than fork it, the work item
-  must first deliver and test a supported public module boundary; do not import
-  the current private source files directly.
+  decoupled from the coordinator's session/DAG shell and engine internals.
 
 ## Validation path
 
 - Focused provider contract tests: `npm test -- --run tests/kbx-canvas-provider-contract.test.mjs`
+- Independent variant contract: `npm test -- --run tests/kbx-canvas-variant.test.mjs`
 - Unit tests: `npm test -- --run tests/kbx-canvas-foundation.test.mjs`
 - Browser validation: `npx playwright test e2e/kbx-canvas-foundation.spec.ts --project=chromium --reporter=line`
 - If Playwright cannot run in the environment, document the exact limitation and keep the test in the repo for CI.

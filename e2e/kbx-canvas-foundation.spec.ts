@@ -2,6 +2,47 @@ import { expect, test } from '@playwright/test';
 import { createServer } from 'node:http';
 import { createBridge } from '../.github/extensions/kbx-canvas-foundation/src/http-server.mjs';
 import { createFoundationState } from '../.github/extensions/kbx-canvas-foundation/src/contracts.mjs';
+import { createSampleVariant } from '../tests/fixtures/canvas-variant/variant.mjs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+test('independent variant renders and receives durable live updates in both panels', async ({ browser }) => {
+  const workspacePath = mkdtempSync(join(tmpdir(), 'canvas-variant-browser-'));
+  const session = { sessionId: 'session', workspacePath };
+  const variant = await createSampleVariant();
+  const context = await browser.newContext();
+  try {
+    const input = {
+      artifactId: 'graph',
+      metadata: { sample: { version: 1, edges: [{ from: 'first', to: 'second', url: 'javascript:alert(1)' }] } },
+    };
+    const first = await variant.provider.open({ session, instanceId: 'one', input });
+    const second = await variant.provider.open({ session, instanceId: 'two', input });
+    const pageOne = await context.newPage();
+    const pageTwo = await context.newPage();
+    await Promise.all([pageOne.goto(first.url), pageTwo.goto(second.url)]);
+    for (const page of [pageOne, pageTwo]) {
+      await expect(page.getByText('first -> second')).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Relationship link' })).toHaveAttribute('aria-disabled', 'true');
+    }
+    const result = await variant.provider.actions.find(action => action.name === 'set_state').handler({
+      instanceId: 'one',
+      input: { metadata: { sample: { version: 1, edges: [{ from: 'second', to: 'third', url: 'https://example.com' }] } } },
+    });
+    expect(result.ok).toBe(true);
+    for (const page of [pageOne, pageTwo]) {
+      await expect(page.getByText('second -> third')).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Relationship link' })).toHaveAttribute('href', 'https://example.com');
+    }
+    await pageTwo.reload();
+    await expect(pageTwo.getByText('second -> third')).toBeVisible();
+  } finally {
+    await context.close();
+    await variant.close();
+    rmSync(workspacePath, { recursive: true, force: true });
+  }
+});
 
 test('a cross-origin browser form cannot mutate canvas state', async ({ page }) => {
   const stateStore = new Map();

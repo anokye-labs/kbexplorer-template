@@ -8,7 +8,10 @@ function stateFilename(artifactId) {
   return `${digest}.json`;
 }
 
-export function createPersistentStore() {
+export function createPersistentStore({ namespace = 'kbx-canvas-foundation' } = {}) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(namespace)) {
+    throw new Error('Invalid canvas store namespace.');
+  }
   const states = new Map();
   let directory;
   let sessionId;
@@ -28,7 +31,7 @@ export function createPersistentStore() {
         if (typeof workspacePath !== 'string' || !isAbsolute(workspacePath)) {
           throw new Error('Canvas persistence requires a local session workspace.');
         }
-        const nextDirectory = join(workspacePath, 'files', 'kbx-canvas-foundation');
+        const nextDirectory = join(workspacePath, 'files', namespace);
         mkdirSync(nextDirectory, { recursive: true });
         directory = nextDirectory;
       })().catch((error) => {
