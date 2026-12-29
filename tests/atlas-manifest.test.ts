@@ -224,6 +224,55 @@ describe('Atlas host content assets', () => {
     await expect(build({ ...options, build: { outDir: join(root, 'build') } })).rejects.toThrow(/public/i);
   });
 
+  it('blocks direct Atlas public paths that bypass public symlink validation', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(root, 'app', 'public'), { recursive: true });
+    mkdirSync(join(root, 'private'));
+    writeFileSync(join(root, 'private', 'secret.svg'), 'secret');
+    symlinkSync(join(root, 'private'), join(root, 'app', 'public', 'linked'), 'junction');
+    writeFileSync(join(contentRoot, 'config.yaml'), 'title: Fixture');
+    const server = await createServer({
+      configFile: false,
+      root: join(root, 'app'),
+      base: '/kb/',
+      plugins: [hostContentAssetsPlugin(contentRoot), hostPublicAssetsPlugin(root)],
+      server: { port: 0 },
+      logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const base = server.resolvedUrls!.local[0];
+    expect((await fetch(new URL('linked/secret.svg', base))).status).toBe(403);
+    expect((await fetch(new URL('public/linked/secret.svg', base))).status).toBe(403);
+    expect((await fetch(new URL('public%2Flinked%2Fsecret.svg', base))).status).toBe(403);
+  });
+
+  it('serves validated public assets when content discovery fails', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(root, 'public'));
+    mkdirSync(join(root, 'app', 'public'));
+    writeFileSync(join(root, 'public', 'host.svg'), 'host-public');
+    writeFileSync(join(root, 'app', 'public', 'atlas.svg'), 'atlas-public');
+    symlinkSync(join(root, 'assets'), join(root, 'public', 'linked'), 'junction');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    const manifest = join(root, 'broken-manifest.json');
+    writeFileSync(manifest, '{');
+    const server = await createServer({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot, manifest), hostPublicAssetsPlugin(root)],
+      server: { port: 0 },
+      logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const base = server.resolvedUrls!.local[0];
+    expect(await (await fetch(new URL('host.svg', base))).text()).toBe('host-public');
+    expect(await (await fetch(new URL('atlas.svg', base))).text()).toBe('atlas-public');
+    expect((await fetch(new URL('linked/private.txt', base))).status).toBe(403);
+    expect((await fetch(new URL('assets/private.txt', base))).status).toBe(403);
+  });
+
   it('serves in-public symlinks and rejects hidden public paths', async () => {
     const { root, contentRoot } = contentFixture();
     mkdirSync(join(root, 'public', 'assets'), { recursive: true });

@@ -215,6 +215,12 @@ export function hostPublicAssetsPlugin(host = resolve(process.env.VITE_KB_HOST_R
           }
           return next();
         }
+        const directAppPath = resolve(config.root, `.${url}`);
+        if (inside(appPublic, directAppPath)) {
+          response.statusCode = 403;
+          response.end('Direct Atlas public paths are not served');
+          return;
+        }
         let parent = dirname(requested);
         while (parent !== hostPublic && inside(hostPublic, parent)) {
           if (existsSync(parent) && !statSync(parent).isDirectory()) {
@@ -693,8 +699,14 @@ export function hostContentAssetsPlugin(
 
           if (discoveryFailed) {
             const appPath = resolve(config.root, `.${requestPath}`);
+            const publicFile = config.plugins.some(plugin => plugin.name === 'kbexplorer-host-public-assets') &&
+              [join(hostRoot, 'public'), join(config.root, 'public')].some(root => {
+                const candidate = resolve(root, `.${requestPath}`);
+                return isInside(root, candidate) && existsSync(candidate);
+              });
             if (requestPath === '/' || requestPath.startsWith('/@vite/') ||
                 requestPath.startsWith('/@id/') || requestPath === '/@react-refresh' ||
+                publicFile ||
                 (isInside(config.root, appPath) && existsSync(appPath) &&
                  isInside(realpathSync(config.root), realpathSync(appPath)))) {
               next();
