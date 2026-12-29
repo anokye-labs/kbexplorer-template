@@ -12,6 +12,19 @@ template ↔ kbexplorer CLI compatibility matrix and the pinning contract.
 
 ## [Unreleased]
 
+### Security
+- Updated the dev-only `semver` lockfile entries to 6.3.2 and 7.8.6 for
+  [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6).
+  On 2026-12-29, both the full and production-only npm audits reported zero
+  vulnerabilities for this lockfile.
+- The published v0.4.2 lockfile still contains React Router 7.18.0
+  ([GHSA-x8j4-g9rr-8j87](https://github.com/advisories/GHSA-x8j4-g9rr-8j87))
+  and Zod 4.6.5 ([GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)).
+  Main already locks 7.18.5 and 4.6.7 respectively; exploitability in the
+  showcase has not been verified. A new template release and updated showcase
+  pins are needed to deliver these fixes to hosts pinned to v0.4.2. Publishing
+  and deciding when to update those pins are separate release decisions.
+
 ## [0.4.2] - 2026-09-20
 
 ### Changed
