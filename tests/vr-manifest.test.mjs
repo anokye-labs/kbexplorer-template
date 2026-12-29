@@ -115,6 +115,27 @@ describe('visual regression manifest fixture isolation', () => {
     expect((await manifest()).nodemapDirs['content/guides']).toEqual([]);
   });
 
+  it('sorts live content nodemap directory entries deterministically', async () => {
+    await fixture({ 'nodemap.yaml': 'nodes:\n  - id: guides\n    directory: content/guides\n' });
+    await writeFile(join(dir, 'content/guides/zeta.md'), 'z');
+    await writeFile(join(dir, 'content/guides/alpha.md'), 'a');
+    await run();
+    expect((await manifest()).nodemapDirs['content/guides'].map((entry) => entry.path)).toEqual([
+      'content/guides/alpha.md',
+      'content/guides/zeta.md',
+    ]);
+  });
+
+  it('keeps nested .github entries in the live content walk', async () => {
+    await fixture();
+    await mkdir(join(dir, 'content/guides/.github'), { recursive: true });
+    await writeFile(join(dir, 'content/guides/.github/CODEOWNERS'), '* @maintainers\n');
+    await run();
+    const tree = (await manifest()).tree;
+    expect(tree).toContainEqual({ path: 'content/guides/.github', type: 'tree' });
+    expect(tree).toContainEqual({ path: 'content/guides/.github/CODEOWNERS', type: 'blob' });
+  });
+
   it.each(['missing', 'yml'])('accepts %s optional maps', async (kind) => {
     await fixture(kind === 'missing' ? {} : {
       'nodemap.yml': 'nodes: []',
@@ -243,6 +264,38 @@ describe('visual regression manifest fixture isolation', () => {
     expect((await manifest()).structuralFiles['content/guides/CODEOWNERS']).toBe('* @maintainers\n');
   });
 
+  it('checks a README nodemap read independently from the README field', async () => {
+    await fixture({
+      'README.md': 'pinned README\n',
+      'nodemap.yaml': 'nodes:\n  - id: readme\n    file: README.md\n',
+    });
+    const script = join(dir, 'scripts/vr-manifest.mjs');
+    const source = await readFile(script, 'utf8');
+    await writeFile(
+      script,
+      source.replace(
+        '  if (!worktreeMode) checkPin(manifest, pin);',
+        "  manifest.nodemapFiles['README.md'] = 'wrong nodemap content';\n  if (!worktreeMode) checkPin(manifest, pin);",
+      ),
+    );
+    await expect(run()).rejects.toMatchObject({ stderr: expect.stringContaining('file reads differ') });
+  });
+
+  it('uses current checkout files with fixture augmentation in worktree mode', async () => {
+    await fixture();
+    await writeFile(join(dir, 'local-only.md'), 'current checkout');
+    await writeFile(join(dir, 'nodemap.yaml'), 'nodes:\n  - id: local\n    file: local-only.md\n');
+    await mkdir(join(dir, 'content-model'), { recursive: true });
+    await writeFile(join(dir, 'content/config.yaml'), 'structuredContent:\n  path: content-model\n');
+    await writeFile(join(dir, 'content-model/local.yaml'), 'id: local\n');
+    await run({}, ['--worktree']);
+    const result = await manifest();
+    expect(result.nodemapRaw).toContain('local-only.md');
+    expect(result.nodemapFiles['local-only.md']).toBe('current checkout');
+    expect(Object.values(result.contentModel.files)).toContain('id: local\n');
+    expect(result.issues.length).toBeGreaterThan(0);
+  });
+
   it.each(['nodemapFiles', 'nodemapDirs'])('detects missing pinned %s entries', async (field) => {
     await fixture({
       'nodemap.yaml': 'nodes:\n  - id: file\n    file: pinned.txt\n  - id: dir\n    directory: pinned-dir\n',
@@ -250,7 +303,10 @@ describe('visual regression manifest fixture isolation', () => {
     });
     const script = join(dir, 'scripts/vr-manifest.mjs');
     const source = await readFile(script, 'utf8');
-    await writeFile(script, source.replace('  checkPin(manifest, pin);', `  delete manifest.${field}[${JSON.stringify(field === 'nodemapFiles' ? 'pinned.txt' : 'pinned-dir')}];\n  checkPin(manifest, pin);`));
+    await writeFile(script, source.replace(
+      '  if (!worktreeMode) checkPin(manifest, pin);',
+      `  delete manifest.${field}[${JSON.stringify(field === 'nodemapFiles' ? 'pinned.txt' : 'pinned-dir')}];\n  if (!worktreeMode) checkPin(manifest, pin);`,
+    ));
     await expect(run()).rejects.toMatchObject({ stderr: expect.stringContaining('nodemap') });
   });
 
@@ -269,6 +325,27 @@ describe('visual regression manifest fixture isolation', () => {
     expect(refreshedPin.pinnedBlobs).toContain('.gitignore');
     await run();
     expect((await manifest()).nodemapFiles['.gitignore']).toBe('ignored\n');
+  });
+
+  it('excludes tracked symlinks from refreshed tree and directory pins', async () => {
+    await execGit(['init', '-q'], { cwd: dir });
+    await mkdir(join(dir, 'docs'), { recursive: true });
+    await writeFile(join(dir, 'docs/real.md'), 'regular file');
+    await writeFile(join(dir, 'nodemap.yaml'), 'nodes:\n  - id: docs\n    directory: docs\n');
+    await writeFile(join(dir, 'symlink-target'), 'real.md');
+    await execGit(['add', 'docs/real.md', 'nodemap.yaml'], { cwd: dir });
+    const targetBlob = (await execGit(['hash-object', '-w', 'symlink-target'], { cwd: dir })).stdout.trim();
+    await execGit(['update-index', '--add', '--cacheinfo', `120000,${targetBlob},docs/alias.md`], { cwd: dir });
+    await execGit(['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+      '-c', 'commit.gpgsign=false', '-c', `core.hooksPath=${join(dir, 'empty-hooks')}`,
+      'commit', '-q', '-m', 'symlink fixture'], { cwd: dir });
+
+    await run({}, ['--refresh-repo-fixture']);
+    const result = await manifest();
+    const pin = JSON.parse(await readFile(join(dir, 'twins/github/fixtures/vr-repo.json'), 'utf8'));
+    expect(result.tree.some((entry) => entry.path === 'docs/alias.md')).toBe(false);
+    expect(result.nodemapDirs.docs.some((entry) => entry.path === 'docs/alias.md')).toBe(false);
+    expect(pin.tree.some((entry) => entry.path === 'docs/alias.md')).toBe(false);
   });
 
   it('loads config.yml when config.yaml is absent', async () => {

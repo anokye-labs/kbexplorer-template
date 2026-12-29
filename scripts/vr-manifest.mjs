@@ -26,6 +26,7 @@
  * https://github.com/anokye-labs/kbexplorer-engine/issues/40
  *
  *   node scripts/vr-manifest.mjs
+ *   node scripts/vr-manifest.mjs --worktree                    # local checkout + GitHub twin
  *   node scripts/vr-manifest.mjs --refresh-repo-fixture[=<ref>]   # rebuild vr-repo.json (default HEAD)
  *
  * Env: VR_TWIN_PORT (default 3561).
@@ -46,6 +47,8 @@ const repoFixture = resolve(root, 'twins', 'github', 'fixtures', 'vr-repo.json')
 const refreshArg = process.argv.find((a) => a === '--refresh-repo-fixture' || a.startsWith('--refresh-repo-fixture='));
 const refresh = Boolean(refreshArg);
 const refreshRef = refreshArg?.split('=')[1] || 'HEAD';
+const worktreeMode = process.argv.includes('--worktree');
+if (refresh && worktreeMode) throw new Error('[vr-manifest] --worktree cannot be combined with --refresh-repo-fixture');
 
 // content/ is the knowledge base under test; everything else is pinned.
 const normalize = (p) => {
@@ -70,11 +73,13 @@ function themePath(configRaw) {
 
 /** FileSystemSource whose file list and non-content reads come from a pin. */
 class PinnedSource extends FileSystemSource {
-  constructor(rootDir, options, pin) {
+  constructor(rootDir, options, pin, useWorktree = false) {
     super(rootDir, options);
     this.pin = pin;
+    this.useWorktree = useWorktree;
   }
   async walk() {
+    if (this.useWorktree) return super.walk();
     return [...this.pin.tree.map((e) => ({ ...e })), ...walkContent()].sort(comparePaths);
   }
   async read(p) {
@@ -84,18 +89,23 @@ class PinnedSource extends FileSystemSource {
   }
   async readSafe(p) {
     const path = normalize(p);
+    if (this.useWorktree) return super.readSafe(path);
     return isLive(path) ? super.readSafe(path) : this.pin.readFile(path);
   }
   async listNodemapDir(dir) {
     const path = normalize(dir);
-    const entries = isLive(path) ? await super.listNodemapDir(path) : this.pin.listDir(path);
-    return entries.map((entry) => ({ ...entry, path: `${dir.replace(/\/$/, '')}/${posix.basename(entry.path)}` }));
+    const entries = this.useWorktree || isLive(path)
+      ? await super.listNodemapDir(path)
+      : this.pin.listDir(path);
+    return entries
+      .map((entry) => ({ ...entry, path: `${dir.replace(/\/$/, '')}/${posix.basename(entry.path)}` }))
+      .sort(comparePaths);
   }
   async resolveThemeFileRaw() {
     const path = themePath(await this.readConfigRaw());
     if (!path) return null;
     const text = await this.readSafe(path);
-    if (!isLive(path) && text === null && this.pin.pinnedBlobs?.includes(normalize(path))) {
+    if (!this.useWorktree && !isLive(path) && text === null && this.pin.pinnedBlobs?.includes(normalize(path))) {
       throw new Error(`[vr-manifest] theme ${path} was not captured; run --refresh-repo-fixture`);
     }
     return text;
@@ -108,7 +118,7 @@ function walkContent() {
   if (!existsSync(join(root, 'content'))) return out;
   const visit = (rel) => {
     for (const entry of readdirSync(join(root, rel), { withFileTypes: true })) {
-      if (entry.name.startsWith('.')) continue;
+      if (entry.name.startsWith('.') && entry.name !== '.github') continue;
       const path = `${rel}/${entry.name}`;
       if (entry.isDirectory()) {
         if (entry.name === 'node_modules' || entry.name === 'dist') continue;
@@ -128,12 +138,12 @@ function checkPin(manifest, pin) {
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const tree = manifest.tree.filter((e) => !isLive(e.path)).map(({ path, type }) => ({ path, type }));
   const model = manifest.contentModel;
-  const reads = {
-    ...manifest.structuralFiles,
-    ...manifest.nodemapFiles,
-    ...Object.fromEntries(Object.entries(model?.files ?? {}).map(([p, text]) => [`${model.root}/${p}`, text])),
-    'README.md': manifest.readme,
-  };
+  const reads = [
+    ...Object.entries(manifest.structuralFiles ?? {}),
+    ...Object.entries(manifest.nodemapFiles ?? {}),
+    ...Object.entries(model?.files ?? {}).map(([p, text]) => [`${model.root}/${p}`, text]),
+    ['README.md', manifest.readme],
+  ];
   const mapMatches = (name, value) =>
     (pin.readFile(`${name}.yaml`) ?? pin.readFile(`${name}.yml`)) === (value ?? null);
   const theme = themePath(manifest.configRaw);
@@ -155,7 +165,7 @@ function checkPin(manifest, pin) {
       !same(emittedContentModelKeys, [...pin.pinnedKeys.contentModelFiles ?? []].map(normalize).sort()));
   const off = [
     !same(tree, pin.tree) && 'tree',
-    (Object.entries(reads).some(([p, text]) => !isLive(p) && pin.readFile(normalize(p)) !== text) ||
+    (reads.some(([p, text]) => !isLive(p) && pin.readFile(normalize(p)) !== text) ||
       !mapMatches('nodemap', manifest.nodemapRaw) ||
       !mapMatches('structured-node-map', manifest.structuredNodeMapRaw) ||
       (theme && !isLive(theme) && (pin.readFile(theme) || null) !== (manifest.themeFileRaw ?? null))) && 'file reads',
@@ -187,14 +197,15 @@ const git = (...args) => execFileSync('git', args, {
 
 /** Pin from the tracked files at refreshRef, recording what the manifest reads. */
 function pinFromGit() {
-  const entries = git('ls-tree', '-r', '-t', '-z', '--format=%(objecttype) %(objectsize) %(path)', refreshRef)
+  const entries = git('ls-tree', '-r', '-t', '-z', '--format=%(objecttype) %(objectmode) %(objectsize) %(path)', refreshRef)
     .split('\0').filter(Boolean).map((line) => {
-      const [type, size, ...rest] = line.split(' ');
-      return { type, size, path: rest.join(' ') };
+      const [type, mode, size, ...rest] = line.split(' ');
+      return { type, mode, size, path: rest.join(' ') };
     });
   // Same rules as FileSystemSource.walk(): skip dot-names except .github and
   // node_modules/dist directories. A submodule checks out as an empty directory.
-  const walked = entries.filter(({ path, type }) => {
+  const walked = entries.filter(({ path, type, mode }) => {
+    if (mode === '120000') return false;
     const parts = path.split('/');
     if (parts.some((n) => n.startsWith('.') && n !== '.github')) return false;
     const dirs = type === 'blob' ? parts.slice(0, -1) : parts;
@@ -204,7 +215,7 @@ function pinFromGit() {
     .filter(({ path }) => !isLive(path))
     .map(({ path, type }) => ({ path, type: type === 'blob' ? 'blob' : 'tree' }))
     .sort(comparePaths);
-  const blobs = new Map(entries.filter((e) => e.type === 'blob').map((e) => [e.path, Number(e.size)]));
+  const blobs = new Map(entries.filter((e) => e.type === 'blob' && e.mode !== '120000').map((e) => [e.path, Number(e.size)]));
   const pinnedBlobs = [...blobs.keys()].sort((a, b) => a.localeCompare(b, 'en-US'));
   const files = {};
   const dirs = {};
@@ -221,8 +232,12 @@ function pinFromGit() {
       const normalizedDir = normalize(dir);
       const prefix = normalizedDir ? `${normalizedDir}/` : '';
       const listed = entries
+        .filter((e) => e.mode !== '120000')
         .filter((e) => e.path.startsWith(prefix) && !e.path.slice(prefix.length).includes('/'))
-        .filter((e) => !e.path.slice(prefix.length).startsWith('.'))
+        .filter((e) => {
+          const name = e.path.slice(prefix.length);
+          return !name.startsWith('.') || name === '.github';
+        })
         .map((e) => (e.type === 'blob' ? { path: e.path, type: 'blob', size: Number(e.size) } : { path: e.path, type: 'tree' }))
         .sort(comparePaths);
       return (dirs[normalizedDir] = listed);
@@ -295,7 +310,7 @@ try {
     { VITE_GH_API_BASE: base, GITHUB_TOKEN: 'vr-twin' },
   );
   const pin = refresh ? pinFromGit() : pinFromFixture();
-  const source = new PinnedSource(root, { contentPath: 'content' }, pin);
+  const source = new PinnedSource(root, { contentPath: 'content' }, pin, worktreeMode);
   const manifest = await buildManifest(source, {
     configRaw: await source.readConfigRaw(),
     augmentFrom,
@@ -309,7 +324,7 @@ try {
         .map(([p]) => normalize(`${manifest.contentModel.root}/${p}`)),
     };
   }
-  checkPin(manifest, pin);
+  if (!worktreeMode) checkPin(manifest, pin);
   if (refresh) {
     const sorted = (o) => Object.fromEntries(
       Object.keys(o).sort((a, b) => a.localeCompare(b, 'en-US')).map((k) => [k, o[k]]),

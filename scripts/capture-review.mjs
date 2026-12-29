@@ -24,6 +24,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync, mkdirSync, writeFileSync, statSync, existsSync } from 'fs';
 import { resolve, dirname, join, relative, sep } from 'path';
 import { fileURLToPath } from 'url';
+import { validateWikipediaFixture } from './validate-wikipedia-fixture.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
@@ -267,20 +268,9 @@ async function main() {
   const { surfacesFile, outDir, baselinesDir, skipBuild, updateBaselines } = parseArgs();
   const manifest = JSON.parse(readFileSync(surfacesFile, 'utf-8'));
   const { surfaces, themes, viewports } = manifest;
-  const wikipediaFixture = JSON.parse(
+  const wikipediaFixture = validateWikipediaFixture(JSON.parse(
     readFileSync(resolve(repoRoot, 'tests', 'golden', 'fixtures', 'wikipedia.json'), 'utf-8'),
-  );
-  if (!wikipediaFixture || typeof wikipediaFixture !== 'object' || Array.isArray(wikipediaFixture)) {
-    throw new Error('[capture] Wikipedia fixture must be a URL-keyed JSON object');
-  }
-  if (Object.entries(wikipediaFixture).some(([url, entry]) =>
-    !url.startsWith('https://en.wikipedia.org/api/rest_v1/page/summary/') ||
-    !entry || entry.ok !== true || !Number.isInteger(entry.status) ||
-    entry.status < 200 || entry.status >= 300 ||
-    !entry.json || typeof entry.json !== 'object' || Array.isArray(entry.json))
-  ) {
-    throw new Error('[capture] Wikipedia fixture contains an invalid URL-keyed recording');
-  }
+  ));
   const pagesBadgeUrl = 'https://github.com/anokye-labs/kbexplorer-template/actions/workflows/github-pages.yml/badge.svg';
   const pagesBadgeSvg = readFileSync(
     resolve(repoRoot, 'tests', 'golden', 'fixtures', 'github-pages-badge.svg'),
