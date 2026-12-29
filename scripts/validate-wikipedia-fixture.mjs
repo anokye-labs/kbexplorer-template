@@ -11,6 +11,7 @@ export function validateWikipediaFixture(fixture) {
     if (
       !entry || entry.ok !== true ||
       !Number.isInteger(entry.status) || entry.status < 200 || entry.status >= 300 ||
+      entry.status === 204 || entry.status === 205 ||
       !entry.json || typeof entry.json !== 'object' || Array.isArray(entry.json) ||
       typeof entry.json.title !== 'string' ||
       typeof entry.json.extract !== 'string' ||

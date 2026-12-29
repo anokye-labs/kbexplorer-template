@@ -89,10 +89,8 @@ Diff images are written to `review/diffs/` (gitignored) and uploaded as CI artif
 ### Running the gate
 
 ```sh
-# Match the CI fixture manifest and build, then capture and diff
-node scripts/vr-manifest.mjs
-VITE_KB_LOCAL=true VITE_KB_SKIP_REGEN=1 npx vite build
-npm run capture:review -- --skip-build
+# Generate the fixture manifest and build as CI does, then capture and diff
+npm run capture:review
 npm run verify:visual
 ```
 

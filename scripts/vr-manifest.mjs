@@ -54,9 +54,18 @@ const normalize = (p) => {
   return normalized === '.' ? '' : normalized;
 };
 
+// The engine takes content paths relative to the checkout.
+function checkoutPath(value) {
+  const rel = normalize(relative(root, resolve(root, normalize(value))));
+  if (rel === '..' || rel.startsWith('../') || isAbsolute(rel)) {
+    throw new Error(`[vr-manifest] VITE_KB_PATH is outside the checkout: ${value}`);
+  }
+  return rel;
+}
+
 function resolveContentPath() {
   if (!worktreeMode) return 'content';
-  if (process.env.VITE_KB_PATH) return normalize(process.env.VITE_KB_PATH);
+  if (process.env.VITE_KB_PATH) return checkoutPath(process.env.VITE_KB_PATH);
   if (hasSymlinkComponent('.env.kbx')) return 'content';
   let envFile = '';
   try {
@@ -77,7 +86,7 @@ function resolveContentPath() {
     }
     contentPath = value;
   }
-  return normalize(contentPath || 'content');
+  return checkoutPath(contentPath || 'content');
 }
 
 const contentPath = resolveContentPath();
@@ -141,7 +150,7 @@ function createFileAccess(pin, useWorktree) {
     try {
       return readFileSync(join(root, path), 'utf8');
     } catch (error) {
-      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+      if (['ENOENT', 'ENOTDIR', 'EISDIR'].includes(error.code)) return null;
       throw error;
     }
   }
@@ -351,8 +360,8 @@ function pinFromFixture() {
     nodemapKeys: fx.nodemapKeys,
     pinnedKeys: fx.pinnedKeys,
     pinnedBlobs: fx.pinnedBlobs ?? fx.tree.filter((entry) => entry.type === 'blob').map((entry) => entry.path),
-    readFile: (p) => fx.files[p] ?? null,
-    listDir: (dir) => fx.dirs[dir] ?? [],
+    readFile: (p) => (Object.hasOwn(fx.files, p) ? fx.files[p] : null),
+    listDir: (dir) => (Object.hasOwn(fx.dirs, dir) ? fx.dirs[dir] : []),
   };
 }
 

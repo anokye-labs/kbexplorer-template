@@ -584,6 +584,37 @@ describe('visual regression manifest fixture isolation', () => {
     }
   });
 
+  it('makes an absolute VITE_KB_PATH relative to the checkout', async () => {
+    await mkdir(join(dir, 'docs'));
+    await writeFile(join(dir, 'docs/config.yaml'), 'theme:\n  default: light\n');
+    await writeFile(join(dir, 'docs/page.md'), 'docs page');
+    await run({ VITE_KB_PATH: join(dir, 'docs') }, ['--worktree']);
+    const result = await manifest();
+    expect(result.configRaw).toContain('default: light');
+    expect(result.authoredContent['docs/page.md']).toBe('docs page');
+  });
+
+  it('rejects a VITE_KB_PATH outside the checkout', async () => {
+    await expect(run({ VITE_KB_PATH: tmpdir() }, ['--worktree']))
+      .rejects.toMatchObject({ stderr: expect.stringContaining('outside the checkout') });
+  });
+
+  it('skips a directory named config.yaml and loads config.yml', async () => {
+    await rm(join(dir, 'content/config.yaml'));
+    await mkdir(join(dir, 'content/config.yaml'));
+    await writeFile(join(dir, 'content/config.yml'), 'theme:\n  default: light\n');
+    await run();
+    expect((await manifest()).configRaw).toContain('default: light');
+  });
+
+  it('treats a nodemap path named like an inherited property as absent', async () => {
+    await fixture({ 'nodemap.yaml': 'nodes:\n  - id: proto\n    file: constructor\n  - id: protodir\n    directory: toString\n' });
+    await run();
+    const result = await manifest();
+    expect(Object.keys(result.nodemapFiles)).not.toContain('constructor');
+    expect(result.nodemapDirs.toString).toEqual([]);
+  });
+
   it('does not inherit VITE_KB_PATH in the test subprocess', async () => {
     const previous = process.env.VITE_KB_PATH;
     process.env.VITE_KB_PATH = 'missing';

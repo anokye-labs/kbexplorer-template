@@ -297,9 +297,7 @@ and on-demand via `workflow_dispatch`. Never on the PR gate.
 **How to run locally:**
 
 ```bash
-node scripts/vr-manifest.mjs
-VITE_KB_LOCAL=true VITE_KB_SKIP_REGEN=1 npx vite build
-npm run capture:review -- --skip-build
+npm run capture:review
 npm run verify:visual
 ```
 

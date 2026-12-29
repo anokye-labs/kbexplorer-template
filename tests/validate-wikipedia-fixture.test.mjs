@@ -31,6 +31,16 @@ describe('Wikipedia fixture validation', () => {
     })).toThrow('invalid recording');
   });
 
+  it.each([204, 205])('rejects bodyless status %i, which cannot replay a summary', (status) => {
+    expect(() => validateWikipediaFixture({
+      'https://en.wikipedia.org/api/rest_v1/page/summary/Example': {
+        ok: true,
+        status,
+        json: { title: 'Example', extract: 'Summary', content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/Example' } } },
+      },
+    })).toThrow('invalid recording');
+  });
+
   it('accepts a successful URL-keyed summary recording', () => {
     const fixture = {
       'https://en.wikipedia.org/api/rest_v1/page/summary/Example': {
