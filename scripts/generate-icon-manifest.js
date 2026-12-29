@@ -3,7 +3,7 @@
  * generate-icon-manifest.js — Scans the fluentui-system-icons submodule
  * and produces a JSON manifest of all icon families with metadata and SVG paths.
  *
- * Output: src/generated/icon-manifest.json
+ * Output: packages/template-atlas/src/generated/icon-manifest.json
  */
 import { readFileSync, readdirSync, existsSync, writeFileSync, statSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const root = resolve(__dirname, '..')
 const assetsDir = resolve(root, 'fluentui-system-icons', 'assets')
-const outPath = resolve(root, 'src', 'generated', 'icon-manifest.json')
+const outPath = resolve(root, 'packages', 'template-atlas', 'src', 'generated', 'icon-manifest.json')
 
 if (!existsSync(assetsDir)) {
   console.error('[icons] fluentui-system-icons/assets not found')

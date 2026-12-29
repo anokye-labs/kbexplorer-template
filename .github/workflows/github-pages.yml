@@ -62,17 +62,13 @@ jobs:
 
       - run: npm ci
 
-      # Generate manifest BEFORE typecheck: src/engine/local-loader.ts statically
-      # imports the generated src/generated/repo-manifest.json, which is gitignored
-      # and absent on a clean checkout. `npm run build`'s `tsc -b` only "worked"
-      # locally because npm's implicit `prebuild` hook (also `kbx manifest`)
-      # ran first; this workflow invokes `tsc -b` directly, which has no such hook,
-      # so a fresh checkout failed `tsc -b` with TS2307 even though #448/#449
-      # both looked green with a stale local artifact on disk. `--augment` runs
-      # the hybrid mode: a deterministic local FS build (config/theme/content)
-      # augmented with live GitHub API data (authenticated via GH_TOKEN) for
-      # repoMetadata + work data — required for the repo-meta and structural
-      # (.github discovery) nodes the E2E suite asserts.
+      # Generate the root manifest before typecheck/build: kbx reads the host
+      # content and writes src/generated/repo-manifest.json. Atlas's Vite adapter
+      # copies it into the workspace before bundling. `--augment` runs the hybrid
+      # mode: a deterministic local FS build (config/theme/content) augmented
+      # with live GitHub API data (authenticated via GH_TOKEN) for repo metadata
+      # and work data — required for the repo-meta and structural (.github
+      # discovery) nodes the E2E suite asserts.
       - name: Generate manifest
         run: npx kbx manifest --augment anokye-labs/kbexplorer-template
         env:
@@ -158,11 +154,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
       - name: Copy index.html to 404.html for SPA routing
-        run: cp dist/index.html dist/404.html
+        run: cp packages/template-atlas/dist/index.html packages/template-atlas/dist/404.html
 
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: dist
+          path: packages/template-atlas/dist
 
   deploy:
     needs: build

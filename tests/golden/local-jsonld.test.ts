@@ -15,8 +15,8 @@ import {
   buildConfigFromManifest,
   buildKnowledgeBaseFromManifest,
   type RepoManifest,
-} from '../../src/engine/local-loader';
-import { serializeGraphJsonLd } from '../../src/representation/targets/json-ld';
+} from '../../packages/template-atlas/src/engine/local-loader';
+import { serializeGraphJsonLd } from '../../packages/template-atlas/src/representation/targets/json-ld';
 import { installWikipediaFetchMock } from './wikipedia-mock';
 import { normalizeGoldenText } from './serialize';
 

@@ -1,15 +1,27 @@
 {
   "compilerOptions": {
+    "tsBuildInfoFile": "../../node_modules/.tmp/template-atlas.tsbuildinfo",
     "target": "ES2023",
+    "useDefineForClassFields": true,
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "module": "ESNext",
+    "types": ["vite/client"],
     "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "noEmit": true,
     "jsx": "react-jsx",
     "strict": true,
     "skipLibCheck": true,
     "paths": {
-      "@anokye-labs/kbexplorer-template-contracts": ["../template-contracts/src/index.ts"]
-    },
-    "noEmit": true
+      "@anokye-labs/kbexplorer-template-contracts": ["../template-contracts/src/index.ts"],
+      "@anokye-labs/kbexplorer-provider-rich-markdown/lib": [
+        "./src/engine/providers/rich-markdown/rich-markdown-lib.d.ts"
+      ]
+    }
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "test/**/*.ts"]
+  "include": ["src", "test/**/*.ts"],
+  "exclude": ["src/**/__tests__/**"]
 }

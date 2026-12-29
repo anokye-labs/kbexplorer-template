@@ -21,7 +21,7 @@ import {
   buildConfigFromManifest,
   buildKnowledgeBaseFromManifest,
   type RepoManifest,
-} from '../../src/engine/local-loader';
+} from '../../packages/template-atlas/src/engine/local-loader';
 import { normalizeGoldenText, serializeGraph } from './serialize';
 import { installWikipediaFetchMock } from './wikipedia-mock';
 

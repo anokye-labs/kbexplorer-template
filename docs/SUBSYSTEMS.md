@@ -14,6 +14,9 @@ knowledge-base graph logic is not authored here; it is consumed from
 `@anokye-labs/kbexplorer-engine` and invoked through the `kbx` CLI, as declared
 in `AGENTS.md` and the scripts in `package.json`.
 
+The baseline application is under `packages/template-atlas/`; paths below that
+start with `src/` are relative to this workspace.
+
 The repository boundary is explicit:
 
 - `src/engine/local-loader.ts` and `src/engine/remote-loader.ts` are adapters that

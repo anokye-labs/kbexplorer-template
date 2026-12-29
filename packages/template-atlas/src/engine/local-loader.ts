@@ -22,8 +22,7 @@ import { browserWasmLocateFile } from './store/browser-wasm';
  * The manifest-generation script and this local (manifest-import) loader
  * remain template-side; only the interface itself travels — re-exported
  * here (thin re-export idiom, same as `access.ts`/`NodeLayer`) so every
- * existing template import path (`'../local-loader'` /
- * `'../../src/engine/local-loader'`) keeps resolving unchanged.
+ * existing app-local import path (`'../local-loader'`) keeps resolving unchanged.
  */
 export type { RepoManifest };
 

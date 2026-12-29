@@ -108,7 +108,7 @@ const templatePackageNameFromRoot = (templateRoot: string): string =>
 const isForbiddenTemplateImport = (templateRoot: string, fromFile: string, specifier: string): boolean => {
   if (specifier === 'src/engine' || specifier.startsWith('src/engine/')) return true;
   if (specifier.includes('/src/engine/')) return true;
-  if (specifier.startsWith('@anokye-labs/kbexplorer-engine/')) return true;
+  if (specifier.startsWith('@anokye-labs/kbexplorer-engine/src/')) return true;
 
   if (
     specifier.startsWith('@anokye-labs/kbexplorer-template-') &&
@@ -161,6 +161,23 @@ const isForbiddenTemplateImport = (templateRoot: string, fromFile: string, speci
 };
 
 describe('template workspace dependency boundaries', () => {
+  it('keeps the current KBX app and its public dependencies in the Atlas workspace', () => {
+    const atlasRoot = TEMPLATE_ROOTS[0];
+    const packageJson = JSON.parse(readFileSync(join(atlasRoot, 'package.json'), 'utf8')) as {
+      dependencies: Record<string, string>;
+    };
+
+    expect(existsSync(join(atlasRoot, 'index.html'))).toBe(true);
+    expect(existsSync(join(atlasRoot, 'canvas.html'))).toBe(true);
+    expect(existsSync(join(atlasRoot, 'src', 'App.tsx'))).toBe(true);
+    expect(packageJson.dependencies).toMatchObject({
+      '@anokye-labs/kbexplorer-core': expect.any(String),
+      '@anokye-labs/kbexplorer-engine': expect.any(String),
+      '@anokye-labs/kbexplorer-provider-rich-markdown': expect.any(String),
+      '@anokye-labs/kbexplorer-view-kit': expect.any(String),
+    });
+  });
+
   it('flags representative forbidden imports', () => {
     const atlasRoot = TEMPLATE_ROOTS[0];
     const atlasSourceFile = join(atlasRoot, 'src', 'App.tsx');
@@ -173,6 +190,20 @@ describe('template workspace dependency boundaries', () => {
         '@anokye-labs/kbexplorer-template-brief/src/template',
       ),
     ).toBe(true);
+    expect(
+      isForbiddenTemplateImport(
+        atlasRoot,
+        atlasSourceFile,
+        '@anokye-labs/kbexplorer-engine/src/internal',
+      ),
+    ).toBe(true);
+    expect(
+      isForbiddenTemplateImport(
+        atlasRoot,
+        atlasSourceFile,
+        '@anokye-labs/kbexplorer-engine/sources',
+      ),
+    ).toBe(false);
     expect(isForbiddenTemplateImport(atlasRoot, atlasSourceFile, './template')).toBe(false);
   });
 

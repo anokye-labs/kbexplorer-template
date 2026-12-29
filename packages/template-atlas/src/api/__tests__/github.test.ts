@@ -16,7 +16,7 @@ import { resolve } from 'node:path';
  */
 
 // ── Load DTU fixtures ─────────────────────────────────────
-const FIXTURES = resolve(__dirname, '../../../twins/github/fixtures');
+const FIXTURES = resolve(__dirname, '../../../../../twins/github/fixtures');
 const treeFixture = JSON.parse(readFileSync(resolve(FIXTURES, 'tree.json'), 'utf8'));
 const issuesFixture = JSON.parse(readFileSync(resolve(FIXTURES, 'issues.json'), 'utf8'));
 

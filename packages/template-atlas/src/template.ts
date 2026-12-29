@@ -4,5 +4,5 @@ export const templateDescriptor: TemplateDescriptor = {
   key: 'atlas',
   route: '/atlas',
   title: 'Repository Atlas',
-  summary: 'Scaffolded atlas presentation template consuming shared contracts only.',
+  summary: 'The baseline KBX repository explorer for maintainers, contributors, and curious readers.',
 };

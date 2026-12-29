@@ -125,7 +125,7 @@ rely on those nodes existing in `existingNodes` when its `resolve` runs.
 
 ## Example
 
-See [`src/engine/providers/examples/glossary-provider.ts`](../src/engine/providers/examples/glossary-provider.ts)
+See [`src/engine/providers/examples/glossary-provider.ts`](../packages/template-atlas/src/engine/providers/examples/glossary-provider.ts)
 for a complete, runnable **local** provider, and
 [`examples/quotes-provider/`](../examples/quotes-provider/) for the same contract
 published as a **third-party npm package** (loaded by a bare specifier).

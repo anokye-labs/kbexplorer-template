@@ -76,7 +76,7 @@ npm test
 ```
 
 **Template test files** (selected by `vitest.config.ts` include globs):
-- `src/**/__tests__/**/*.test.ts` — engine, providers, theming, hooks, API,
+- `packages/template-atlas/src/**/__tests__/**/*.test.ts` — engine, providers, theming, hooks, API,
   search, types, content-model, viewers (~44 test files)
 - `scripts/**/__tests__/**/*.test.js` — manifest generation, twin-fixture
   validation
@@ -277,7 +277,7 @@ and on-demand via `workflow_dispatch`. Never on the PR gate.
 npm run capture:review          # build + capture all surfaces
 npm run verify:visual           # diff captures vs review/baselines/
 
-# Skip the build if dist/ is current:
+# Skip the build if packages/template-atlas/dist/ is current:
 npm run capture:review -- --skip-build
 npm run verify:visual
 
