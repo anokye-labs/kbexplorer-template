@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
@@ -536,6 +536,22 @@ describe('visual regression manifest fixture isolation', () => {
     await writeFile(join(dir, 'nodemap.yaml'), 'nodes:\n  - id: linked\n    file: linked/outside.md\n');
     await run({ VITE_KB_PATH: 'missing' }, ['--worktree']);
     expect((await manifest()).nodemapFiles).not.toHaveProperty('linked/outside.md');
+  });
+
+  it('does not read or list outside the worktree', async () => {
+    const sibling = `${dir}-sibling`;
+    const name = `../${basename(sibling)}`;
+    try {
+      await mkdir(sibling);
+      await writeFile(join(sibling, 'secret.md'), 'secret');
+      await writeFile(join(dir, 'nodemap.yaml'), `nodes:\n  - id: file\n    file: ${name}/secret.md\n  - id: dir\n    directory: ${name}\n`);
+      await run({}, ['--worktree']);
+      const result = await manifest();
+      expect(result.nodemapFiles).toEqual({});
+      expect(result.nodemapDirs[name]).toEqual([]);
+    } finally {
+      await rm(sibling, { recursive: true, force: true });
+    }
   });
 
   it('does not inherit VITE_KB_PATH in the test subprocess', async () => {
