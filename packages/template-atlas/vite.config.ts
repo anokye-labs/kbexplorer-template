@@ -18,8 +18,8 @@ const appRoot = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(appRoot, '../..');
 const buildOutDir = resolve(process.cwd()) === appRoot ? join(appRoot, 'dist') : join(repoRoot, 'dist');
 
-function hostManifestPath(): string {
-  return join(resolve(process.env.VITE_KB_HOST_ROOT ?? repoRoot), 'src', 'generated', 'repo-manifest.json');
+export function templateManifestPath(templateRoot = repoRoot): string {
+  return join(templateRoot, 'src', 'generated', 'repo-manifest.json');
 }
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -45,7 +45,7 @@ function kbxBin(): string {
 }
 
 export function manifestPlugin(
-  manifest = hostManifestPath(),
+  manifest = templateManifestPath(),
   destination = join(appRoot, 'src', 'generated', 'repo-manifest.json'),
 ): Plugin {
   let command: 'build' | 'serve';
@@ -280,6 +280,11 @@ export function hostContentAssetsPlugin(
   };
   let localContent: Promise<ContentAssetSnapshot> | undefined;
   const warnedMissingAssets = new Set<string>();
+  const removedLocalPaths = new Set<string>();
+  const mediaExtensions = new Set([
+    '.apng', '.avif', '.bmp', '.gif', '.ico', '.jpeg', '.jpg', '.png', '.svg', '.webp',
+    '.mp4', '.webm', '.ogv', '.mp3', '.ogg', '.wav', '.m4a',
+  ]);
   let explicitFsAllow: string[] = [];
   let lastDiscoveryError = '';
 
@@ -531,7 +536,9 @@ export function hostContentAssetsPlugin(
   async function publicAssets(isAllowed?: (path: string) => boolean): Promise<Map<string, string>> {
     const assets = new Map<string, string>();
     const references: string[] = [];
-    const source = manifestPath ?? join(hostRoot, 'src', 'generated', 'repo-manifest.json');
+    const source = manifestPath ?? (contentRoot
+      ? join(hostRoot, 'src', 'generated', 'repo-manifest.json')
+      : templateManifestPath());
     if (existsSync(source)) {
       const info = statSync(source);
       const revision = `${info.mtimeMs}:${info.size}`;
@@ -556,8 +563,12 @@ export function hostContentAssetsPlugin(
       try {
         const live = await pending;
         content = {
-          authoredContent: { ...manifestContent.authoredContent, ...live.authoredContent },
-          readme: live.readme ?? manifestContent.readme,
+          authoredContent: {
+            ...Object.fromEntries(Object.entries(manifestContent.authoredContent).filter(([path]) =>
+              ![...removedLocalPaths].some(removed => path === removed || path.startsWith(`${removed}/`)))),
+            ...live.authoredContent,
+          },
+          readme: live.readme ?? (removedLocalPaths.has('README.md') ? null : manifestContent.readme),
         };
       } catch (error) {
         if (localContent === pending) localContent = undefined;
@@ -569,7 +580,7 @@ export function hostContentAssetsPlugin(
 
     class InvalidAssetReference extends Error {}
 
-    function add(reference: string, fromUrl = '', fromFile?: string): void {
+    function add(reference: string, fromUrl = '', fromFile?: string, contentReference = false): void {
       if (!reference || /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(reference)) return;
       let clean: string;
       try {
@@ -584,6 +595,9 @@ export function hostContentAssetsPlugin(
         : resolve(hostRoot, dirname(fromUrl), clean);
       if (!isInside(hostRoot, destination)) throw new InvalidAssetReference(`[kbexplorer] Asset path escapes host repository: ${reference}`);
       const url = relative(hostRoot, destination).split(sep).join('/');
+      if (contentReference && !mediaExtensions.has(extname(url).toLowerCase())) {
+        throw new InvalidAssetReference(`[kbexplorer] Content asset is not supported media: ${reference}`);
+      }
       if (url.split('/').some(part => part.startsWith('.'))) {
         throw new InvalidAssetReference(`[kbexplorer] Hidden asset paths are not published: ${reference}`);
       }
@@ -622,6 +636,9 @@ export function hostContentAssetsPlugin(
       warnedMissingAssets.delete(reference);
       const realHost = realpathSync(hostRoot);
       const realPath = realpathSync(path);
+      if (contentReference && !mediaExtensions.has(extname(realPath).toLowerCase())) {
+        throw new InvalidAssetReference(`[kbexplorer] Content asset is not supported media: ${reference}`);
+      }
       if (
         !isInside(realHost, realPath) ||
         relative(realHost, realPath).split(sep).some(part => part.startsWith('.')) ||
@@ -655,7 +672,7 @@ export function hostContentAssetsPlugin(
     for (const reference of references) {
       const previous = new Map(assets);
       try {
-        add(reference);
+        add(reference, '', undefined, true);
       } catch (error) {
         if (!(error instanceof InvalidAssetReference)) throw error;
         assets.clear();
@@ -694,8 +711,11 @@ export function hostContentAssetsPlugin(
     },
     configureServer(server) {
       server.watcher.add([resolvedContentRoot, join(hostRoot, 'README.md')]);
-      server.watcher.on('all', (_event, path) => {
+      server.watcher.on('all', (event, path) => {
         if (isInside(resolvedContentRoot, resolve(path)) || resolve(path) === join(hostRoot, 'README.md')) {
+          const localPath = relative(hostRoot, resolve(path)).split(sep).join('/');
+          if (event === 'unlink' || event === 'unlinkDir') removedLocalPaths.add(localPath);
+          else if (event === 'add' || event === 'addDir') removedLocalPaths.delete(localPath);
           localContent = undefined;
         }
       });
@@ -741,9 +761,10 @@ export function hostContentAssetsPlugin(
               const explicit = explicitFsAllow.some(path => isInside(path, requestedPath) && isInside(path, realPath));
               const appFile = isInside(realApp, realPath);
               const knownModule = server.environments.client.moduleGraph.getModulesByFile(normalizePath(realPath))?.size;
+              const dependencyFile = existsSync(dependencyRoot) && isInside(realpathSync(dependencyRoot), realPath);
               const hostPath = isInside(hostRoot, requestedPath) || isInside(realHost, realPath);
               const permittedHostFile = isInside(realHost, realPath) &&
-                (appFile || knownModule || [...assets.values()].includes(realPath));
+                (appFile || (knownModule && dependencyFile) || [...assets.values()].includes(realPath));
               if (hostPath && !explicit && !permittedHostFile) {
                 response.statusCode = 403;
                 response.end('Host file is not a published asset');

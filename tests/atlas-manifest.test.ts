@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { build, createServer, type ViteDevServer } from 'vite';
-import { hostContentAssetsPlugin, hostPublicAssetsPlugin, manifestPlugin } from '../packages/template-atlas/vite.config';
+import { hostContentAssetsPlugin, hostPublicAssetsPlugin, manifestPlugin, templateManifestPath } from '../packages/template-atlas/vite.config';
 
 const directories: string[] = [];
 const servers: ViteDevServer[] = [];
@@ -35,22 +37,28 @@ function fixture() {
 }
 
 describe('Atlas manifest synchronization', () => {
-  it('uses the configured host manifest by default', async () => {
+  it('uses the template manifest when the host is external', async () => {
     const { root, destination } = fixture();
     const host = join(root, 'host');
-    const source = join(host, 'src', 'generated', 'repo-manifest.json');
-    mkdirSync(join(host, 'src', 'generated'), { recursive: true });
-    writeFileSync(source, '{"host":true}');
+    const template = join(host, '.kbx');
+    const source = templateManifestPath(template);
+    mkdirSync(template, { recursive: true });
+    writeFileSync(join(template, 'package.json'), '{}');
+    writeFileSync(join(host, 'README.md'), '# External host');
+    const cli = fileURLToPath(new URL('../node_modules/@anokye-labs/kbx/bin/kbx.js', import.meta.url));
+    execFileSync(process.execPath, [cli, 'manifest'], { cwd: host });
     writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
     process.env.VITE_KB_HOST_ROOT = host;
     process.env.VITE_KB_LOCAL = 'true';
     process.env.VITE_KB_SKIP_REGEN = '1';
     await build({
       configFile: false, root: join(root, 'app'),
-      plugins: [manifestPlugin(undefined, destination)],
+      plugins: [manifestPlugin(source, destination)],
       build: { outDir: join(root, 'build') }, logLevel: 'silent',
     });
-    expect(readFileSync(destination, 'utf8')).toBe('{"host":true}');
+    expect(readFileSync(destination, 'utf8')).toBe(readFileSync(source, 'utf8'));
+    expect(JSON.parse(readFileSync(destination, 'utf8')).readme).toContain('External host');
+    expect(templateManifestPath()).not.toBe(join(host, 'src', 'generated', 'repo-manifest.json'));
   });
 
   it('reflects host manifest creation, changes and removal while dev is running', async () => {
@@ -732,6 +740,73 @@ describe('Atlas host content assets', () => {
     await expect.poll(async () => (await fetchImage()).status).toBe(200);
   });
 
+  it('revokes manifest media after a live document or README is removed', async () => {
+    const { root, contentRoot } = contentFixture();
+    const manifest = join(root, 'manifest.json');
+    const document = join(contentRoot, 'guide.md');
+    const readme = join(root, 'README.md');
+    const guide = '---\nid: guide\nimage: assets/guide.png\n---\nGuide';
+    const intro = '![Intro](assets/intro.png)';
+    writeFileSync(join(root, 'assets', 'guide.png'), 'guide');
+    writeFileSync(join(root, 'assets', 'intro.png'), 'intro');
+    writeFileSync(manifest, JSON.stringify({ authoredContent: { 'content/guide.md': guide }, readme: intro }));
+    writeFileSync(document, guide);
+    writeFileSync(readme, intro);
+    const server = await createServer({
+      configFile: false, root: join(root, 'app'), plugins: [hostContentAssetsPlugin(contentRoot, manifest)],
+      server: { port: 0 }, logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const status = async (path: string) =>
+      (await fetch(new URL(path, server.resolvedUrls!.local[0]), { headers: { accept: 'image/png' } })).status;
+    expect(await status('assets/guide.png')).toBe(200);
+    expect(await status('assets/intro.png')).toBe(200);
+    rmSync(document);
+    rmSync(readme);
+    await expect.poll(() => status('assets/guide.png')).toBe(404);
+    await expect.poll(() => status('assets/intro.png')).toBe(404);
+    writeFileSync(document, guide);
+    writeFileSync(readme, intro);
+    await expect.poll(() => status('assets/guide.png')).toBe(200);
+    await expect.poll(() => status('assets/intro.png')).toBe(200);
+  });
+
+  it('revokes filesystem module access when authored media becomes private', async () => {
+    const { root, contentRoot } = contentFixture();
+    const document = join(contentRoot, 'guide.md');
+    const image = join(root, 'assets', 'guide.png');
+    writeFileSync(image, 'guide');
+    writeFileSync(document, '---\nid: guide\nimage: assets/guide.png\n---\nPublic');
+    const server = await createServer({
+      configFile: false, root: join(root, 'app'), plugins: [hostContentAssetsPlugin(contentRoot)],
+      server: { port: 0 }, logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const fsUrl = `/@fs/${image.replaceAll('\\', '/').replace(/^\/+/, '')}?raw`;
+    expect((await fetch(new URL(fsUrl, server.resolvedUrls!.local[0]))).status).toBe(200);
+    await server.transformRequest(fsUrl);
+    expect(server.environments.client.moduleGraph.getModulesByFile(image.replaceAll('\\', '/'))?.size).toBeGreaterThan(0);
+    writeFileSync(document, '---\nid: guide\naccess:\n  visibility: private\nimage: assets/guide.png\n---\nPrivate');
+    await expect.poll(async () => (await fetch(new URL(fsUrl, server.resolvedUrls!.local[0]))).status).toBe(403);
+  });
+
+  it('does not publish authored documents named as images', async () => {
+    const { root, contentRoot } = contentFixture();
+    const manifest = join(root, 'manifest.json');
+    writeFileSync(join(contentRoot, 'private.md'), '---\nid: private\naccess:\n  visibility: private\n---\nsecret');
+    writeFileSync(manifest, JSON.stringify({
+      authoredContent: { 'content/guide.md': '---\nid: guide\n---\n![secret](content/private.md)' },
+    }));
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    await build({
+      configFile: false, root: join(root, 'app'), plugins: [hostContentAssetsPlugin(contentRoot, manifest)],
+      build: { outDir: join(root, 'build') }, logLevel: 'silent',
+    });
+    expect(() => readFileSync(join(root, 'build', 'content', 'private.md'))).toThrow();
+  });
+
   it.each(['true', 'false'])('serves authored media in development without a generated manifest (local=%s)', async (localMode) => {
     process.env.VITE_KB_LOCAL = localMode;
     const { root, contentRoot } = contentFixture();
@@ -798,7 +873,7 @@ describe('Atlas host content assets', () => {
     expect(readFileSync(join(outputDir, 'assets', 'small.png'), 'utf8')).toBe('small-image');
   });
 
-  it('uses the configured host manifest when no content root is passed', async () => {
+  it('uses an explicitly supplied manifest when no content root is passed', async () => {
     const { root } = contentFixture();
     process.env.VITE_KB_HOST_ROOT = root;
     mkdirSync(join(root, 'src', 'generated'), { recursive: true });
@@ -813,7 +888,7 @@ describe('Atlas host content assets', () => {
     await build({
       configFile: false,
       root: join(root, 'app'),
-      plugins: [hostContentAssetsPlugin()],
+      plugins: [hostContentAssetsPlugin(undefined, join(root, 'src', 'generated', 'repo-manifest.json'))],
       build: { outDir: outputDir, emptyOutDir: true },
       logLevel: 'silent',
     });
