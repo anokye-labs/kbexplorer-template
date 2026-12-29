@@ -1501,6 +1501,71 @@ describe('Atlas host content assets', () => {
     expect(escapedResponse.status).toBe(403);
   });
 
+  it('serves declared linked-workspace modules without exposing workspace media', async () => {
+    const { root, contentRoot } = contentFixture();
+    const dependencyRoot = join(root, 'node_modules');
+    const workspace = join(root, 'packages', 'view-kit');
+    mkdirSync(join(workspace, 'dist'), { recursive: true });
+    mkdirSync(join(dependencyRoot, '@fixture'), { recursive: true });
+    writeFileSync(join(workspace, 'package.json'), JSON.stringify({
+      name: '@fixture/view-kit', type: 'module', exports: './dist/index.js',
+    }));
+    writeFileSync(join(workspace, 'dist', 'index.js'), 'export const value = "linked";');
+    writeFileSync(join(workspace, 'dist', 'private.png'), 'private');
+    writeFileSync(join(workspace, 'dist', '.private.js'), 'export const secret = true;');
+    const unlisted = join(root, 'packages', 'unlisted', 'index.js');
+    mkdirSync(join(root, 'packages', 'unlisted'), { recursive: true });
+    writeFileSync(unlisted, 'export const secret = true;');
+    writeFileSync(join(root, 'packages', 'unlisted', 'package.json'), '{"name":"@fixture/other"}');
+    writeFileSync(join(root, 'app', 'package.json'), JSON.stringify({
+      type: 'module', dependencies: { '@fixture/view-kit': '*', '@fixture/impostor': '*' },
+    }));
+    writeFileSync(join(root, 'app', 'main.js'), 'import { value } from "@fixture/view-kit"; console.log(value);');
+    symlinkSync(workspace, join(dependencyRoot, '@fixture', 'view-kit'), 'junction');
+    symlinkSync(join(root, 'packages', 'unlisted'), join(dependencyRoot, '@fixture', 'impostor'), 'junction');
+    const server = await createServer({
+      configFile: false, root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot, undefined, dependencyRoot)],
+      server: { port: 0 }, logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    await server.transformRequest('/main.js');
+    expect(server.environments.client.moduleGraph.getModulesByFile(join(workspace, 'dist', 'index.js').replaceAll('\\', '/'))?.size).toBeGreaterThan(0);
+    const fsUrl = (file: string) => `/@fs/${file.replaceAll('\\', '/').replace(/^\/+/, '')}`;
+    const base = server.resolvedUrls!.local[0];
+    expect((await fetch(new URL(fsUrl(join(workspace, 'dist', 'index.js')), base))).status).toBe(200);
+    await server.transformRequest(`${fsUrl(join(workspace, 'dist', 'private.png'))}?raw`);
+    expect((await fetch(new URL(`${fsUrl(join(workspace, 'dist', 'private.png'))}?raw`, base))).status).toBe(403);
+    await server.transformRequest(fsUrl(join(workspace, 'dist', '.private.js')));
+    await server.transformRequest(fsUrl(unlisted));
+    expect((await fetch(new URL(fsUrl(join(workspace, 'dist', '.private.js')), base))).status).toBe(403);
+    expect((await fetch(new URL(fsUrl(unlisted), base))).status).toBe(403);
+  });
+
+  it('respects Vite deny rules for linked-workspace modules', async () => {
+    const { root, contentRoot } = contentFixture();
+    const dependencyRoot = join(root, 'node_modules');
+    const workspace = join(root, 'packages', 'view-kit');
+    mkdirSync(join(workspace, 'dist'), { recursive: true });
+    mkdirSync(join(dependencyRoot, '@fixture'), { recursive: true });
+    writeFileSync(join(workspace, 'package.json'), '{"name":"@fixture/view-kit","type":"module","exports":"./dist/index.js"}');
+    writeFileSync(join(workspace, 'dist', 'index.js'), 'export const value = "linked";');
+    writeFileSync(join(root, 'app', 'package.json'), '{"dependencies":{"@fixture/view-kit":"*"}}');
+    writeFileSync(join(root, 'app', 'main.js'), 'import { value } from "@fixture/view-kit"; console.log(value);');
+    symlinkSync(workspace, join(dependencyRoot, '@fixture', 'view-kit'), 'junction');
+    const server = await createServer({
+      configFile: false, root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot, undefined, dependencyRoot)],
+      server: { port: 0, fs: { deny: ['**/dist/index.js'] } }, logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    await server.transformRequest('/main.js');
+    const path = join(workspace, 'dist', 'index.js').replaceAll('\\', '/').replace(/^\/+/, '');
+    expect((await fetch(new URL(`/@fs/${path}`, server.resolvedUrls!.local[0]))).status).toBe(403);
+  });
+
   it('respects explicit filesystem allow and deny settings for filesystem URLs', async () => {
     const { root, contentRoot } = contentFixture();
     const server = await createServer({

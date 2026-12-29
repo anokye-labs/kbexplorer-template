@@ -302,6 +302,7 @@ export function hostContentAssetsPlugin(
   let localContent: Promise<ContentAssetSnapshot> | undefined;
   const warnedMissingAssets = new Set<string>();
   const removedLocalPaths = new Set<string>();
+  const linkedWorkspaceRoots: string[] = [];
   const mediaExtensions = new Set([
     '.apng', '.avif', '.bmp', '.gif', '.ico', '.jpeg', '.jpg', '.png', '.svg', '.webp',
     '.mp4', '.webm', '.ogv', '.mp3', '.ogg', '.wav', '.m4a',
@@ -718,6 +719,26 @@ export function hostContentAssetsPlugin(
       config = resolved;
       command = resolved.command;
       outputDir = resolve(resolved.root, resolved.build.outDir);
+      const appPackage = join(resolved.root, 'package.json');
+      if (existsSync(appPackage) && existsSync(dependencyRoot)) {
+        const info = JSON.parse(readFileSync(appPackage, 'utf8')) as {
+          dependencies?: Record<string, string>;
+          optionalDependencies?: Record<string, string>;
+        };
+        const workspaceRoot = realpathSync(dirname(dependencyRoot));
+        const installedRoot = realpathSync(dependencyRoot);
+        for (const name of Object.keys({ ...info.dependencies, ...info.optionalDependencies })) {
+          if (!/^(?:@[a-z\d._-]+\/)?[a-z\d._-]+$/i.test(name)) continue;
+          const entry = resolve(dependencyRoot, ...name.split('/'));
+          if (!existsSync(entry)) continue;
+          const realEntry = realpathSync(entry);
+          if (realEntry === workspaceRoot || !isInside(workspaceRoot, realEntry) || isInside(installedRoot, realEntry)) continue;
+          const manifest = join(realEntry, 'package.json');
+          if (!existsSync(manifest) || !isInside(realEntry, realpathSync(manifest))) continue;
+          const linkedPackage = JSON.parse(readFileSync(manifest, 'utf8')) as { name?: string };
+          if (linkedPackage.name === name) linkedWorkspaceRoots.push(realEntry);
+        }
+      }
       if (!contentRoot) {
         const envFile = join(hostRoot, '.env.kbx');
         const env = existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf8')) : {};
@@ -780,9 +801,20 @@ export function hostContentAssetsPlugin(
               const appFile = isInside(realApp, realPath);
               const knownModule = server.environments.client.moduleGraph.getModulesByFile(normalizePath(realPath))?.size;
               const dependencyFile = existsSync(dependencyRoot) && isInside(realpathSync(dependencyRoot), realPath);
+              const linkedModule = knownModule && /\.(?:[cm]?[jt]sx?|css)$/i.test(realPath) &&
+                linkedWorkspaceRoots.some(root => isInside(root, realPath) &&
+                  !relative(root, realPath).split(sep).some(part => part.startsWith('.')));
               const hostPath = isInside(hostRoot, requestedPath) || isInside(realHost, realPath);
+              if (hostPath && (
+                !isFileLoadingAllowed(server.environments.client.config, normalizePath(requestedPath)) ||
+                !isFileLoadingAllowed(server.environments.client.config, normalizePath(realPath))
+              )) {
+                response.statusCode = 403;
+                response.end('Host file denied by Vite filesystem policy');
+                return;
+              }
               const permittedHostFile = isInside(realHost, realPath) &&
-                (appFile || (knownModule && dependencyFile) || [...assets.values()].includes(realPath));
+                (appFile || (knownModule && dependencyFile) || linkedModule || [...assets.values()].includes(realPath));
               if (hostPath && !explicit && !permittedHostFile) {
                 response.statusCode = 403;
                 response.end('Host file is not a published asset');
