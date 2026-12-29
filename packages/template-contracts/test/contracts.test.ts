@@ -8,6 +8,7 @@ describe('template contracts', () => {
 
   it('exports the presentation-only boundary policy contract', () => {
     expect(PRESENTATION_BOUNDARY_POLICY).toEqual({
+      allowedEngineEntryPoints: ['@anokye-labs/kbexplorer-engine/browser'],
       forbiddenRootSourcePrefixes: ['src/engine', 'src/representation/targets'],
       forbiddenTemplateInternalSubpaths: ['/src/', '/test/'],
       forbiddenDomTokens: ['window', 'document', 'HTMLElement', 'import.meta.env'],
