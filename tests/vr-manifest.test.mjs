@@ -128,6 +128,9 @@ describe('visual regression manifest fixture isolation', () => {
 
   it.each(['missing', 'yml'])('refreshes the fixture with %s maps from git', async (kind) => {
     await exec('git', ['init', '-q'], { cwd: dir });
+    await exec('git', ['config', 'commit.gpgsign', 'true'], { cwd: dir });
+    await mkdir(join(dir, '.git/hooks'), { recursive: true });
+    await writeFile(join(dir, '.git/hooks/pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
     if (kind === 'yml') {
       await writeFile(join(dir, 'nodemap.yml'), 'nodes: []');
       await writeFile(join(dir, 'structured-node-map.yml'), 'nodes: []');
@@ -156,6 +159,23 @@ describe('visual regression manifest fixture isolation', () => {
   it('uses the same fixture ordering under a different host locale', async () => {
     await fixture({ 'CHANGELOG.md': 'changes', 'cat.md': 'cat' });
     await run({ LANG: 'cs_CZ.UTF-8', LC_ALL: 'cs_CZ.UTF-8' });
+  });
+
+  it('refreshes and reuses fixture ordering across locales', async () => {
+    await exec('git', ['init', '-q'], { cwd: dir });
+    await mkdir(join(dir, 'docs'));
+    await writeFile(join(dir, 'docs/CHANGELOG.md'), 'changes');
+    await writeFile(join(dir, 'docs/cat.md'), 'cat');
+    await writeFile(join(dir, 'nodemap.yaml'), 'nodes:\n  - id: docs\n    directory: docs\n');
+    await exec('git', ['add', 'docs', 'nodemap.yaml'], { cwd: dir });
+    await exec('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+      '-c', 'commit.gpgsign=false', '-c', `core.hooksPath=${join(dir, 'empty-hooks')}`,
+      'commit', '-q', '-m', 'fixture'], { cwd: dir });
+    await run({ LC_ALL: 'cs_CZ.UTF-8' }, ['--refresh-repo-fixture']);
+    const refreshed = await readFile(join(dir, 'twins/github/fixtures/vr-repo.json'), 'utf8');
+    await run({ LC_ALL: 'en_US.UTF-8' });
+    await run({ LC_ALL: 'en_US.UTF-8' }, ['--refresh-repo-fixture']);
+    expect(await readFile(join(dir, 'twins/github/fixtures/vr-repo.json'), 'utf8')).toBe(refreshed);
   });
 
   it('normalizes nodemap paths while preserving the original keys', async () => {
