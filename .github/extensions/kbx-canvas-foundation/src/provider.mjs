@@ -11,10 +11,15 @@ export function createCanvasProvider({
   bridge,
   stateStore,
 }) {
+  const instanceArtifacts = new Map();
   const provider = {
     id,
     displayName: 'KBX Canvas Foundation',
     description: 'Reusable canvas shell for KBX graphs and future DAG variants.',
+    inputSchema: {
+      ...getActionInputSchema('set_state'),
+      required: [],
+    },
     actions: [
       {
         name: 'set_state',
@@ -41,6 +46,9 @@ export function createCanvasProvider({
       const input = normalizeInput(request.input ?? {});
       const artifactId = getStateKey(request.artifactId ?? request.documentId ?? request.id ?? input.artifactId ?? 'kbx-canvas-artifact');
       const current = stateStore.get(artifactId);
+      if (request.instanceId) {
+        instanceArtifacts.set(request.instanceId, artifactId);
+      }
 
       if (current) {
         return {
@@ -87,10 +95,29 @@ export function createCanvasProvider({
       };
     },
     close: async (request = {}) => {
+      if (request.instanceId) {
+        instanceArtifacts.delete(request.instanceId);
+      }
       const artifactId = getStateKey(request.artifactId ?? request.documentId ?? 'kbx-canvas-artifact');
       return { ok: true, detached: true, artifactId };
     },
   };
+
+  provider.actions = provider.actions.map((action) => ({
+    ...action,
+    handler: async ({ instanceId, input }) => {
+      const artifactId = instanceArtifacts.get(instanceId);
+      if (!artifactId) {
+        return { ok: false, error: 'Canvas instance is not open' };
+      }
+      return provider.invoke({
+        action: action.name,
+        artifactId,
+        payload: { ...input, artifactId },
+      });
+    },
+  }));
+  provider.onClose = provider.close;
 
   return provider;
 }

@@ -97,6 +97,39 @@ describe('kbx canvas foundation', () => {
     expect(stateStore.has('artifact-1')).toBe(true);
   });
 
+  it('routes SDK canvas action input to the artifact opened by that instance', async () => {
+    const stateStore = new Map();
+    const provider = createCanvasProvider({
+      bridge: { port: 3000, publishState: () => {} },
+      stateStore,
+    });
+
+    expect(provider.inputSchema.properties.artifactId.type).toBe('string');
+    await provider.open({ instanceId: 'panel-a', input: { artifactId: 'artifact-a' } });
+    await provider.open({ instanceId: 'panel-b', input: { artifactId: 'artifact-b' } });
+
+    const action = provider.actions.find(({ name }) => name === 'append_item');
+    const result = await action.handler({
+      instanceId: 'panel-a',
+      actionName: 'append_item',
+      input: { title: 'SDK action', status: 'done' },
+    });
+
+    expect(result.ok).toBe(true);
+    expect(stateStore.get('artifact-a').items[0].title).toBe('SDK action');
+    expect(stateStore.get('artifact-b').items).toHaveLength(0);
+    const invalid = await action.handler({ instanceId: 'panel-a', input: { status: 'done' } });
+    expect(invalid.ok).toBe(false);
+    expect(stateStore.get('artifact-a').items).toHaveLength(1);
+    const setState = provider.actions.find(({ name }) => name === 'set_state');
+    await setState.handler({ instanceId: 'panel-a', input: { artifactId: 'artifact-b', title: 'Updated A' } });
+    expect(stateStore.get('artifact-a').title).toBe('Updated A');
+    expect(stateStore.get('artifact-b').title).not.toBe('Updated A');
+    await provider.onClose({ instanceId: 'panel-a' });
+    expect((await action.handler({ instanceId: 'panel-a', input: { title: 'Closed' } })).ok).toBe(false);
+    expect((await action.handler({ instanceId: 'unknown', input: { title: 'Missing' } })).ok).toBe(false);
+  });
+
   it('supports append_link and validates the matching action schema before mutation', () => {
     const state = createFoundationState({ artifactId: 'artifact-x', title: 'Link canvas' });
     const updated = applyAction(state, 'append_link', { label: 'Docs', href: 'https://example.com/docs' });

@@ -4,7 +4,7 @@ This extension is the reusable Stage 1 foundation for Template 4. It is intentio
 
 ## Architecture
 
-- `extension.mjs` — entry point that installs the canvas and wires it to the Copilot SDK `createCanvas` / `joinSession` model.
+- `extension.mjs` — entry point that registers the canvas using the host-provided `@microsoft/copilot-sdk/extension` `createCanvas` / `joinSession` API.
 - `src/contracts.mjs` — durable artifact contract and state normalization helpers. The `artifactId` is the durable identity; `instanceId` stays panel-scoped and transient.
 - `src/provider.mjs` — action metadata and canvas-provider behavior, including schema validation and rehydration rules.
 - `src/http-server.mjs` — local bridge bound to `127.0.0.1` on an ephemeral port. It exposes the HTML renderer and SSE state feed.
@@ -34,6 +34,6 @@ Acceptance criteria:
 
 ## Validation path
 
-- Unit tests: `node --test tests/kbx-canvas-foundation.test.mjs`
+- Unit tests: `npm test -- --run tests/kbx-canvas-foundation.test.mjs`
 - Browser validation: `npx playwright test e2e/kbx-canvas-foundation.spec.ts --project=chromium --reporter=line`
 - If Playwright cannot run in the environment, document the exact limitation and keep the test in the repo for CI.
