@@ -99,6 +99,7 @@ export function hostContentAssetsPlugin(contentRoot?: string): Plugin {
   let nodeAssetReferences: string[] = [];
   const warnedMissingAssets = new Set<string>();
   let explicitFsAllow: string[] = [];
+  let lastDiscoveryError = '';
 
   function isInside(root: string, path: string): boolean {
     const rel = relative(root, path);
@@ -140,11 +141,12 @@ export function hostContentAssetsPlugin(contentRoot?: string): Plugin {
     ];
     function normalize(path: unknown): string[] {
       if (typeof path !== 'string' || /^(?:[a-z][a-z\d+.-]*:|[\\/])/i.test(path) || path.includes('\\')) return [];
-      const clean = path.split(/[?#]/, 1)[0];
+      const clean = decodeURIComponent(path.split(/[?#]/, 1)[0]);
+      if (clean.includes('\\')) throw new Error(`[kbexplorer] Invalid asset path: ${path}`);
       const resolved = resolve(hostRoot, clean);
       return clean && isInside(hostRoot, resolved) ? [relative(hostRoot, resolved).split(sep).join('/')] : [];
     }
-    cachedAssets = new Set(paths.flatMap(normalize));
+    cachedAssets = new Set(paths.flatMap(normalize).map(path => path.split('/').map(encodeURIComponent).join('/')));
     cachedThemeModule = normalize(parsed?.theme?.moduleUrl)[0];
     cachedConfigRaw = raw;
     return cachedAssets;
@@ -310,8 +312,8 @@ export function hostContentAssetsPlugin(contentRoot?: string): Plugin {
 
     function add(reference: string, fromUrl = '', fromFile?: string): void {
       if (!reference || /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(reference)) return;
-      const clean = reference.split(/[?#]/, 1)[0];
-      if (!clean || clean.includes('\\')) return;
+      const clean = decodeURIComponent(reference.split(/[?#]/, 1)[0]);
+      if (!clean || clean.includes('\\')) throw new Error(`[kbexplorer] Invalid asset path: ${reference}`);
       const destination = clean.startsWith('/')
         ? resolve(hostRoot, `.${clean}`)
         : resolve(hostRoot, dirname(fromUrl), clean);
@@ -391,7 +393,7 @@ export function hostContentAssetsPlugin(contentRoot?: string): Plugin {
       if (!contentRoot) {
         const envFile = join(hostRoot, '.env.kbx');
         const env = existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf8')) : {};
-        resolvedContentRoot = resolve(hostRoot, process.env.VITE_KB_PATH || env.VITE_KB_PATH || 'content');
+        resolvedContentRoot = resolve(hostRoot, process.env.VITE_KB_PATH || env.VITE_KB_PATH || resolved.env.VITE_KB_PATH || 'content');
         if (!isInside(hostRoot, resolvedContentRoot)) {
           throw new Error(`[kbexplorer] Content directory must be within the host repository: ${resolvedContentRoot}`);
         }
@@ -416,8 +418,22 @@ export function hostContentAssetsPlugin(contentRoot?: string): Plugin {
           requestPath = `/${requestPath.slice(config.base.length)}`;
         }
 
+        let assets: Map<string, string>;
+        let discoveryFailed = false;
+        try {
+          assets = publicAssets();
+          lastDiscoveryError = '';
+        } catch (error) {
+          const message = `[kbexplorer] Asset discovery failed: ${String(error)}`;
+          if (message !== lastDiscoveryError) config.logger.warn(message);
+          lastDiscoveryError = message;
+          assets = new Map();
+          discoveryFailed = true;
+        }
+
         if (requestPath.startsWith('/@fs/')) {
-          const requestedPath = resolve(requestPath.slice('/@fs/'.length));
+          const fsPath = requestPath.slice('/@fs'.length);
+          const requestedPath = resolve(process.platform === 'win32' && /^\/[a-z]:/i.test(fsPath) ? fsPath.slice(1) : fsPath);
           if (existsSync(requestedPath)) {
             const realPath = realpathSync(requestedPath);
             const realHost = realpathSync(hostRoot);
@@ -427,7 +443,7 @@ export function hostContentAssetsPlugin(contentRoot?: string): Plugin {
             const knownModule = server.environments.client.moduleGraph.getModulesByFile(normalizePath(realPath))?.size;
             const hostPath = isInside(hostRoot, requestedPath) || isInside(realHost, realPath);
             const permittedHostFile = isInside(realHost, realPath) &&
-              (appFile || knownModule || [...publicAssets().values()].includes(realPath));
+              (appFile || knownModule || [...assets.values()].includes(realPath));
             if (hostPath && !explicit && !permittedHostFile) {
               response.statusCode = 403;
               response.end('Host file is not a published asset');
@@ -438,13 +454,27 @@ export function hostContentAssetsPlugin(contentRoot?: string): Plugin {
           return;
         }
 
+        if (discoveryFailed) {
+          const appPath = resolve(config.root, `.${requestPath}`);
+          if (requestPath === '/' || requestPath.startsWith('/@vite/') ||
+              requestPath.startsWith('/@id/') || requestPath === '/@react-refresh' ||
+              (isInside(config.root, appPath) && existsSync(appPath) &&
+               isInside(realpathSync(config.root), realpathSync(appPath)))) {
+            next();
+          } else {
+            response.statusCode = 403;
+            response.end('Asset discovery failed');
+          }
+          return;
+        }
+
         const filePath = resolve(hostRoot, `.${requestPath}`);
         if (!isInside(hostRoot, filePath)) {
           response.statusCode = 403;
           response.end('Content path is outside the configured directory');
           return;
         }
-        const asset = publicAssets().get(relative(hostRoot, filePath).split(sep).join('/'));
+        const asset = assets.get(relative(hostRoot, filePath).split(sep).join('/'));
         if (!asset) {
           next();
           return;

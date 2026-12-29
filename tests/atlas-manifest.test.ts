@@ -193,6 +193,73 @@ describe('Atlas host content assets', () => {
     expect(await response.text()).toBe('<svg>docs</svg>');
   });
 
+  it('uses the Vite environment content path when no host override is set', async () => {
+    const { root } = contentFixture();
+    mkdirSync(join(root, 'docs'), { recursive: true });
+    writeFileSync(join(root, 'docs', 'config.yaml'), 'branding:\n  logo: assets/docs-logo.svg\n');
+    writeFileSync(join(root, 'assets', 'docs-logo.svg'), '<svg>docs</svg>');
+    writeFileSync(join(root, '.env.local'), 'VITE_KB_PATH=docs\n');
+    process.env.VITE_KB_HOST_ROOT = root;
+    delete process.env.VITE_KB_PATH;
+    const server = await createServer({
+      configFile: false, root: join(root, 'app'), envDir: root,
+      plugins: [hostContentAssetsPlugin()], server: { port: 0 }, logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    expect(await (await fetch(new URL('assets/docs-logo.svg', server.resolvedUrls!.local[0]))).text()).toBe('<svg>docs</svg>');
+  });
+
+  it('serves and builds assets with percent-encoded filenames', async () => {
+    const { root, contentRoot } = contentFixture();
+    writeFileSync(join(contentRoot, 'config.yaml'), 'branding:\n  logo: assets/team%20photo.svg\n  css: assets/override.css\n');
+    writeFileSync(join(root, 'assets', 'team photo.svg'), '<svg>photo</svg>');
+    writeFileSync(join(root, 'assets', 'override.css'), 'body { background: url("./team%20photo.svg"); }');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    const server = await createServer({
+      configFile: false, root: join(root, 'app'), plugins: [hostContentAssetsPlugin(contentRoot)],
+      server: { port: 0 }, logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    expect(await (await fetch(new URL('assets/team%20photo.svg', server.resolvedUrls!.local[0]))).text()).toBe('<svg>photo</svg>');
+    await build({
+      configFile: false, root: join(root, 'app'), plugins: [hostContentAssetsPlugin(contentRoot)],
+      build: { outDir: join(root, 'build'), emptyOutDir: true }, logLevel: 'silent',
+    });
+    expect(readFileSync(join(root, 'build', 'assets', 'team photo.svg'), 'utf8')).toBe('<svg>photo</svg>');
+  });
+
+  it('rejects encoded traversal in asset references', async () => {
+    const { root, contentRoot } = contentFixture();
+    writeFileSync(join(contentRoot, 'config.yaml'), 'branding:\n  css: assets/override.css\n');
+    writeFileSync(join(root, 'assets', 'override.css'), 'body { background: url("../../%2e%2e/secret.png"); }');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    await expect(build({
+      configFile: false, root: join(root, 'app'), plugins: [hostContentAssetsPlugin(contentRoot)],
+      build: { outDir: join(root, 'build'), emptyOutDir: true }, logLevel: 'silent',
+    })).rejects.toThrow(/escapes host repository/);
+  });
+
+  it('keeps the dev app available when an asset fails containment', async () => {
+    const { root, contentRoot } = contentFixture();
+    const external = mkdtempSync(join(tmpdir(), 'atlas-invalid-asset-'));
+    directories.push(external);
+    writeFileSync(join(external, 'secret.txt'), 'secret');
+    symlinkSync(external, join(contentRoot, 'outside'), 'junction');
+    writeFileSync(join(contentRoot, 'config.yaml'), 'branding:\n  logo: content/outside/secret.txt\n');
+    writeFileSync(join(root, 'app', 'index.html'), '<html><body>app</body></html>');
+    const server = await createServer({
+      configFile: false, root: join(root, 'app'), plugins: [hostContentAssetsPlugin(contentRoot)],
+      server: { port: 0 }, logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const base = server.resolvedUrls!.local[0];
+    expect((await fetch(new URL('/', base))).status).toBe(200);
+    expect((await fetch(new URL('content/outside/secret.txt', base))).status).not.toBe(200);
+  });
+
   it('serves configured content assets under a non-root Vite base', async () => {
     const { root, contentRoot } = contentFixture();
     const server = await createServer({
@@ -663,11 +730,11 @@ describe('Atlas host content assets', () => {
     await server.listen();
     const path = join(root, 'assets', 'private.txt').replaceAll('\\', '/');
     for (const suffix of ['', '?raw', '?import']) {
-      const response = await fetch(new URL(`/@fs/${path}${suffix}`, server.resolvedUrls!.local[0]));
+      const response = await fetch(new URL(`/@fs/${path.replace(/^\/+/, '')}${suffix}`, server.resolvedUrls!.local[0]));
       expect(response.status).toBe(403);
     }
     const escape = join(root, 'assets', 'outside', 'secret.txt').replaceAll('\\', '/');
-    const escapedResponse = await fetch(new URL(`/@fs/${escape}`, server.resolvedUrls!.local[0]));
+    const escapedResponse = await fetch(new URL(`/@fs/${escape.replace(/^\/+/, '')}`, server.resolvedUrls!.local[0]));
     expect(escapedResponse.status).toBe(403);
   });
 
@@ -685,7 +752,7 @@ describe('Atlas host content assets', () => {
     const base = server.resolvedUrls!.local[0];
     for (const [file, status] of [['logo.svg', 200], ['private.txt', 403]] as const) {
       const path = join(root, 'assets', file).replaceAll('\\', '/');
-      expect((await fetch(new URL(`/@fs/${path}`, base))).status).toBe(status);
+      expect((await fetch(new URL(`/@fs/${path.replace(/^\/+/, '')}`, base))).status).toBe(status);
     }
   });
 
@@ -724,7 +791,7 @@ describe('Atlas host content assets', () => {
     servers.push(server);
     await server.listen();
     const response = await fetch(new URL('content/outside/secret.txt', server.resolvedUrls!.local[0]));
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(403);
 
     writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
     await expect(build({
