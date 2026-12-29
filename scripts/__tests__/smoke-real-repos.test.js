@@ -102,6 +102,36 @@ describe('cross-repo smoke transport', () => {
     expect(stats.rateLimited).toBe(0);
   });
 
+  it('skips a GitHub retry after a concurrent timeout while retaining third-party retries', async () => {
+    const stats = freshStats();
+    const githubUrl = 'https://api.github.com/repos/example/repo';
+    const stalledUrl = `${githubUrl}/stalled`;
+    const thirdPartyUrl = 'https://en.wikipedia.org/test';
+    const calls = new Map();
+    const realFetch = vi.fn(async (url, { signal }) => {
+      calls.set(url, (calls.get(url) || 0) + 1);
+      if (url === stalledUrl) {
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        });
+      }
+      if (calls.get(url) === 1) {
+        return new Response(null, { status: 429, headers: { 'Retry-After': '1' } });
+      }
+      return new Response('ok');
+    });
+    const fetch = createSmokeFetch(realFetch, () => stats, { timeoutMs: 40 });
+    const githubRetry = fetch(githubUrl);
+    const thirdPartyRetry = fetch(thirdPartyUrl);
+    await vi.waitFor(() => expect(stats.retries).toBe(2));
+    await expect(fetch(stalledUrl)).rejects.toThrow('fetch timed out');
+    await expect(githubRetry).rejects.toThrow('skipped after earlier api.github.com timeout');
+    expect(await (await thirdPartyRetry).text()).toBe('ok');
+    expect(calls.get(githubUrl)).toBe(1);
+    expect(calls.get(thirdPartyUrl)).toBe(2);
+    expect(stats.networkErrors).toBe(2);
+  });
+
   it('does not count third-party rate limits or ordinary GitHub 403s', async () => {
     const stats = freshStats();
     const fetch = createSmokeFetch(async (url) => {

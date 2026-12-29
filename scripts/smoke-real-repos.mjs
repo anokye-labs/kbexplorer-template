@@ -176,17 +176,15 @@ export function createSmokeFetch(realFetch, getStats, options = {}) {
   stats.requests++;
   if (host) stats.hosts[host] = (stats.hosts[host] || 0) + 1;
 
-  // Per-target stop: after one api.github.com timeout, the API is treated as
-  // down for the rest of this target, so later calls fail at once instead of
-  // each waiting out its own 30 s (the engine swallows failures per stage).
-  if (host === API_HOST && stats.apiTimedOut) {
-    stats.networkErrors++;
-    console.log(`  ! skipped, api.github.com already timed out for this target: ${url}`);
-    throw new Error(`skipped after earlier api.github.com timeout (${stats.apiTimedOut}): ${url}`);
-  }
-
   let lastErr;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    // Recheck after backoff too: a concurrent request may have timed out.
+    if (host === API_HOST && stats.apiTimedOut) {
+      stats.networkErrors++;
+      console.log(`  ! skipped, api.github.com already timed out for this target: ${url}`);
+      throw new Error(`skipped after earlier api.github.com timeout (${stats.apiTimedOut}): ${url}`);
+    }
+
     const timeout = AbortSignal.timeout(timeoutMs);
     const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
     const id = ++fetchSeq;
