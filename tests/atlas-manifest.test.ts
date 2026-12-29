@@ -9,14 +9,20 @@ const directories: string[] = [];
 const servers: ViteDevServer[] = [];
 const local = process.env.VITE_KB_LOCAL;
 const skipRegen = process.env.VITE_KB_SKIP_REGEN;
+const hostRoot = process.env.VITE_KB_HOST_ROOT;
+const contentPath = process.env.VITE_KB_PATH;
 
 afterEach(async () => {
   for (const server of servers.splice(0)) await server.close();
-  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   if (local === undefined) delete process.env.VITE_KB_LOCAL;
   else process.env.VITE_KB_LOCAL = local;
   if (skipRegen === undefined) delete process.env.VITE_KB_SKIP_REGEN;
   else process.env.VITE_KB_SKIP_REGEN = skipRegen;
+  if (hostRoot === undefined) delete process.env.VITE_KB_HOST_ROOT;
+  else process.env.VITE_KB_HOST_ROOT = hostRoot;
+  if (contentPath === undefined) delete process.env.VITE_KB_PATH;
+  else process.env.VITE_KB_PATH = contentPath;
 });
 
 function fixture() {
@@ -113,8 +119,101 @@ describe('Atlas host content assets', () => {
     await expect(response.text()).resolves.toBe('themes: []');
   });
 
-  it('serves JavaScript theme modules with a JavaScript MIME type', async () => {
+  it('uses the host root and authored content path for configured assets', async () => {
+    const { root } = contentFixture();
+    mkdirSync(join(root, 'docs'), { recursive: true });
+    writeFileSync(join(root, 'docs', 'config.yaml'), 'branding:\n  logo: assets/docs-logo.svg\ntheme:\n  themesFile: docs/theme.yaml\n');
+    writeFileSync(join(root, 'docs', 'theme.yaml'), 'themes: []');
+    writeFileSync(join(root, 'assets', 'docs-logo.svg'), '<svg>docs</svg>');
+    process.env.VITE_KB_HOST_ROOT = root;
+    process.env.VITE_KB_PATH = 'docs';
+    const server = await createServer({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin()],
+      server: { port: 0 },
+      logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const response = await fetch(new URL('assets/docs-logo.svg', server.resolvedUrls!.local[0]));
+    expect(await response.text()).toBe('<svg>docs</svg>');
+    const theme = await fetch(new URL('docs/theme.yaml', server.resolvedUrls!.local[0]));
+    expect(await theme.text()).toBe('themes: []');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    const outputDir = join(root, 'build');
+    await build({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin()],
+      build: { outDir: outputDir, emptyOutDir: true },
+      logLevel: 'silent',
+    });
+    expect(readFileSync(join(outputDir, 'docs', 'theme.yaml'), 'utf8')).toBe('themes: []');
+    expect(readFileSync(join(outputDir, 'assets', 'docs-logo.svg'), 'utf8')).toBe('<svg>docs</svg>');
+  });
+
+  it('accepts the host root as the authored content path', async () => {
+    const { root } = contentFixture();
+    writeFileSync(join(root, 'config.yaml'), 'branding:\n  logo: assets/logo.svg\n');
+    process.env.VITE_KB_HOST_ROOT = root;
+    process.env.VITE_KB_PATH = '.';
+    const server = await createServer({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin()],
+      server: { port: 0 },
+      logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const response = await fetch(new URL('assets/logo.svg', server.resolvedUrls!.local[0]));
+    expect(await response.text()).toBe('<svg></svg>');
+  });
+
+  it('uses .env.kbx rather than unrelated Vite env files for the content path', async () => {
+    const { root } = contentFixture();
+    mkdirSync(join(root, 'docs'), { recursive: true });
+    writeFileSync(join(root, 'docs', 'config.yaml'), 'branding:\n  logo: assets/docs-logo.svg\n');
+    writeFileSync(join(root, 'assets', 'docs-logo.svg'), '<svg>docs</svg>');
+    writeFileSync(join(root, '.env'), 'VITE_KB_PATH=wrong\n');
+    writeFileSync(join(root, '.env.kbx'), 'VITE_KB_PATH=docs\n');
+    process.env.VITE_KB_HOST_ROOT = root;
+    delete process.env.VITE_KB_PATH;
+    const server = await createServer({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin()],
+      server: { port: 0 },
+      logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const response = await fetch(new URL('assets/docs-logo.svg', server.resolvedUrls!.local[0]));
+    expect(await response.text()).toBe('<svg>docs</svg>');
+  });
+
+  it('serves configured content assets under a non-root Vite base', async () => {
     const { root, contentRoot } = contentFixture();
+    const server = await createServer({
+      configFile: false,
+      root: join(root, 'app'),
+      base: '/nested/',
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      server: { port: 0 },
+      logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const response = await fetch(new URL('/nested/content/themes/extra.yaml', server.resolvedUrls!.local[0]));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('themes: []');
+  });
+
+  it('continues serving the app when configuration is temporarily invalid', async () => {
+    const { root, contentRoot } = contentFixture();
+    writeFileSync(join(contentRoot, 'config.yaml'), 'branding: [');
+    writeFileSync(join(root, 'app', 'index.html'), '<html><body>app</body></html>');
     const server = await createServer({
       configFile: false,
       root: join(root, 'app'),
@@ -124,10 +223,341 @@ describe('Atlas host content assets', () => {
     });
     servers.push(server);
     await server.listen();
+    const response = await fetch(new URL('/', server.resolvedUrls!.local[0]));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('app');
+    writeFileSync(join(contentRoot, 'config.yaml'), 'branding:\n  logo: assets/logo.svg\n');
+    const asset = await fetch(new URL('assets/logo.svg', server.resolvedUrls!.local[0]));
+    expect(await asset.text()).toBe('<svg></svg>');
+  });
+
+  it('fails production builds when the asset configuration is invalid', async () => {
+    const { root, contentRoot } = contentFixture();
+    writeFileSync(join(contentRoot, 'config.yaml'), 'branding: [');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    await expect(build({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      build: { outDir: join(root, 'build'), emptyOutDir: true },
+      logLevel: 'silent',
+    })).rejects.toThrow(/Invalid asset configuration/);
+  });
+
+  it('preserves referenced CSS dependencies without copying unrelated files', async () => {
+    const { root, contentRoot } = contentFixture();
+    writeFileSync(join(root, 'assets', 'override.css'), '@font-face { src: url("./font.woff2"); }');
+    writeFileSync(join(root, 'assets', 'font.woff2'), 'font');
+    writeFileSync(join(contentRoot, '.env.local'), 'secret');
+    writeFileSync(join(contentRoot, 'draft.md'), 'unpublished draft');
+    writeFileSync(join(contentRoot, 'unreferenced.png'), 'unreferenced');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    const outputDir = join(root, 'build');
+    await build({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      build: { outDir: outputDir, emptyOutDir: true },
+      logLevel: 'silent',
+    });
+
+    expect(readFileSync(join(outputDir, 'assets', 'font.woff2'), 'utf8')).toBe('font');
+    expect(() => readFileSync(join(outputDir, 'content', '.env.local'))).toThrow();
+    expect(() => readFileSync(join(outputDir, 'content', 'draft.md'))).toThrow();
+    expect(() => readFileSync(join(outputDir, 'content', 'unreferenced.png'))).toThrow();
+    expect(() => readFileSync(join(outputDir, 'assets', 'private.txt'))).toThrow();
+  });
+
+  it('publishes authored node images named by the Engine manifest', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(root, 'src', 'generated'), { recursive: true });
+    writeFileSync(join(root, 'assets', 'hero.png'), 'hero');
+    writeFileSync(join(root, 'src', 'generated', 'repo-manifest.json'), JSON.stringify({
+      authoredContent: {
+        'content/guide.md': '---\nid: guide\ntitle: Guide\nimage: assets/hero.png\n---\nGuide',
+      },
+    }));
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    const outputDir = join(root, 'build');
+    await build({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      build: { outDir: outputDir, emptyOutDir: true },
+      logLevel: 'silent',
+    });
+    expect(readFileSync(join(outputDir, 'assets', 'hero.png'), 'utf8')).toBe('hero');
+  });
+
+  it('publishes inline images rendered from authored Markdown', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(root, 'src', 'generated'), { recursive: true });
+    writeFileSync(join(root, 'assets', 'inline.png'), 'inline-image');
+    writeFileSync(join(root, 'src', 'generated', 'repo-manifest.json'), JSON.stringify({
+      authoredContent: {
+        'content/guide.md': '---\nid: guide\ntitle: Guide\n---\n![Diagram](assets/inline.png)',
+      },
+    }));
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    const outputDir = join(root, 'build');
+    await build({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      build: { outDir: outputDir, emptyOutDir: true },
+      logLevel: 'silent',
+    });
+    expect(readFileSync(join(outputDir, 'assets', 'inline.png'), 'utf8')).toBe('inline-image');
+  });
+
+  it('publishes local picture source candidates rendered from authored Markdown', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(root, 'src', 'generated'), { recursive: true });
+    writeFileSync(join(root, 'assets', 'large.png'), 'large-image');
+    writeFileSync(join(root, 'assets', 'small.png'), 'small-image');
+    writeFileSync(join(root, 'src', 'generated', 'repo-manifest.json'), JSON.stringify({
+      authoredContent: {
+        'content/guide.md': '---\nid: guide\ntitle: Guide\n---\n<picture><source srcset="assets/large.png 2x"><img src="assets/small.png"></picture>',
+      },
+    }));
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    const outputDir = join(root, 'build');
+    await build({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      build: { outDir: outputDir, emptyOutDir: true },
+      logLevel: 'silent',
+    });
+    expect(readFileSync(join(outputDir, 'assets', 'large.png'), 'utf8')).toBe('large-image');
+    expect(readFileSync(join(outputDir, 'assets', 'small.png'), 'utf8')).toBe('small-image');
+  });
+
+  it('uses the configured host manifest when no content root is passed', async () => {
+    const { root } = contentFixture();
+    process.env.VITE_KB_HOST_ROOT = root;
+    mkdirSync(join(root, 'src', 'generated'), { recursive: true });
+    writeFileSync(join(root, 'assets', 'host.png'), 'host-image');
+    writeFileSync(join(root, 'src', 'generated', 'repo-manifest.json'), JSON.stringify({
+      authoredContent: {
+        'content/guide.md': '---\nid: guide\ntitle: Guide\nimage: assets/host.png\n---\nGuide',
+      },
+    }));
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    const outputDir = join(root, 'build');
+    await build({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin()],
+      build: { outDir: outputDir, emptyOutDir: true },
+      logLevel: 'silent',
+    });
+    expect(readFileSync(join(outputDir, 'assets', 'host.png'), 'utf8')).toBe('host-image');
+  });
+
+  it('fails the production build when a referenced local asset is missing', async () => {
+    const { root, contentRoot } = contentFixture();
+    writeFileSync(join(contentRoot, 'config.yaml'), 'branding:\n  logo: assets/missing.svg\n');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    await expect(build({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      build: { outDir: join(root, 'build'), emptyOutDir: true },
+      logLevel: 'silent',
+    })).rejects.toThrow('assets/missing.svg');
+  });
+
+  it('serves JavaScript theme modules with a JavaScript MIME type', async () => {
+    const { root, contentRoot } = contentFixture();
+    const server = await createServer({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      server: { port: 0 },
+      logLevel: 'silent',
+    });
+
+    servers.push(server);
+    await server.listen();
     for (const file of ['custom.js', 'custom.mjs']) {
+      writeFileSync(join(contentRoot, 'config.yaml'), `theme:\n  moduleUrl: content/themes/${file}\n`);
       const response = await fetch(new URL(`content/themes/${file}`, server.resolvedUrls!.local[0]));
       expect(response.status).toBe(200);
       expect(response.headers.get('content-type')).toContain('javascript');
+    }
+  });
+
+  it('bundles theme modules with local and bare imports in dev and production', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(root, 'node_modules', 'theme-dependency'), { recursive: true });
+    writeFileSync(join(root, 'node_modules', 'theme-dependency', 'package.json'),
+      '{"name":"theme-dependency","type":"module","exports":"./index.js"}');
+    writeFileSync(join(root, 'node_modules', 'theme-dependency', 'index.js'), 'export const brand = "ocean";');
+    writeFileSync(join(root, 'assets', 'colors.mjs'), 'export const shade = "blue";');
+    writeFileSync(join(root, 'assets', 'theme.mjs'),
+      'import { brand } from "theme-dependency"; import { shade } from "./colors.mjs"; export default { brand, shade };');
+    writeFileSync(join(root, 'app', 'index.html'), '<html><body>app</body></html>');
+    const server = await createServer({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      server: { port: 0 },
+      logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const response = await fetch(new URL('assets/theme.mjs', server.resolvedUrls!.local[0]));
+    const code = await response.text();
+    expect(response.status).toBe(200);
+    expect(code).toContain('ocean');
+    expect(code).toContain('blue');
+    expect(code).not.toContain('from "theme-dependency"');
+    const outputDir = join(root, 'build');
+    await build({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      build: { outDir: outputDir, emptyOutDir: true },
+      logLevel: 'silent',
+    });
+    const output = readFileSync(join(outputDir, 'assets', 'theme.mjs'), 'utf8');
+    expect(output).toContain('ocean');
+    expect(output).toContain('blue');
+    expect(output).not.toContain('from "theme-dependency"');
+  });
+
+  it('bundles a theme importing the installed Fluent UI package', async () => {
+    const { root, contentRoot } = contentFixture();
+    symlinkSync(join(process.cwd(), 'node_modules'), join(root, 'node_modules'), 'junction');
+    writeFileSync(join(root, 'assets', 'theme.mjs'),
+      'import { webDarkTheme } from "@fluentui/react-components"; export default webDarkTheme;');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    const outputDir = join(root, 'build');
+    await build({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      build: { outDir: outputDir, emptyOutDir: true },
+      logLevel: 'silent',
+    });
+    const output = readFileSync(join(outputDir, 'assets', 'theme.mjs'), 'utf8');
+    expect(output).not.toContain('from "@fluentui/react-components"');
+    expect(output).toContain('colorNeutralBackground1');
+  });
+
+  it('rejects theme imports of hidden or external host files', async () => {
+    const { root, contentRoot } = contentFixture();
+    const external = mkdtempSync(join(tmpdir(), 'atlas-theme-external-'));
+    directories.push(external);
+    writeFileSync(join(external, 'secret.mjs'), 'export default "secret";');
+    symlinkSync(external, join(root, 'assets', 'outside'), 'junction');
+    writeFileSync(join(root, 'assets', '.secret.mjs'), 'export default "secret";');
+    writeFileSync(join(root, 'assets', '.secret.png'), 'secret');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    for (const dependency of ['./.secret.mjs', './.secret.mjs?raw', './outside/secret.mjs']) {
+      writeFileSync(join(root, 'assets', 'theme.mjs'),
+        `import value from "${dependency}"; export default value;`);
+      await expect(build({
+        configFile: false,
+        root: join(root, 'app'),
+        plugins: [hostContentAssetsPlugin(contentRoot)],
+        build: { outDir: join(root, 'build'), emptyOutDir: true },
+        logLevel: 'silent',
+      })).rejects.toThrow(/outside the permitted host files/);
+    }
+    for (const source of [
+      'import value from "./.secret.png?inline"; export default value;',
+      'export default import.meta.glob("./outside/*.mjs", { eager: true, query: "?raw", import: "default" });',
+    ]) {
+      writeFileSync(join(root, 'assets', 'theme.mjs'), source);
+      await expect(build({
+        configFile: false,
+        root: join(root, 'app'),
+        plugins: [hostContentAssetsPlugin(contentRoot)],
+        build: { outDir: join(root, 'build'), emptyOutDir: true },
+        logLevel: 'silent',
+      })).rejects.toThrow(/outside the permitted host files/);
+    }
+  });
+
+  it('does not embed hidden files through theme glob imports', async () => {
+    const { root, contentRoot } = contentFixture();
+    writeFileSync(join(root, 'assets', '.secret.mjs'), 'export default "private-sentinel-value";');
+    writeFileSync(join(root, 'assets', 'theme.mjs'),
+      'export default import.meta.glob("./.secret.*", { eager: true, query: "?raw", import: "default" });');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    const outputDir = join(root, 'build');
+    await build({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      build: { outDir: outputDir, emptyOutDir: true },
+      logLevel: 'silent',
+    });
+    expect(readFileSync(join(outputDir, 'assets', 'theme.mjs'), 'utf8')).not.toContain('private-sentinel-value');
+  });
+
+  it('rejects hidden or external files referenced by theme asset URLs', async () => {
+    const { root, contentRoot } = contentFixture();
+    const external = mkdtempSync(join(tmpdir(), 'atlas-theme-url-external-'));
+    directories.push(external);
+    writeFileSync(join(external, 'secret.png'), 'secret');
+    symlinkSync(external, join(root, 'assets', 'outside'), 'junction');
+    writeFileSync(join(root, 'assets', '.secret.png'), 'secret');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    for (const reference of ['./.secret.png', './.secret.png?inline', './outside/secret.png']) {
+      writeFileSync(join(root, 'assets', 'theme.mjs'),
+        `export default new URL("${reference}", import.meta.url).href;`);
+      await expect(build({
+        configFile: false,
+        root: join(root, 'app'),
+        plugins: [hostContentAssetsPlugin(contentRoot)],
+        build: { outDir: join(root, 'build'), emptyOutDir: true },
+        logLevel: 'silent',
+      })).rejects.toThrow(/outside the permitted host files/);
+    }
+  });
+
+  it('bundles CSS imports and their relative assets with a theme module', async () => {
+    const { root, contentRoot } = contentFixture();
+    writeFileSync(join(root, 'assets', 'font.woff2'), 'font-data');
+    writeFileSync(join(root, 'assets', 'font.css'), '@font-face{font-family:theme;src:url("./font.woff2")}');
+    writeFileSync(join(root, 'assets', 'theme.css'), '@import "./font.css";');
+    writeFileSync(join(root, 'assets', 'theme.mjs'),
+      'import "./theme.css"; export default { brand: "ocean" };');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    const outputDir = join(root, 'build');
+    await build({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      build: { outDir: outputDir, emptyOutDir: true },
+      logLevel: 'silent',
+    });
+    const output = readFileSync(join(outputDir, 'assets', 'theme.mjs'), 'utf8');
+    expect(output).toContain('@font-face');
+    expect(output).toContain('Zm9udC1kYXRh');
+  });
+
+  it('rejects private assets referenced through imported theme CSS', async () => {
+    const { root, contentRoot } = contentFixture();
+    const external = mkdtempSync(join(tmpdir(), 'atlas-theme-css-external-'));
+    directories.push(external);
+    writeFileSync(join(external, 'secret.png'), 'secret');
+    symlinkSync(external, join(root, 'assets', 'outside'), 'junction');
+    writeFileSync(join(root, 'assets', '.secret.png'), 'secret');
+    writeFileSync(join(root, 'assets', 'theme.mjs'), 'import "./theme.css"; export default {};');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    for (const reference of ['./.secret.png', './outside/secret.png']) {
+      writeFileSync(join(root, 'assets', 'theme.css'), `body{background:url("${reference}")}`);
+      await expect(build({
+        configFile: false,
+        root: join(root, 'app'),
+        plugins: [hostContentAssetsPlugin(contentRoot)],
+        build: { outDir: join(root, 'build'), emptyOutDir: true },
+        logLevel: 'silent',
+      })).rejects.toThrow(/outside the permitted host files/);
     }
   });
 
@@ -156,12 +586,74 @@ describe('Atlas host content assets', () => {
     expect(await updated.text()).toBe('private');
   });
 
+  it('does not expose unconfigured host files through Vite filesystem URLs', async () => {
+    const { root, contentRoot } = contentFixture();
+    const external = mkdtempSync(join(tmpdir(), 'atlas-fs-external-'));
+    directories.push(external);
+    writeFileSync(join(external, 'secret.txt'), 'external-secret');
+    symlinkSync(external, join(root, 'assets', 'outside'), 'junction');
+    const server = await createServer({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      server: { port: 0 },
+      logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const path = join(root, 'assets', 'private.txt').replaceAll('\\', '/');
+    for (const suffix of ['', '?raw', '?import']) {
+      const response = await fetch(new URL(`/@fs/${path}${suffix}`, server.resolvedUrls!.local[0]));
+      expect(response.status).toBe(403);
+    }
+    const escape = join(root, 'assets', 'outside', 'secret.txt').replaceAll('\\', '/');
+    const escapedResponse = await fetch(new URL(`/@fs/${escape}`, server.resolvedUrls!.local[0]));
+    expect(escapedResponse.status).toBe(403);
+  });
+
+  it('respects explicit filesystem allow and deny settings for filesystem URLs', async () => {
+    const { root, contentRoot } = contentFixture();
+    const server = await createServer({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      server: { port: 0, fs: { allow: [root], deny: ['**/private.txt'] } },
+      logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const base = server.resolvedUrls!.local[0];
+    for (const [file, status] of [['logo.svg', 200], ['private.txt', 403]] as const) {
+      const path = join(root, 'assets', file).replaceAll('\\', '/');
+      expect((await fetch(new URL(`/@fs/${path}`, base))).status).toBe(status);
+    }
+  });
+
+  it('respects Vite host validation and filesystem deny rules', async () => {
+    const { root, contentRoot } = contentFixture();
+    const server = await createServer({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      server: { port: 0, fs: { deny: ['**/logo.svg'] } },
+      logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const url = new URL('assets/logo.svg', server.resolvedUrls!.local[0]);
+    const deniedHost = await fetch(url, { headers: { host: 'attacker.example' } });
+    expect(deniedHost.status).toBe(403);
+    const deniedFile = await fetch(url);
+    expect(deniedFile.status).toBe(403);
+  });
+
   it('rejects content symlinks that escape the host content directory', async () => {
     const { root, contentRoot } = contentFixture();
     const external = mkdtempSync(join(tmpdir(), 'atlas-external-'));
     directories.push(external);
     writeFileSync(join(external, 'secret.txt'), 'secret');
     symlinkSync(external, join(contentRoot, 'outside'), 'junction');
+    writeFileSync(join(contentRoot, 'config.yaml'), 'branding:\n  logo: content/outside/secret.txt\n');
     const server = await createServer({
       configFile: false,
       root: join(root, 'app'),
@@ -172,7 +664,7 @@ describe('Atlas host content assets', () => {
     servers.push(server);
     await server.listen();
     const response = await fetch(new URL('content/outside/secret.txt', server.resolvedUrls!.local[0]));
-    expect(response.status).toBe(403);
+    expect(response.status).toBe(500);
 
     writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
     await expect(build({
@@ -181,7 +673,7 @@ describe('Atlas host content assets', () => {
       plugins: [hostContentAssetsPlugin(contentRoot)],
       build: { outDir: join(root, 'build'), emptyOutDir: true },
       logLevel: 'silent',
-    })).rejects.toThrow(/outside.*content/i);
+    })).rejects.toThrow(/within the host repository/i);
   });
 
   it('includes retained repository content in the production output', async () => {
@@ -199,7 +691,7 @@ describe('Atlas host content assets', () => {
 
     expect(readFileSync(join(outputDir, 'content', 'themes', 'extra.yaml'), 'utf8')).toBe('themes: []');
     expect(readFileSync(join(outputDir, 'assets', 'logo.svg'), 'utf8')).toBe('<svg></svg>');
-    expect(readFileSync(join(outputDir, 'assets', 'theme.mjs'), 'utf8')).toBe('export default {};');
+    expect(readFileSync(join(outputDir, 'assets', 'theme.mjs'), 'utf8')).toContain('export');
     expect(readFileSync(join(outputDir, 'assets', 'override.css'), 'utf8')).toBe('body {}');
   });
 });

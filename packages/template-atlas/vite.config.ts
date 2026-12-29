@@ -1,11 +1,16 @@
-import { copyFileSync, cpSync, createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import { execSync } from 'node:child_process';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, type Plugin } from 'vite';
+import { parseEnv } from 'node:util';
+import { build as viteBuild, defineConfig, isFileLoadingAllowed, normalizePath, parseAst, searchForWorkspaceRoot, type Plugin, type ResolvedConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { parse as parseYaml } from 'yaml';
+import { parseMarkdownFile } from '@anokye-labs/kbexplorer-engine';
+import { transform as analyzeCss } from 'lightningcss';
+import sanitizeHtml from 'sanitize-html';
+import { parseSrcset } from 'srcset';
 
 const appRoot = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(appRoot, '../..');
@@ -65,7 +70,7 @@ export function manifestPlugin(
     buildStart() {
       if (process.env.VITE_KB_LOCAL === 'true' && process.env.VITE_KB_SKIP_REGEN !== '1') {
         try {
-          execSync(`"${kbxBin()}" manifest`, { cwd: repoRoot, stdio: 'inherit' });
+          execSync(`"${kbxBin()}" manifest`, { cwd: process.env.VITE_KB_HOST_ROOT ?? repoRoot, stdio: 'inherit' });
         } catch (err) {
           if (command === 'build') this.error(`[kbexplorer] Manifest generation failed: ${String(err)}`);
           console.warn('[kbexplorer] Manifest generation failed:', err);
@@ -79,15 +84,21 @@ export function manifestPlugin(
   };
 }
 
-export function hostContentAssetsPlugin(
-  contentRoot = join(repoRoot, 'content'),
-): Plugin {
+export function hostContentAssetsPlugin(contentRoot?: string): Plugin {
   let command: 'build' | 'serve';
-  const resolvedContentRoot = resolve(contentRoot);
-  const hostRoot = dirname(resolvedContentRoot);
+  const hostRoot = contentRoot
+    ? dirname(resolve(contentRoot))
+    : resolve(process.env.VITE_KB_HOST_ROOT ?? repoRoot);
+  let resolvedContentRoot = contentRoot ? resolve(contentRoot) : join(hostRoot, 'content');
+  let config: ResolvedConfig;
   let outputDir: string;
   let cachedConfigRaw: string | undefined;
   let cachedAssets = new Set<string>();
+  let cachedThemeModule: string | undefined;
+  let manifestRevision = '';
+  let nodeAssetReferences: string[] = [];
+  const warnedMissingAssets = new Set<string>();
+  let explicitFsAllow: string[] = [];
 
   function isInside(root: string, path: string): boolean {
     const rel = relative(root, path);
@@ -103,33 +114,281 @@ export function hostContentAssetsPlugin(
     if (!configPath) {
       cachedConfigRaw = undefined;
       cachedAssets = new Set();
+      cachedThemeModule = undefined;
       return cachedAssets;
     }
     const raw = readFileSync(configPath, 'utf8');
     if (raw === cachedConfigRaw) return cachedAssets;
-    const config = parseYaml(raw) as {
+    let parsed: {
       branding?: { logo?: unknown; favicon?: unknown; css?: unknown };
       theme?: { themesFile?: unknown; moduleUrl?: unknown };
     } | null;
+    try {
+      parsed = parseYaml(raw) as typeof parsed;
+    } catch (error) {
+      const message = `[kbexplorer] Invalid asset configuration in ${configPath}: ${String(error)}`;
+      if (command === 'build') throw new Error(message, { cause: error });
+      config.logger.warn(message);
+      cachedConfigRaw = raw;
+      cachedAssets = new Set();
+      cachedThemeModule = undefined;
+      return cachedAssets;
+    }
     const paths = [
-      config?.branding?.logo, config?.branding?.favicon, config?.branding?.css,
-      config?.theme?.themesFile, config?.theme?.moduleUrl,
+      parsed?.branding?.logo, parsed?.branding?.favicon, parsed?.branding?.css,
+      parsed?.theme?.themesFile, parsed?.theme?.moduleUrl,
     ];
-    cachedAssets = new Set(paths.flatMap(path => {
+    function normalize(path: unknown): string[] {
       if (typeof path !== 'string' || /^(?:[a-z][a-z\d+.-]*:|[\\/])/i.test(path) || path.includes('\\')) return [];
       const clean = path.split(/[?#]/, 1)[0];
       const resolved = resolve(hostRoot, clean);
       return clean && isInside(hostRoot, resolved) ? [relative(hostRoot, resolved).split(sep).join('/')] : [];
-    }));
+    }
+    cachedAssets = new Set(paths.flatMap(normalize));
+    cachedThemeModule = normalize(parsed?.theme?.moduleUrl)[0];
     cachedConfigRaw = raw;
     return cachedAssets;
   }
 
+  async function bundleTheme(path: string, mayLoad?: (file: string) => boolean): Promise<string> {
+    const dependencyRoot = resolve(repoRoot, 'node_modules');
+    const hostRealRoot = realpathSync(hostRoot);
+    const dependencyRealRoot = existsSync(dependencyRoot) ? realpathSync(dependencyRoot) : dependencyRoot;
+    function verifyFile(file: string): string {
+      if (!existsSync(file)) throw new Error(`[kbexplorer] Theme dependency does not exist: ${file}`);
+      const realFile = realpathSync(file);
+      const inHost = isInside(hostRealRoot, realFile);
+      const inDependencies = isInside(dependencyRealRoot, realFile);
+      const hidden = (root: string, target: string) =>
+        isInside(root, target) && relative(root, target).split(sep).some(part => part.startsWith('.'));
+      if ((!inHost && !inDependencies) || hidden(hostRoot, file) || hidden(hostRealRoot, realFile) ||
+          (mayLoad && !mayLoad(realFile)) || !statSync(realFile).isFile()) {
+        throw new Error(`[kbexplorer] Theme dependency is outside the permitted host files: ${file}`);
+      }
+      return realFile;
+    }
+
+    function verifyReference(reference: string, importer: string): string | undefined {
+      if (/^(?:data:|https?:|\/\/|#)/i.test(reference)) return undefined;
+      const clean = reference.split(/[?#]/, 1)[0];
+      if (!clean || clean.includes('\\') || isAbsolute(clean) || /^[a-z][a-z\d+.-]*:/i.test(clean)) {
+        throw new Error(`[kbexplorer] Unsupported theme asset reference: ${reference}`);
+      }
+      return verifyFile(resolve(dirname(importer), decodeURIComponent(clean)));
+    }
+
+    const checkedCss = new Set<string>();
+    function verifyCss(file: string): void {
+      const realFile = verifyFile(file);
+      if (checkedCss.has(realFile)) return;
+      checkedCss.add(realFile);
+      const result = analyzeCss({
+        filename: realFile,
+        code: readFileSync(realFile),
+        analyzeDependencies: true,
+      });
+      for (const dependency of result.dependencies ?? []) {
+        if (dependency.type !== 'url' && dependency.type !== 'import') continue;
+        const resolved = verifyReference(dependency.url, realFile);
+        if (resolved && dependency.type === 'import') verifyCss(resolved);
+      }
+    }
+    const bundled = await viteBuild({
+      configFile: false,
+      root: hostRoot,
+      logLevel: 'silent',
+      plugins: [{
+        name: 'kbexplorer-theme-containment',
+        enforce: 'pre',
+        load(id) {
+          const file = id.split('?', 1)[0];
+          if (!isAbsolute(file) || !existsSync(file)) return null;
+          verifyFile(file);
+          const extension = extname(file).toLowerCase();
+          if (extension === '.css') {
+            verifyCss(file);
+          } else if (['.scss', '.sass', '.less', '.styl', '.stylus', '.pcss', '.postcss'].includes(extension)) {
+            this.error(`Theme stylesheet format is not supported: ${id}`);
+          }
+          return null;
+        },
+      }, {
+        name: 'kbexplorer-theme-asset-url-guard',
+        transform(code, id) {
+          if (!isAbsolute(id.split('?', 1)[0])) return null;
+          function validateAssetUrls(value: unknown): void {
+            if (!value || typeof value !== 'object') return;
+            if (Array.isArray(value)) {
+              value.forEach(validateAssetUrls);
+              return;
+            }
+            const node = value as Record<string, unknown>;
+            if (node.type === 'NewExpression' &&
+                typeof node.callee === 'object' && node.callee !== null &&
+                'name' in node.callee && node.callee.name === 'URL' &&
+                Array.isArray(node.arguments) &&
+                node.arguments.some(arg => {
+                  if (!arg || typeof arg !== 'object') return false;
+                  const member = arg as Record<string, unknown>;
+                  return member.type === 'MemberExpression' &&
+                    typeof member.object === 'object' && member.object !== null &&
+                    'type' in member.object && member.object.type === 'MetaProperty';
+                })) {
+              const reference = node.arguments[0];
+              if (!reference || typeof reference !== 'object' || !('type' in reference) ||
+                  reference.type !== 'Literal' || !('value' in reference) ||
+                  typeof reference.value !== 'string') {
+                throw new Error(`[kbexplorer] Dynamic theme asset URLs are not supported: ${id}`);
+              }
+              verifyReference(reference.value, id.split('?', 1)[0]);
+            }
+            Object.values(node).forEach(validateAssetUrls);
+          }
+          if (code.includes('import.meta')) validateAssetUrls(parseAst(code));
+          return null;
+        },
+      }],
+      build: {
+        write: false,
+        minify: true,
+        assetsInlineLimit: () => true,
+        rollupOptions: { input: path, preserveEntrySignatures: 'strict', output: { format: 'es', codeSplitting: false } },
+      },
+    });
+    const builds = Array.isArray(bundled) ? bundled : [bundled];
+    if (builds.some(result => !('output' in result))) {
+      throw new Error(`[kbexplorer] Theme module unexpectedly started a watcher: ${path}`);
+    }
+    const outputs = builds.flatMap(result => 'output' in result ? result.output : []);
+    const chunks = outputs.filter(output => output.type === 'chunk');
+    const assets = outputs.filter(output => output.type === 'asset');
+    if (chunks.length !== 1 || assets.some(output => extname(output.fileName).toLowerCase() !== '.css')) {
+      throw new Error(`[kbexplorer] Theme module could not be emitted as a single JavaScript module: ${path}`);
+    }
+    const css = assets.map(output => typeof output.source === 'string'
+      ? output.source : Buffer.from(output.source).toString('utf8')).join('\n');
+    return (css ? `const style=document.createElement("style");style.textContent=${JSON.stringify(css)};document.head.appendChild(style);\n` : '') +
+      chunks[0].code;
+  }
+
+  function publicAssets(): Map<string, string> {
+    const assets = new Map<string, string>();
+    const references = [...configuredAssets()];
+    const manifestPath = join(hostRoot, 'src', 'generated', 'repo-manifest.json');
+    if (existsSync(manifestPath)) {
+      const info = statSync(manifestPath);
+      const revision = `${info.mtimeMs}:${info.size}`;
+      if (manifestRevision !== revision) {
+        const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+          authoredContent?: Record<string, string>;
+        };
+        nodeAssetReferences = [];
+        for (const [path, raw] of Object.entries(manifest.authoredContent ?? {})) {
+          const node = parseMarkdownFile(path, raw);
+          if (node.image) nodeAssetReferences.push(node.image);
+          if (node.sprite) nodeAssetReferences.push(node.sprite);
+          if (node.content) {
+            const collectMedia = (tagName: string, attribs: Record<string, string>) => {
+              if (attribs.src) nodeAssetReferences.push(attribs.src);
+              if (attribs.srcset) nodeAssetReferences.push(...parseSrcset(attribs.srcset).map(candidate => candidate.url));
+              return { tagName, attribs };
+            };
+            sanitizeHtml(node.content, {
+              allowedTags: ['img', 'source'],
+              allowedAttributes: false,
+              transformTags: { img: collectMedia, source: collectMedia },
+            });
+          }
+        }
+        manifestRevision = revision;
+      }
+      references.push(...nodeAssetReferences);
+    } else {
+      manifestRevision = '';
+      nodeAssetReferences = [];
+    }
+
+    function add(reference: string, fromUrl = '', fromFile?: string): void {
+      if (!reference || /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(reference)) return;
+      const clean = reference.split(/[?#]/, 1)[0];
+      if (!clean || clean.includes('\\')) return;
+      const destination = clean.startsWith('/')
+        ? resolve(hostRoot, `.${clean}`)
+        : resolve(hostRoot, dirname(fromUrl), clean);
+      if (!isInside(hostRoot, destination)) throw new Error(`[kbexplorer] Asset path escapes host repository: ${reference}`);
+      const url = relative(hostRoot, destination).split(sep).join('/');
+      if (url.split('/').some(part => part.startsWith('.'))) {
+        throw new Error(`[kbexplorer] Hidden asset paths are not published: ${reference}`);
+      }
+      if (assets.has(url)) return;
+      const hostPath = fromFile && !clean.startsWith('/')
+        ? resolve(dirname(fromFile), clean)
+        : resolve(hostRoot, url);
+      const fallback = resolve(resolvedContentRoot, url);
+      const path = existsSync(hostPath) ? hostPath : fallback;
+      if (!existsSync(path)) {
+        if (config.publicDir && existsSync(resolve(config.publicDir, url))) return;
+        const message = `[kbexplorer] Referenced local asset not found: ${reference}`;
+        if (command === 'build') throw new Error(message);
+        if (!warnedMissingAssets.has(reference)) {
+          warnedMissingAssets.add(reference);
+          config.logger.warn(message);
+        }
+        return;
+      }
+      warnedMissingAssets.delete(reference);
+      const realHost = realpathSync(hostRoot);
+      const realPath = realpathSync(path);
+      if (
+        !isInside(realHost, realPath) ||
+        relative(realHost, realPath).split(sep).some(part => part.startsWith('.')) ||
+        !statSync(realPath).isFile()
+      ) {
+        throw new Error(`[kbexplorer] Asset is not a file within the host repository: ${reference}`);
+      }
+      assets.set(url, realPath);
+      if (extname(realPath).toLowerCase() === '.css') {
+        const result = analyzeCss({
+          filename: realPath,
+          code: readFileSync(realPath),
+          analyzeDependencies: true,
+        });
+        for (const dependency of result.dependencies ?? []) {
+          if (dependency.type === 'url' || dependency.type === 'import') {
+            add(dependency.url, url, realPath);
+          }
+        }
+      }
+    }
+    for (const reference of references) add(reference);
+    return assets;
+  }
+
   return {
     name: 'kbexplorer-host-content-assets',
-    configResolved(config) {
-      command = config.command;
-      outputDir = resolve(config.root, config.build.outDir);
+    config(userConfig) {
+      if (userConfig.server?.fs?.allow) {
+        explicitFsAllow = userConfig.server.fs.allow.map(path => resolve(userConfig.root ?? appRoot, path));
+        return;
+      }
+      return {
+        server: {
+          fs: { allow: [searchForWorkspaceRoot(userConfig.root ?? appRoot), hostRoot] },
+        },
+      };
+    },
+    configResolved(resolved) {
+      config = resolved;
+      command = resolved.command;
+      outputDir = resolve(resolved.root, resolved.build.outDir);
+      if (!contentRoot) {
+        const envFile = join(hostRoot, '.env.kbx');
+        const env = existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf8')) : {};
+        resolvedContentRoot = resolve(hostRoot, process.env.VITE_KB_PATH || env.VITE_KB_PATH || 'content');
+        if (!isInside(hostRoot, resolvedContentRoot)) {
+          throw new Error(`[kbexplorer] Content directory must be within the host repository: ${resolvedContentRoot}`);
+        }
+      }
     },
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
@@ -146,16 +405,40 @@ export function hostContentAssetsPlugin(
           response.end('Invalid content path');
           return;
         }
+        if (config.base !== '/' && requestPath.startsWith(config.base)) {
+          requestPath = `/${requestPath.slice(config.base.length)}`;
+        }
 
-        const isContent = requestPath === '/content' || requestPath.startsWith('/content/');
-        const root = isContent ? resolvedContentRoot : hostRoot;
-        const filePath = resolve(root, `.${isContent ? requestPath.slice('/content'.length) : requestPath}`);
-        if (!isInside(root, filePath)) {
+        if (requestPath.startsWith('/@fs/')) {
+          const requestedPath = resolve(requestPath.slice('/@fs/'.length));
+          if (existsSync(requestedPath)) {
+            const realPath = realpathSync(requestedPath);
+            const realHost = realpathSync(hostRoot);
+            const realApp = realpathSync(config.root);
+            const explicit = explicitFsAllow.some(path => isInside(path, requestedPath) && isInside(path, realPath));
+            const appFile = isInside(realApp, realPath);
+            const knownModule = server.environments.client.moduleGraph.getModulesByFile(normalizePath(realPath))?.size;
+            const hostPath = isInside(hostRoot, requestedPath) || isInside(realHost, realPath);
+            const permittedHostFile = isInside(realHost, realPath) &&
+              (appFile || knownModule || [...publicAssets().values()].includes(realPath));
+            if (hostPath && !explicit && !permittedHostFile) {
+              response.statusCode = 403;
+              response.end('Host file is not a published asset');
+              return;
+            }
+          }
+          next();
+          return;
+        }
+
+        const filePath = resolve(hostRoot, `.${requestPath}`);
+        if (!isInside(hostRoot, filePath)) {
           response.statusCode = 403;
           response.end('Content path is outside the configured directory');
           return;
         }
-        if (!isContent && !configuredAssets().has(relative(hostRoot, filePath).split(sep).join('/'))) {
+        const asset = publicAssets().get(relative(hostRoot, filePath).split(sep).join('/'));
+        if (!asset) {
           next();
           return;
         }
@@ -163,10 +446,11 @@ export function hostContentAssetsPlugin(
         void (async () => {
           try {
             const [realContentRoot, realFilePath] = await Promise.all([
-              realpath(root),
-              realpath(filePath),
+              realpath(hostRoot),
+              realpath(asset),
             ]);
-            if (!isInside(realContentRoot, realFilePath)) {
+            if (!isInside(realContentRoot, realFilePath) ||
+                !isFileLoadingAllowed(server.environments.client.config, normalizePath(realFilePath))) {
               response.statusCode = 403;
               response.end('Content path is outside the configured directory');
               return;
@@ -179,6 +463,14 @@ export function hostContentAssetsPlugin(
             }
 
             response.statusCode = 200;
+            if (cachedThemeModule === relative(hostRoot, filePath).split(sep).join('/') &&
+                ['.js', '.mjs'].includes(extname(realFilePath).toLowerCase())) {
+              const bundled = await bundleTheme(realFilePath, file =>
+                isFileLoadingAllowed(server.environments.client.config, normalizePath(file)));
+              response.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+              response.end(request.method === 'HEAD' ? undefined : bundled);
+              return;
+            }
             response.setHeader(
               'Content-Type',
               CONTENT_TYPES[extname(realFilePath).toLowerCase()] ?? 'application/octet-stream',
@@ -210,26 +502,11 @@ export function hostContentAssetsPlugin(
         })();
       });
     },
-    closeBundle() {
-      if (command === 'build' && existsSync(resolvedContentRoot)) {
-        const realContentRoot = realpathSync(resolvedContentRoot);
-        cpSync(resolvedContentRoot, join(outputDir, 'content'), {
-          recursive: true,
-          dereference: true,
-          filter: source => {
-            if (!isInside(realContentRoot, realpathSync(source))) {
-              this.error(`Asset is outside the host content directory: ${source}`);
-            }
-            return true;
-          },
-        });
-      }
+    async closeBundle() {
       if (command !== 'build') return;
+      const assets = publicAssets();
       const realHostRoot = realpathSync(hostRoot);
-      for (const asset of configuredAssets()) {
-        if (asset.startsWith('content/')) continue;
-        const path = resolve(hostRoot, asset);
-        if (!existsSync(path)) continue;
+      for (const [asset, path] of assets) {
         const realPath = realpathSync(path);
         if (!isInside(realHostRoot, realPath) || !statSync(realPath).isFile()) {
           this.error(`Configured asset is not a file within the host repository: ${asset}`);
@@ -237,7 +514,11 @@ export function hostContentAssetsPlugin(
         const destination = resolve(outputDir, asset);
         if (!isInside(outputDir, destination)) this.error(`Configured asset is outside the output directory: ${asset}`);
         mkdirSync(dirname(destination), { recursive: true });
-        copyFileSync(realPath, destination);
+        if (cachedThemeModule === asset && ['.js', '.mjs'].includes(extname(realPath).toLowerCase())) {
+          writeFileSync(destination, await bundleTheme(realPath));
+        } else {
+          copyFileSync(realPath, destination);
+        }
       }
     },
   };
