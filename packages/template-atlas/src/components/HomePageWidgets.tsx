@@ -19,7 +19,7 @@ import {
   BranchForkRegular,
   DocumentRegular,
   CodeRegular,
-  MapRegular,
+  BookOpenRegular,
 } from '@fluentui/react-icons'
 import type { KBGraph, KBConfig, KBNode } from '../types'
 import { NodeVisual } from './NodeVisual'
@@ -48,8 +48,12 @@ const useStyles = makeStyles({
     gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))',
     gap: '0.75rem',
   },
+  pickLink: {
+    display: 'block', color: 'inherit', textDecorationLine: 'none',
+    borderRadius: tokens.borderRadiusMedium,
+  },
   pickCard: {
-    cursor: 'pointer',
+    height: '100%',
     transition: 'transform 0.2s, box-shadow 0.2s',
     ':hover': { transform: 'translateY(-2px)', boxShadow: tokens.shadow8 },
   },
@@ -60,7 +64,7 @@ const useStyles = makeStyles({
     display: 'flex', alignItems: 'center', gap: '0.4rem',
     padding: '0.35rem 1rem', borderRadius: '2rem',
     border: `1px solid ${tokens.colorNeutralStroke2}`,
-    cursor: 'pointer', fontSize: '0.85rem',
+    color: 'inherit', textDecorationLine: 'none', fontSize: '0.85rem',
     transition: 'all 0.2s',
     ':hover': { border: `1px solid ${tokens.colorNeutralForeground3}` },
   },
@@ -131,7 +135,6 @@ export function HomePageWidgets({ graph, config }: { graph: KBGraph; config: KBC
     n.source.type === 'issue' || n.source.type === 'pull_request'
   ).length
 
-  const navigate = (hash: string) => { window.location.hash = hash }
   const internalPicks = curatedNodes.filter(n => n.source.type !== 'external')
   const externalPicks = curatedNodes.filter(n => n.source.type === 'external')
 
@@ -163,23 +166,23 @@ export function HomePageWidgets({ graph, config }: { graph: KBGraph; config: KBC
       <div className={styles.section}>
         <div className={styles.clusterRow}>
           {activeClusters.map(c => (
-            <div key={c.id} className={styles.clusterChip} onClick={() => navigate('#/overview')}>
+            <a key={c.id} className={styles.clusterChip} href={`#/overview?cluster=${encodeURIComponent(c.id)}`}>
               <span style={{ width: 8, height: 8, borderRadius: '50%', background: c.color, flexShrink: 0 }} />
               <Body1Strong>{c.name}</Body1Strong>
               <Caption1 style={{ opacity: 0.5 }}>{clusterCounts.get(c.id) ?? 0}</Caption1>
-            </div>
+            </a>
           ))}
         </div>
       </div>
 
       {/* Curated Picks */}
       <div className={styles.section}>
-        <Title2 className={styles.sectionTitle}>Start Exploring</Title2>
+        <Title2 as="h2" className={styles.sectionTitle}>Start Exploring</Title2>
         <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '1rem' }}>
-          <Button appearance="primary" size="medium" icon={<MapRegular />} onClick={() => navigate('#/node/readme')}>
-            Constellation
+          <Button appearance="primary" size="medium" icon={<BookOpenRegular />} as="a" href="#/node/readme">
+            Start Reading
           </Button>
-          <Button appearance="outline" size="medium" icon={<GridRegular />} onClick={() => navigate('#/overview')}>
+          <Button appearance="outline" size="medium" icon={<GridRegular />} as="a" href="#/overview">
             All Nodes
           </Button>
         </div>
@@ -188,19 +191,20 @@ export function HomePageWidgets({ graph, config }: { graph: KBGraph; config: KBC
             const cluster = config.clusters[n.cluster]
             const excerpt = n.rawContent?.replace(/^#.*\n/gm, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trim().slice(0, 100)
             return (
-              <Card key={n.id} appearance="filled-alternative" className={styles.pickCard}
-                onClick={() => navigate(`#/node/${encodeURIComponent(n.id)}`)}>
-                <CardHeader
-                  image={<NodeVisual node={n} mode={config.visuals.mode} surface="card" source={config.source} />}
-                  header={<Body1Strong className={styles.pickTitle}>{n.title}</Body1Strong>}
-                  description={cluster && (
-                    <Badge appearance="tint" size="small" style={{ background: cluster.color + '22', color: cluster.color, marginTop: 4 }}>
-                      {cluster.name}
-                    </Badge>
-                  )}
-                />
-                {excerpt && <Caption1 style={{ opacity: 0.6, display: 'block', padding: '0 12px 8px' }}>{excerpt}…</Caption1>}
-              </Card>
+              <a key={n.id} href={`#/node/${encodeURIComponent(n.id)}`} className={styles.pickLink} aria-label={n.title}>
+                <Card appearance="filled-alternative" className={styles.pickCard} role="presentation">
+                  <CardHeader
+                    image={<NodeVisual node={n} mode={config.visuals.mode} surface="card" source={config.source} />}
+                    header={<Body1Strong className={styles.pickTitle}>{n.title}</Body1Strong>}
+                    description={cluster && (
+                      <Badge appearance="tint" size="small" style={{ background: cluster.color + '22', color: cluster.color, marginTop: 4 }}>
+                        {cluster.name}
+                      </Badge>
+                    )}
+                  />
+                  {excerpt && <Caption1 style={{ opacity: 0.6, display: 'block', padding: '0 12px 8px' }}>{excerpt}…</Caption1>}
+                </Card>
+              </a>
             )
           })}
         </div>
@@ -209,7 +213,7 @@ export function HomePageWidgets({ graph, config }: { graph: KBGraph; config: KBC
       {/* External References */}
       {externalPicks.length > 0 && (
         <div className={styles.section}>
-          <Title2 className={styles.sectionTitle}>
+          <Title2 as="h2" className={styles.sectionTitle}>
             <GlobeRegular style={{ marginRight: 6 }} />
             External References
           </Title2>
@@ -217,15 +221,16 @@ export function HomePageWidgets({ graph, config }: { graph: KBGraph; config: KBC
             {externalPicks.slice(0, 9).map(n => {
               const excerpt = n.rawContent?.replace(/\[.*?\]\(.*?\)/g, '').trim().slice(0, 100)
               return (
-                <Card key={n.id} appearance="filled-alternative" className={styles.pickCard}
-                  onClick={() => navigate(`#/node/${encodeURIComponent(n.id)}`)}>
-                  <CardHeader
-                    image={<NodeVisual node={n} mode={config.visuals.mode} surface="card" source={config.source} />}
-                    header={<Body1Strong className={styles.pickTitle}>{n.title}</Body1Strong>}
-                    description={<Badge appearance="tint" size="small" style={{ background: '#79C0FF22', color: '#79C0FF', marginTop: 4 }}>Reference</Badge>}
-                  />
-                  {excerpt && <Caption1 style={{ opacity: 0.6, display: 'block', padding: '0 12px 8px' }}>{excerpt}…</Caption1>}
-                </Card>
+                <a key={n.id} href={`#/node/${encodeURIComponent(n.id)}`} className={styles.pickLink} aria-label={n.title}>
+                  <Card appearance="filled-alternative" className={styles.pickCard} role="presentation">
+                    <CardHeader
+                      image={<NodeVisual node={n} mode={config.visuals.mode} surface="card" source={config.source} />}
+                      header={<Body1Strong className={styles.pickTitle}>{n.title}</Body1Strong>}
+                      description={<Badge appearance="tint" size="small" style={{ background: '#79C0FF22', color: '#79C0FF', marginTop: 4 }}>Reference</Badge>}
+                    />
+                    {excerpt && <Caption1 style={{ opacity: 0.6, display: 'block', padding: '0 12px 8px' }}>{excerpt}…</Caption1>}
+                  </Card>
+                </a>
               )
             })}
           </div>
@@ -234,7 +239,7 @@ export function HomePageWidgets({ graph, config }: { graph: KBGraph; config: KBC
 
       {/* Data Sources */}
       <div className={styles.section}>
-        <Title2 className={styles.sectionTitle}>Data Sources</Title2>
+        <Title2 as="h2" className={styles.sectionTitle}>Data Sources</Title2>
         <div className={styles.providerCard}>
           <CodeRegular className={styles.providerIcon} />
           <div><Body1Strong>Source Code</Body1Strong><Caption1 style={{ display: 'block', opacity: 0.6 }}>Repository files and modules</Caption1></div>

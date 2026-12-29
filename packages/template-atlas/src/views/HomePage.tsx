@@ -18,7 +18,7 @@ import {
   Badge,
 } from '@fluentui/react-components'
 import {
-  MapRegular,
+  BookOpenRegular,
   GridRegular,
   GlobeRegular,
   BranchForkRegular,
@@ -157,8 +157,14 @@ const useStyles = makeStyles({
     gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
     gap: '1rem',
   },
+  pickLink: {
+    display: 'block',
+    color: 'inherit',
+    textDecorationLine: 'none',
+    borderRadius: tokens.borderRadiusMedium,
+  },
   pickCard: {
-    cursor: 'pointer',
+    height: '100%',
     transition: 'transform 0.2s, box-shadow 0.2s',
     ':hover': {
       transform: 'translateY(-2px)',
@@ -185,7 +191,8 @@ const useStyles = makeStyles({
     padding: '0.5rem 1.25rem',
     borderRadius: '2rem',
     border: `1px solid ${tokens.colorNeutralStroke2}`,
-    cursor: 'pointer',
+    color: 'inherit',
+    textDecorationLine: 'none',
     transition: 'all 0.2s',
     ':hover': {
       border: `1px solid ${tokens.colorNeutralForeground3}`,
@@ -222,47 +229,53 @@ const useStyles = makeStyles({
   },
 })
 
-function NodeCard({ node, config, onClick }: { node: KBNode; config: KBConfig; onClick: () => void }) {
+function NodeCard({ node, config }: { node: KBNode; config: KBConfig }) {
   const styles = useStyles()
   const cluster = config.clusters[node.cluster]
   const excerpt = node.rawContent?.replace(/^#.*\n/gm, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trim().slice(0, 120)
 
   return (
-    <Card
-      appearance="filled-alternative"
-      className={styles.pickCard}
-      onClick={onClick}
+    <a
+      href={`#/node/${encodeURIComponent(node.id)}`}
+      className={styles.pickLink}
+      aria-label={node.title}
     >
-      <CardHeader
-        image={
-          <NodeVisual
-            node={node}
-            mode={config.visuals.mode}
-            surface="card"
-            source={config.source}
-          />
-        }
-        header={<Body1Strong className={styles.pickTitle}>{node.title}</Body1Strong>}
-        description={
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
-            {cluster && (
-              <Badge
-                appearance="tint"
-                size="small"
-                style={{ background: cluster.color + '22', color: cluster.color }}
-              >
-                {cluster.name}
-              </Badge>
-            )}
-          </div>
-        }
-      />
-      {excerpt && (
-        <Caption1 style={{ opacity: 0.6, display: 'block', padding: '0 12px 12px' }}>
-          {excerpt}…
-        </Caption1>
-      )}
-    </Card>
+      <Card
+        appearance="filled-alternative"
+        className={styles.pickCard}
+        role="presentation"
+      >
+        <CardHeader
+          image={
+            <NodeVisual
+              node={node}
+              mode={config.visuals.mode}
+              surface="card"
+              source={config.source}
+            />
+          }
+          header={<Body1Strong className={styles.pickTitle}>{node.title}</Body1Strong>}
+          description={
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
+              {cluster && (
+                <Badge
+                  appearance="tint"
+                  size="small"
+                  style={{ background: cluster.color + '22', color: cluster.color }}
+                >
+                  {cluster.name}
+                </Badge>
+              )}
+            </div>
+          }
+        />
+        {excerpt && (
+          <Caption1 style={{ opacity: 0.6, display: 'block', padding: '0 12px 12px' }}>
+            {excerpt}…
+          </Caption1>
+        )}
+      </Card>
+    </a>
   )
 }
 
@@ -377,8 +390,6 @@ export function HomePage({ graph, config }: HomePageProps) {
     return () => { try { network.destroy() } catch { /* */ } }
   }, [graph])
 
-  const navigate = (hash: string) => { window.location.hash = hash }
-
   // Split curated into external vs internal
   const externalPicks = curatedNodes.filter(n => n.source.type === 'external')
   const internalPicks = curatedNodes.filter(n => n.source.type !== 'external')
@@ -392,11 +403,13 @@ export function HomePage({ graph, config }: HomePageProps) {
         <div ref={heroCanvasRef} className={styles.heroCanvas} />
         <div className={styles.heroContent}>
           {config.branding?.logo ? (
-            <img
-              className={styles.heroLogo}
-              src={resolveImageUrl(config.source, config.branding.logo)}
-              alt={config.title}
-            />
+            <h1 className={styles.heroTitle}>
+              <img
+                className={styles.heroLogo}
+                src={resolveImageUrl(config.source, config.branding.logo)}
+                alt={config.title}
+              />
+            </h1>
           ) : (
             <h1 className={styles.heroTitle}>{config.title}</h1>
           )}
@@ -407,16 +420,18 @@ export function HomePage({ graph, config }: HomePageProps) {
             <Button
               appearance="primary"
               size="large"
-              icon={<MapRegular />}
-              onClick={() => navigate('#/node/readme')}
+              icon={<BookOpenRegular />}
+              as="a"
+              href="#/node/readme"
             >
-              Explore the Graph
+              Start Reading
             </Button>
             <Button
               appearance="outline"
               size="large"
               icon={<GridRegular />}
-              onClick={() => navigate('#/overview')}
+              as="a"
+              href="#/overview"
             >
               Browse All Nodes
             </Button>
@@ -453,28 +468,28 @@ export function HomePage({ graph, config }: HomePageProps) {
 
       {/* ── Clusters ── */}
       <section className={styles.section}>
-        <Title2 className={styles.sectionTitle}>Knowledge Clusters</Title2>
+        <Title2 as="h2" className={styles.sectionTitle}>Knowledge Clusters</Title2>
         <Body1 className={styles.sectionSub}>
           The graph is organized into thematic clusters — each a constellation of related concepts.
         </Body1>
         <div className={styles.clusterRow}>
           {activeClusters.map(c => (
-            <div
+            <a
               key={c.id}
               className={styles.clusterChip}
-              onClick={() => navigate('#/overview')}
+              href={`#/overview?cluster=${encodeURIComponent(c.id)}`}
             >
               <span className={styles.clusterDot} style={{ background: c.color }} />
               <Body1Strong>{c.name}</Body1Strong>
               <Caption1 style={{ opacity: 0.5 }}>{clusterCounts.get(c.id) ?? 0}</Caption1>
-            </div>
+            </a>
           ))}
         </div>
       </section>
 
       {/* ── Curated Picks ── */}
       <section className={styles.section}>
-        <Title2 className={styles.sectionTitle}>Start Exploring</Title2>
+        <Title2 as="h2" className={styles.sectionTitle}>Start Exploring</Title2>
         <Body1 className={styles.sectionSub}>
           Curated entry points into the knowledge graph — the most connected and most important nodes.
         </Body1>
@@ -484,7 +499,6 @@ export function HomePage({ graph, config }: HomePageProps) {
               key={n.id}
               node={n}
               config={config}
-              onClick={() => navigate(`#/node/${encodeURIComponent(n.id)}`)}
             />
           ))}
         </div>
@@ -492,7 +506,7 @@ export function HomePage({ graph, config }: HomePageProps) {
 
       {/* ── Data Sources ── */}
       <section className={styles.section}>
-        <Title2 className={styles.sectionTitle}>Data Sources</Title2>
+        <Title2 as="h2" className={styles.sectionTitle}>Data Sources</Title2>
         <Body1 className={styles.sectionSub}>
           kbexplorer synthesizes knowledge from multiple sources into a single navigable graph.
         </Body1>
@@ -555,7 +569,7 @@ export function HomePage({ graph, config }: HomePageProps) {
       {/* ── External References ── */}
       {externalPicks.length > 0 && (
         <section className={styles.section}>
-          <Title2 className={styles.sectionTitle}>
+          <Title2 as="h2" className={styles.sectionTitle}>
             <GlobeRegular style={{ marginRight: 8 }} />
             External References
           </Title2>
@@ -568,7 +582,6 @@ export function HomePage({ graph, config }: HomePageProps) {
                 key={n.id}
                 node={n}
                 config={config}
-                onClick={() => navigate(`#/node/${encodeURIComponent(n.id)}`)}
               />
             ))}
           </div>
@@ -577,7 +590,7 @@ export function HomePage({ graph, config }: HomePageProps) {
 
       {/* ── Capabilities ── */}
       <section className={styles.section}>
-        <Title2 className={styles.sectionTitle}>How It Works</Title2>
+        <Title2 as="h2" className={styles.sectionTitle}>How It Works</Title2>
         <Body1 className={styles.sectionSub}>
           kbexplorer presents knowledge through multiple complementary views.
         </Body1>

@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   Title1,
   Subtitle2,
@@ -73,6 +75,10 @@ const useStyles = makeStyles({
     gap: tokens.spacingHorizontalS,
     marginBottom: tokens.spacingVerticalM,
   },
+  clusterName: {
+    margin: 0,
+    lineHeight: 1,
+  },
   clusterDot: {
     width: '10px',
     height: '10px',
@@ -88,8 +94,14 @@ const useStyles = makeStyles({
       gridTemplateColumns: '1fr',
     },
   },
+  cardLink: {
+    display: 'block',
+    color: 'inherit',
+    textDecorationLine: 'none',
+    borderRadius: tokens.borderRadiusLarge,
+  },
   card: {
-    cursor: 'pointer',
+    height: '100%',
     border: `1px solid ${tokens.colorNeutralStroke2}`,
     borderRadius: tokens.borderRadiusLarge,
   },
@@ -122,6 +134,14 @@ export function OverviewView({ graph, config }: OverviewViewProps) {
   const classes = useStyles();
   const groups = groupByCluster(graph.nodes, graph.clusters);
 
+  // `#/overview?cluster=<id>` opens the cards at that cluster.
+  const requestedCluster = new URLSearchParams(useLocation().search).get('cluster');
+  const requestedHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    requestedHeading.current?.scrollIntoView();
+    requestedHeading.current?.focus({ preventScroll: true });
+  }, [requestedCluster]);
+
   return (
     <div className={classes.root}>
       <div style={{ marginBottom: tokens.spacingVerticalM }}>
@@ -134,7 +154,7 @@ export function OverviewView({ graph, config }: OverviewViewProps) {
         <Body1 className={classes.subtitle}>{config.subtitle}</Body1>
       )}
       <Caption1 className={classes.stats} as="p">
-        {graph.nodes.length} nodes · {graph.edges.length} edges · {graph.clusters.length} clusters
+        {graph.nodes.length} nodes · {graph.edges.length} edges · {groups.length} clusters
       </Caption1>
 
       {groups.map(({ cluster, nodes }) => (
@@ -148,54 +168,64 @@ export function OverviewView({ graph, config }: OverviewViewProps) {
               className={classes.clusterDot}
               style={{ background: cluster.color }}
             />
-            <Subtitle2>{cluster.name}</Subtitle2>
+            <h2
+              className={classes.clusterName}
+              ref={cluster.id === requestedCluster ? requestedHeading : undefined}
+              tabIndex={-1}
+            >
+              <Subtitle2>{cluster.name}</Subtitle2>
+            </h2>
           </div>
 
           <div className={classes.grid}>
             {nodes.map(node => (
-              <Card
+              <a
                 key={node.id}
-                appearance="filled-alternative"
-                className={classes.card}
-                onClick={() => {
-                  window.location.hash = `#/node/${encodeURIComponent(node.id)}`;
-                }}
+                href={`#/node/${encodeURIComponent(node.id)}`}
+                className={classes.cardLink}
+                aria-label={node.title}
               >
-                <CardHeader
-                  image={
-                    <NodeVisual
-                      node={node}
-                      mode={config.visuals.mode}
-                      surface="card"
-                      source={config.source}
-                    />
-                  }
-                  header={
-                    <Body1Strong className={classes.cardTitle}>
-                      {node.title}
-                    </Body1Strong>
-                  }
-                  description={
-                    <div className={classes.cardMeta}>
-                      {node.connections.length > 0 && (
-                        <CounterBadge
-                          count={node.connections.length}
-                          appearance="filled"
+                <Card
+                  appearance="filled-alternative"
+                  className={classes.card}
+                  role="presentation"
+                >
+                  <CardHeader
+                    image={
+                      <NodeVisual
+                        node={node}
+                        mode={config.visuals.mode}
+                        surface="card"
+                        source={config.source}
+                      />
+                    }
+                    header={
+                      <Body1Strong className={classes.cardTitle}>
+                        {node.title}
+                      </Body1Strong>
+                    }
+                    description={
+                      <div className={classes.cardMeta}>
+                        {node.connections.length > 0 && (
+                          <CounterBadge
+                            count={node.connections.length}
+                            appearance="filled"
+                            color="informative"
+                            size="small"
+                          />
+                        )}
+                        <Badge
+                          appearance="tint"
                           color="informative"
                           size="small"
-                        />
-                      )}
-                      <Badge
-                        appearance="tint"
-                        color="informative"
-                        size="small"
-                      >
-                        {cluster.name}
-                      </Badge>
-                    </div>
-                  }
-                />
-              </Card>
+                        >
+                          {cluster.name}
+                        </Badge>
+                      </div>
+                    }
+                  />
+                </Card>
+              </a>
             ))}
           </div>
         </section>

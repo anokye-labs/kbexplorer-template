@@ -151,7 +151,7 @@ function Explorer({ themeMode, fluentTheme, isDark, setThemeMode, applyConfig, c
 
   return (
     <>
-      <div style={paddingStyle}>{spaView}</div>
+      <main style={paddingStyle}>{spaView}</main>
       <HUD
           graph={graph}
           config={config}

@@ -7,6 +7,17 @@
   color: var(--colorNeutralForeground1);
 }
 
+/* The reading column already has this limit, so what it holds fills it. */
+.kb-reading-body > * {
+  --prose-max-width: 100%;
+}
+
+@media (max-width: 768px) {
+  .kb-prose {
+    max-width: 100%;
+  }
+}
+
 /* Headings — scale proportionally with prose font size */
 .kb-prose h1 {
   font-family: var(--kbe-font-heading, 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif);
