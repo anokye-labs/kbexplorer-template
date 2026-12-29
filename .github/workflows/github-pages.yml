@@ -49,6 +49,16 @@ jobs:
           npm run test --workspace "${{ matrix.workspace }}"
           npm run build --workspace "${{ matrix.workspace }}"
 
+      - name: Install Field Guide Playwright browser
+        if: matrix.workspace == '@anokye-labs/kbexplorer-template-field-guide'
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Field Guide Playwright checks
+        if: matrix.workspace == '@anokye-labs/kbexplorer-template-field-guide'
+        run: npm run test:e2e --workspace @anokye-labs/kbexplorer-template-field-guide
+        env:
+          CI: true
+
   test:
     needs: template-matrix
     runs-on: ubuntu-latest
