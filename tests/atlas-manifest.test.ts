@@ -24,7 +24,6 @@ function fixture() {
   directories.push(root);
   const source = join(root, 'host', 'repo-manifest.json');
   const destination = join(root, 'app', 'src', 'generated', 'repo-manifest.json');
-  mkdirSync(join(root, 'host'), { recursive: true });
   mkdirSync(join(root, 'app'), { recursive: true });
   return { root, source, destination };
 }
@@ -41,6 +40,7 @@ describe('Atlas manifest synchronization', () => {
     });
     servers.push(server);
     await server.listen();
+    mkdirSync(join(root, 'host'), { recursive: true });
     writeFileSync(source, '{"version":1}');
     await expect.poll(() => readFileSync(destination, 'utf8')).toBe('{"version":1}');
     writeFileSync(source, '{"version":2}');
