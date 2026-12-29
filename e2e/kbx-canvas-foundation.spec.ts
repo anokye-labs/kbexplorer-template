@@ -90,39 +90,55 @@ test('renders status transitions and applies live state updates', async ({ page 
   });
   stateStore.set('status-demo', initialState);
 
-  await page.goto(`http://127.0.0.1:${bridge.port}/canvas/status-demo?artifactId=status-demo&capability=${bridge.capability}`);
-  await expect(page.getByRole('status').filter({ hasText: 'No entries yet.' })).toBeVisible();
-
-  bridge.publishState('status-demo', {
-    ...initialState,
-    revision: 1,
-    status: 'loading',
-    message: 'Refreshing entries.',
+  let releaseStream!: () => void;
+  const streamReleased = new Promise<void>(resolve => { releaseStream = resolve; });
+  let streamRequested!: () => void;
+  const streamStarted = new Promise<void>(resolve => { streamRequested = resolve; });
+  await page.route('**/api/canvas/status-demo/events?*', async route => {
+    streamRequested();
+    await streamReleased;
+    await route.continue();
   });
-  await expect(page.getByRole('status').filter({ hasText: 'Refreshing entries.' })).toBeVisible();
-  expect(await page.locator('#loading').evaluate(element => element.closest('[aria-busy="true"]'))).toBeNull();
+  try {
+    await page.goto(`http://127.0.0.1:${bridge.port}/canvas/status-demo?artifactId=status-demo&capability=${bridge.capability}`);
+    await expect(page.getByRole('status').filter({ hasText: 'No entries yet.' })).toBeVisible();
+    await streamStarted;
+    releaseStream();
+    await page.waitForFunction(() =>
+      (window as Window & { __kbxCanvasEventSource?: EventSource }).__kbxCanvasEventSource?.readyState === EventSource.OPEN);
 
-  bridge.publishState('status-demo', {
-    ...initialState,
-    revision: 2,
-    status: 'error',
-    message: 'Entries could not be refreshed.',
-  });
-  await expect(page.getByRole('alert')).toHaveText('Entries could not be refreshed.');
+    bridge.publishState('status-demo', {
+      ...initialState,
+      revision: 1,
+      status: 'loading',
+      message: 'Refreshing entries.',
+    });
+    await expect(page.getByRole('status').filter({ hasText: 'Refreshing entries.' })).toBeVisible();
+    expect(await page.locator('#loading').evaluate(element => element.closest('[aria-busy="true"]'))).toBeNull();
 
-  bridge.publishState('status-demo', {
-    ...initialState,
-    revision: 3,
-    title: 'Updated status canvas',
-    status: 'ready',
-    message: 'Changes saved',
-    items: [{ id: 'live-item', title: 'Live update received', status: 'active' }],
-  });
-  await expect(page.getByText('Live update received')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Updated status canvas' })).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: 'Changes saved' })).toBeVisible();
+    bridge.publishState('status-demo', {
+      ...initialState,
+      revision: 2,
+      status: 'error',
+      message: 'Entries could not be refreshed.',
+    });
+    await expect(page.getByRole('alert')).toHaveText('Entries could not be refreshed.');
 
-  await bridge.close();
+    bridge.publishState('status-demo', {
+      ...initialState,
+      revision: 3,
+      title: 'Updated status canvas',
+      status: 'ready',
+      message: 'Changes saved',
+      items: [{ id: 'live-item', title: 'Live update received', status: 'active' }],
+    });
+    await expect(page.getByText('Live update received')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Updated status canvas' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Changes saved' })).toBeVisible();
+  } finally {
+    releaseStream();
+    await bridge.close();
+  }
 });
 
 test('adding the first item clears the empty status across reload', async ({ page }) => {
