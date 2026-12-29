@@ -17,6 +17,7 @@ import { loadKnowledgeBase } from './loader'
 import type { EngineEnv } from '@anokye-labs/kbexplorer-engine'
 import { localStorageCacheStore } from '../api/github'
 import { browserWasmLocateFile } from './store/browser-wasm'
+import { pathMappingsForConfig } from './path-mappings'
 
 export type { ResolutionPreset }
 
@@ -43,6 +44,7 @@ export async function loadRemoteKnowledgeBase(
     env,
     {
       ...(typeof env?.BASE_URL === 'string' ? { importBaseUrl: env.BASE_URL } : {}),
+      pathMappings: pathMappingsForConfig(config),
       graphStore: { locateFile: browserWasmLocateFile },
     },
   )

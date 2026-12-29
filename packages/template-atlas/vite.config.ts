@@ -403,6 +403,7 @@ export function hostContentAssetsPlugin(
     const bundled = await viteBuild({
       configFile: false,
       root: hostRoot,
+      base: config.base,
       logLevel: 'silent',
       resolve: { preserveSymlinks: true },
       plugins: [{
@@ -513,7 +514,7 @@ export function hostContentAssetsPlugin(
 
   async function publicAssets(isAllowed?: (path: string) => boolean): Promise<Map<string, string>> {
     const assets = new Map<string, string>();
-    const references = [...configuredAssets()];
+    const references: string[] = [];
     const source = manifestPath ?? join(hostRoot, 'src', 'generated', 'repo-manifest.json');
     if (existsSync(source)) {
       const info = statSync(source);
@@ -550,17 +551,25 @@ export function hostContentAssetsPlugin(
       }
     }
 
+    class InvalidAssetReference extends Error {}
+
     function add(reference: string, fromUrl = '', fromFile?: string): void {
       if (!reference || /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(reference)) return;
-      const clean = decodeURIComponent(reference.split(/[?#]/, 1)[0]);
-      if (!clean || clean.includes('\\')) throw new Error(`[kbexplorer] Invalid asset path: ${reference}`);
+      let clean: string;
+      try {
+        clean = decodeURIComponent(reference.split(/[?#]/, 1)[0]);
+      } catch (error) {
+        if (!(error instanceof URIError)) throw error;
+        throw new InvalidAssetReference(`[kbexplorer] Invalid asset path: ${reference}`);
+      }
+      if (!clean || clean.includes('\\')) throw new InvalidAssetReference(`[kbexplorer] Invalid asset path: ${reference}`);
       const destination = clean.startsWith('/')
         ? resolve(hostRoot, `.${clean}`)
         : resolve(hostRoot, dirname(fromUrl), clean);
-      if (!isInside(hostRoot, destination)) throw new Error(`[kbexplorer] Asset path escapes host repository: ${reference}`);
+      if (!isInside(hostRoot, destination)) throw new InvalidAssetReference(`[kbexplorer] Asset path escapes host repository: ${reference}`);
       const url = relative(hostRoot, destination).split(sep).join('/');
       if (url.split('/').some(part => part.startsWith('.'))) {
-        throw new Error(`[kbexplorer] Hidden asset paths are not published: ${reference}`);
+        throw new InvalidAssetReference(`[kbexplorer] Hidden asset paths are not published: ${reference}`);
       }
       const publicPath = resolve(hostRoot, 'public', url);
       const publicTheme = url === cachedThemeModule && ['.js', '.mjs'].includes(extname(url).toLowerCase());
@@ -587,7 +596,7 @@ export function hostContentAssetsPlugin(
         if ((config.publicDir && existsSync(resolve(config.publicDir, url))) ||
             existsSync(resolve(config.root, 'public', url))) return;
         const message = `[kbexplorer] Referenced local asset not found: ${reference}`;
-        if (command === 'build') throw new Error(message);
+        if (command === 'build') throw new InvalidAssetReference(message);
         if (!warnedMissingAssets.has(reference)) {
           warnedMissingAssets.add(reference);
           config.logger.warn(message);
@@ -602,10 +611,10 @@ export function hostContentAssetsPlugin(
         relative(realHost, realPath).split(sep).some(part => part.startsWith('.')) ||
         !statSync(realPath).isFile()
       ) {
-        throw new Error(`[kbexplorer] Asset is not a file within the host repository: ${reference}`);
+        throw new InvalidAssetReference(`[kbexplorer] Asset is not a file within the host repository: ${reference}`);
       }
       if (isAllowed && !isAllowed(realPath)) {
-        throw new Error(`[kbexplorer] Asset denied by Vite filesystem policy: ${reference}`);
+        throw new InvalidAssetReference(`[kbexplorer] Asset denied by Vite filesystem policy: ${reference}`);
       }
       const previous = assets.get(url);
       if (previous && previous !== realPath) {
@@ -626,7 +635,18 @@ export function hostContentAssetsPlugin(
         }
       }
     }
-    for (const reference of references) add(reference);
+    for (const reference of configuredAssets()) add(reference);
+    for (const reference of references) {
+      const previous = new Map(assets);
+      try {
+        add(reference);
+      } catch (error) {
+        if (!(error instanceof InvalidAssetReference)) throw error;
+        assets.clear();
+        for (const [url, path] of previous) assets.set(url, path);
+        config.logger.warn(error.message);
+      }
+    }
     return assets;
   }
 

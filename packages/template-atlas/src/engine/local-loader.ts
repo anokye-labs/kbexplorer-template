@@ -12,6 +12,8 @@ import { ManifestSource, type RepoManifest } from '@anokye-labs/kbexplorer-engin
 import { loadKnowledgeBase } from './loader';
 import type { EngineEnv } from '@anokye-labs/kbexplorer-engine';
 import { browserWasmLocateFile } from './store/browser-wasm';
+import { toLogicalPath } from '@anokye-labs/kbexplorer-engine';
+import { pathMappingsForConfig } from './path-mappings';
 
 // ── Manifest Types ─────────────────────────────────────────
 
@@ -110,12 +112,34 @@ export async function buildKnowledgeBaseFromManifest(
   config: KBConfig,
   env?: EngineEnv,
 ): Promise<{ graph: KBGraph; config: KBConfig; themeFileRaw: string | null }> {
+  const pathMappings = pathMappingsForConfig(config);
+  const generatedCopy = 'packages/template-atlas/src/generated/repo-manifest.json';
+  // The build copies the root-generated manifest into Atlas; keep one graph
+  // entry without masking collisions with any other root source files.
+  const mappedManifest = pathMappings.length &&
+    manifest.tree.some(item => item.path === generatedCopy) &&
+    manifest.tree.some(item => item.path === 'src/generated/repo-manifest.json') &&
+    toLogicalPath(generatedCopy, pathMappings) === 'src/generated/repo-manifest.json'
+    ? {
+        ...manifest,
+        tree: manifest.tree.filter(item => {
+          if (item.path === 'src/generated/repo-manifest.json') return false;
+          if (item.type !== 'tree' || (item.path !== 'src' && item.path !== 'src/generated')) return true;
+          return manifest.tree.some(other =>
+            other.path.startsWith(`${item.path}/`) &&
+            other.path !== 'src/generated' &&
+            other.path !== 'src/generated/repo-manifest.json',
+          );
+        }),
+      }
+    : manifest;
   const result = await loadKnowledgeBase(
-    new ManifestSource(manifest, config),
+    new ManifestSource(mappedManifest, config),
     config,
     env,
     {
       ...(typeof env?.BASE_URL === 'string' ? { importBaseUrl: env.BASE_URL } : {}),
+      ...(pathMappings.length ? { pathMappings } : {}),
       graphStore: { locateFile: browserWasmLocateFile },
     },
   );

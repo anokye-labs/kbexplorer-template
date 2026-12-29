@@ -1,6 +1,14 @@
 title: "kbexplorer"
 subtitle: "Interactive Knowledge Base Explorer"
 
+pathMappings:
+  - from: packages/template-atlas/src
+    to: src
+  - from: packages/template-atlas/public
+    to: public
+  - from: packages/template-atlas/canvas.html
+    to: canvas.html
+
 structuredContent:
   # Repo-relative directory for schema-driven descriptors. Defaults to
   # content-model/ when unset; host repos can point this at another path.

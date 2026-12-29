@@ -26,6 +26,7 @@ import { IconGallery } from '../components/IconGallery';
 import { resolveViewer } from './viewers';
 import { SourceEditor } from './SourceEditor';
 import { canEditSource } from '@anokye-labs/kbexplorer-engine';
+import { logicalFileNodeId } from '../engine/path-mappings';
 import {
   diagramLanguageFromClassName,
   getDiagramRenderPlan,
@@ -812,7 +813,7 @@ export function ReadingView({ graph, config, nodeId, theme }: ReadingViewProps) 
     let result = html.replace(
       /<code>((?:src|scripts|content|public|packages)\/[\w./-]+\.\w+)<\/code>/g,
       (_match, filePath: string) => {
-        const fileNodeId = `file-${filePath}`;
+        const fileNodeId = logicalFileNodeId(filePath, config);
         if (nodeIds.has(fileNodeId)) {
           return `<a href="#/node/${encodeURIComponent(fileNodeId)}" class="kb-file-link"><code>${filePath}</code></a>`;
         }

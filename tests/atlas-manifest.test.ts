@@ -1022,6 +1022,44 @@ describe('Atlas host content assets', () => {
     expect(readFileSync(join(root, 'build', 'themes', 'custom.mjs'), 'utf8')).toContain('document.createElement("style")');
   });
 
+  it('uses the deployment base for root-relative public assets in theme CSS', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(root, 'public', 'assets'), { recursive: true });
+    writeFileSync(join(root, 'public', 'assets', 'theme-bg.svg'), '<svg></svg>');
+    writeFileSync(join(root, 'assets', 'theme.mjs'), 'import "./theme.css"; export default {};');
+    writeFileSync(join(root, 'assets', 'theme.css'), 'body { background: url("/assets/theme-bg.svg") }');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    await build({
+      configFile: false, root: join(root, 'app'), base: '/kb/',
+      plugins: [hostContentAssetsPlugin(contentRoot), hostPublicAssetsPlugin(root)],
+      build: { outDir: join(root, 'build'), emptyOutDir: true }, logLevel: 'silent',
+    });
+    expect(readFileSync(join(root, 'build', 'assets', 'theme.mjs'), 'utf8')).toContain('/kb/assets/theme-bg.svg');
+  });
+
+  it('keeps valid content media available when another reference is rejected or missing', async () => {
+    const { root, contentRoot } = contentFixture();
+    const manifest = join(root, 'manifest.json');
+    writeFileSync(join(root, 'assets', 'good.png'), 'good-image');
+    writeFileSync(manifest, JSON.stringify({
+      authoredContent: {},
+      readme: '![bad](../private.png) ![missing](assets/missing.png) ![good](assets/good.png)',
+    }));
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    const options = {
+      configFile: false as const, root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot, manifest)], logLevel: 'silent' as const,
+    };
+    const server = await createServer({ ...options, server: { port: 0 } });
+    servers.push(server);
+    await server.listen();
+    const response = await fetch(new URL('assets/good.png', server.resolvedUrls!.local[0]));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('good-image');
+    await build({ ...options, build: { outDir: join(root, 'build'), emptyOutDir: true } });
+    expect(readFileSync(join(root, 'build', 'assets', 'good.png'), 'utf8')).toBe('good-image');
+  });
+
   it('rejects public theme modules and dependencies redirected outside public', async () => {
     const { root, contentRoot } = contentFixture();
     mkdirSync(join(root, 'public', 'themes'), { recursive: true });
