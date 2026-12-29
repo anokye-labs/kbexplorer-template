@@ -810,7 +810,7 @@ export function ReadingView({ graph, config, nodeId, theme }: ReadingViewProps) 
   function linkifyContent(html: string): string {
     // 1. Convert <code>src/path/file.ts</code> to clickable links when matching file node exists
     let result = html.replace(
-      /<code>((?:src|scripts|content|public)\/[\w./-]+\.\w+)<\/code>/g,
+      /<code>((?:src|scripts|content|public|packages)\/[\w./-]+\.\w+)<\/code>/g,
       (_match, filePath: string) => {
         const fileNodeId = `file-${filePath}`;
         if (nodeIds.has(fileNodeId)) {

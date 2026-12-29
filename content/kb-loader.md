@@ -7,7 +7,7 @@ derived: true
 connections: []
 ---
 
-The KB loader hook (`src/hooks/useKnowledgeBase.ts`) is the React hook that bootstraps the entire knowledge graph on app startup. It detects the content mode, fetches or loads data, and returns a discriminated union that the [application shell](app-shell) uses to render loading, error, or ready states.
+The KB loader hook (`packages/template-atlas/src/hooks/useKnowledgeBase.ts`) is the React hook that bootstraps the entire knowledge graph on app startup. It detects the content mode, fetches or loads data, and returns a discriminated union that the [application shell](app-shell) uses to render loading, error, or ready states.
 
 ## Mode Detection
 

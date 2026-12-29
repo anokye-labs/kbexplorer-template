@@ -7,7 +7,7 @@ derived: true
 connections: []
 ---
 
-The application shell (`src/App.tsx`) is the top-level React component that orchestrates layout, routing, and global state. It wraps everything in a Fluent `FluentProvider` for theming and renders three major regions: the sidebar [HUD](hud), the main content area (which switches between views), and global overlays like [loading/error states](loading-error-screens). It was scaffolded in [PR #2](https://github.com/anokye-labs/kbexplorer-template/pull/2).
+The application shell (`packages/template-atlas/src/App.tsx`) is the top-level React component that orchestrates layout, routing, and global state. It wraps everything in a Fluent `FluentProvider` for theming and renders three major regions: the sidebar [HUD](hud), the main content area (which switches between views), and global overlays like [loading/error states](loading-error-screens). It was scaffolded in [PR #2](https://github.com/anokye-labs/kbexplorer-template/pull/2).
 
 ## Routing
 

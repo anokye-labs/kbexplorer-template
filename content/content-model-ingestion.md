@@ -69,7 +69,7 @@ URN **bases come from the JSON-LD `@context` only** — they are never hardcoded
 - **org-scoped** kinds → `{base}{org}/{id}`
 - **authority-scoped** kinds → `{base}{id}`
 
-`resolveCurie()` expands a `prefix:local` CURIE to a URN (already-expanded `scheme://…` values pass through unchanged). The node's `id`, `identity`, and `@id` are all the same URN, and `buildJsonLd()` (in `src/types/index.ts`) writes the reserved keys `@context` / `@id` / `@type` **last** so entity `data` can never override them. This is the same identity contract described in [identity](identity).
+`resolveCurie()` expands a `prefix:local` CURIE to a URN (already-expanded `scheme://…` values pass through unchanged). The node's `id`, `identity`, and `@id` are all the same URN, and `buildJsonLd()` (in `packages/template-atlas/src/types/index.ts`) writes the reserved keys `@context` / `@id` / `@type` **last** so entity `data` can never override them. This is the same identity contract described in [identity](identity).
 
 ## The schema files
 

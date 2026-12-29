@@ -7,7 +7,7 @@ derived: true
 connections: []
 ---
 
-The keyboard navigation hook (`src/hooks/useKeyboardNav.ts`) adds global keyboard shortcuts to kbexplorer, making the entire knowledge graph navigable without a mouse. It was implemented as part of [#16](https://github.com/anokye-labs/kbexplorer-template/issues/16) and shipped in [PR #8](https://github.com/anokye-labs/kbexplorer-template/pull/8) alongside the [theme system](theme-system) and [HUD](hud).
+The keyboard navigation hook (`packages/template-atlas/src/hooks/useKeyboardNav.ts`) adds global keyboard shortcuts to kbexplorer, making the entire knowledge graph navigable without a mouse. It was implemented as part of [#16](https://github.com/anokye-labs/kbexplorer-template/issues/16) and shipped in [PR #8](https://github.com/anokye-labs/kbexplorer-template/pull/8) alongside the [theme system](theme-system) and [HUD](hud).
 
 ## Active Shortcuts
 

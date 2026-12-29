@@ -7,7 +7,7 @@ derived: true
 connections: []
 ---
 
-The GitHub API client (`src/api/github.ts`) fetches repository content at runtime — file trees, issues, pull requests, README, and individual files. It includes a built-in [cache system](cache-system) that stores responses in localStorage with TTL-based expiration, and a version-stamped cache that invalidates automatically when the data shape changes.
+The GitHub API client (`packages/template-atlas/src/api/github.ts`) fetches repository content at runtime — file trees, issues, pull requests, README, and individual files. It includes a built-in [cache system](cache-system) that stores responses in localStorage with TTL-based expiration, and a version-stamped cache that invalidates automatically when the data shape changes.
 
 ## API Functions
 
