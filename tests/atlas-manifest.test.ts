@@ -328,6 +328,38 @@ describe('Atlas host content assets', () => {
     await expect(build({ ...options, build: { outDir: join(root, 'build') } })).rejects.toThrow(/public/i);
   });
 
+  it.each([true, false])('enforces public path restrictions for filesystem URLs (public plugin first=%s)', async (publicFirst) => {
+    const { root, contentRoot } = contentFixture();
+    const appPublic = join(root, 'app', 'public');
+    const hostPublic = join(root, 'public');
+    for (const publicRoot of [appPublic, hostPublic]) {
+      mkdirSync(join(publicRoot, '.hidden'), { recursive: true });
+      writeFileSync(join(publicRoot, '.hidden', 'secret.txt'), 'secret');
+      writeFileSync(join(publicRoot, 'visible.svg'), '<svg></svg>');
+      symlinkSync(join(root, 'assets'), join(publicRoot, 'outside'), 'junction');
+    }
+    symlinkSync(join(appPublic, '.hidden'), join(root, 'app', 'hidden-alias'), 'junction');
+    const publicPlugin = hostPublicAssetsPlugin(root);
+    const contentPlugin = hostContentAssetsPlugin(contentRoot);
+    const server = await createServer({
+      configFile: false, root: join(root, 'app'),
+      plugins: publicFirst ? [publicPlugin, contentPlugin] : [contentPlugin, publicPlugin],
+      server: { port: 0 }, logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const status = async (path: string) => {
+      const fsPath = path.replaceAll('\\', '/').replace(/^\/+/, '');
+      return (await fetch(new URL(`/@fs/${fsPath}?raw`, server.resolvedUrls!.local[0]))).status;
+    };
+    for (const publicRoot of [appPublic, hostPublic]) {
+      expect(await status(join(publicRoot, '.hidden', 'secret.txt'))).toBe(403);
+      expect(await status(join(publicRoot, 'outside', 'private.txt'))).toBe(403);
+    }
+    expect(await status(join(root, 'app', 'hidden-alias', 'secret.txt'))).toBe(403);
+    expect(await status(join(appPublic, 'visible.svg'))).toBe(200);
+  });
+
   it('rejects a host public directory redirected outside the host root', async () => {
     const { root } = contentFixture();
     const outside = mkdtempSync(join(tmpdir(), 'atlas-public-outside-'));

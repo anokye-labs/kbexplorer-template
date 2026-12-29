@@ -198,6 +198,27 @@ export function hostPublicAssetsPlugin(host = resolve(process.env.VITE_KB_HOST_R
           response.end('Invalid public path');
           return;
         }
+        if (url.startsWith('/@fs/')) {
+          const fsPath = url.slice('/@fs'.length);
+          const file = resolve(process.platform === 'win32' && /^\/[a-z]:/i.test(fsPath) ? fsPath.slice(1) : fsPath);
+          if (existsSync(file)) {
+            try {
+              const realFile = realpathSync(file);
+              for (const root of [hostPublic, appPublic]) {
+                if (!existsSync(root)) continue;
+                const realRoot = realpathSync(root);
+                if (inside(root, file)) validate(file, root);
+                else if (inside(realRoot, realFile)) validate(join(root, relative(realRoot, realFile)), root);
+              }
+            } catch (error) {
+              if (!(error instanceof PublicAssetError)) return next(error);
+              response.statusCode = 403;
+              response.end('Public asset is outside the permitted directory');
+              return;
+            }
+          }
+          return next();
+        }
         const requested = resolve(hostPublic, `.${url}`);
         if (!inside(hostPublic, requested)) {
           response.statusCode = 403;
@@ -655,7 +676,7 @@ export function hostContentAssetsPlugin(
       }
       if (previous) return;
       assets.set(url, realPath);
-      if (extname(realPath).toLowerCase() === '.css') {
+      if (!contentReference && extname(realPath).toLowerCase() === '.css') {
         const result = analyzeCss({
           filename: realPath,
           code: readFileSync(realPath),
@@ -670,13 +691,10 @@ export function hostContentAssetsPlugin(
     }
     for (const reference of configuredAssets()) add(reference);
     for (const reference of references) {
-      const previous = new Map(assets);
       try {
         add(reference, '', undefined, true);
       } catch (error) {
         if (!(error instanceof InvalidAssetReference)) throw error;
-        assets.clear();
-        for (const [url, path] of previous) assets.set(url, path);
         config.logger.warn(error.message);
       }
     }
