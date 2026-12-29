@@ -136,6 +136,21 @@ describe('generic canvas provider contract', () => {
         metadata: { source: 'fixture', label: 'value' },
       });
       expect(publishState).toHaveBeenCalledTimes(actions.length);
+      const replacement = { metadata: { replacement: true } };
+      const replaced = await provider.invoke({ artifactId: 'example', action: 'replace_state', payload: replacement });
+      const replaceResponse = await fetch(url, {
+        method: 'POST', headers, body: JSON.stringify({ action: 'replace_state', payload: replacement }),
+      });
+      expect(replaced.ok).toBe(true);
+      expect(replaceResponse.status).toBe(200);
+      const httpReplacement = await replaceResponse.json();
+      expect(httpReplacement).toEqual({ ...replaced.state, updatedAt: httpReplacement.updatedAt });
+      expect(httpReplacement).toMatchObject({ title: 'KBX Canvas', theme: 'dark', items: [], links: [], metadata: replacement.metadata });
+      const invalidReplace = await fetch(url, {
+        method: 'POST', headers, body: JSON.stringify({ action: 'replace_state', payload: { items: [null] } }),
+      });
+      expect(invalidReplace.status).toBe(400);
+      expect(httpStore.get('example')).toEqual(httpReplacement);
       const get = await fetch(url, { headers: { 'x-kbx-canvas-token': bridge.capability } });
       expect(await get.json()).toEqual(httpStore.get('example'));
     } finally {
