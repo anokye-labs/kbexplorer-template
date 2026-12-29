@@ -78,6 +78,10 @@ the build. Hidden files and Vite-denied paths are rejected, and public-directory
 symlinks must stay within that directory; `public/` itself cannot redirect to
 another location.
 
+Local images referenced by the repository README and authored nodes are also
+discovered from the Engine manifest. During development, current local authored
+content and the README are checked even when an older manifest exists.
+
 ## The render half (lenses)
 
 A provider has two halves. The **data half** above (its `.` entry) depends only

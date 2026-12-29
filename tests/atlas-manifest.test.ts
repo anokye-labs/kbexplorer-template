@@ -591,6 +591,50 @@ describe('Atlas host content assets', () => {
     expect(readFileSync(join(outputDir, 'assets', 'hero.png'), 'utf8')).toBe('hero');
   });
 
+  it('serves and publishes local README images from the manifest', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(root, 'src', 'generated'), { recursive: true });
+    writeFileSync(join(root, 'assets', 'readme.png'), 'readme-image');
+    writeFileSync(join(root, 'src', 'generated', 'repo-manifest.json'), JSON.stringify({
+      authoredContent: {}, readme: '![Diagram](assets/readme.png)',
+    }));
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    const options = {
+      configFile: false as const, root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)], logLevel: 'silent' as const,
+    };
+    const server = await createServer({ ...options, server: { port: 0 } });
+    servers.push(server);
+    await server.listen();
+    expect(await (await fetch(new URL('assets/readme.png', server.resolvedUrls!.local[0]))).text()).toBe('readme-image');
+    await build({ ...options, build: { outDir: join(root, 'build'), emptyOutDir: true } });
+    expect(readFileSync(join(root, 'build', 'assets', 'readme.png'), 'utf8')).toBe('readme-image');
+  });
+
+  it('discovers current authored media in development when a manifest is stale', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(root, 'src', 'generated'), { recursive: true });
+    writeFileSync(join(root, 'src', 'generated', 'repo-manifest.json'), JSON.stringify({ authoredContent: {} }));
+    writeFileSync(join(contentRoot, 'guide.md'), '---\nid: guide\ntitle: Guide\nimage: assets/current.png\n---\nGuide');
+    writeFileSync(join(root, 'assets', 'current.png'), 'current-image');
+    writeFileSync(join(root, 'README.md'), '![Diagram](assets/readme-live.png)');
+    writeFileSync(join(root, 'assets', 'readme-live.png'), 'readme-live');
+    const server = await createServer({
+      configFile: false, root: join(root, 'app'), plugins: [hostContentAssetsPlugin(contentRoot)],
+      server: { port: 0 }, logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    expect(await (await fetch(new URL('assets/current.png', server.resolvedUrls!.local[0]))).text()).toBe('current-image');
+    expect(await (await fetch(new URL('assets/readme-live.png', server.resolvedUrls!.local[0]))).text()).toBe('readme-live');
+    writeFileSync(join(root, 'assets', 'readme-new.png'), 'readme-new');
+    writeFileSync(join(root, 'README.md'), '![Diagram](assets/readme-new.png)');
+    await expect.poll(async () => {
+      const response = await fetch(new URL('assets/readme-new.png', server.resolvedUrls!.local[0]));
+      return response.status === 200 ? response.text() : '';
+    }).toBe('readme-new');
+  });
+
   it('serves authored media in development without a generated manifest', async () => {
     const { root, contentRoot } = contentFixture();
     writeFileSync(join(contentRoot, 'guide.md'), '---\nid: guide\ntitle: Guide\nimage: assets/hero.png\n---\nGuide');
@@ -854,6 +898,89 @@ describe('Atlas host content assets', () => {
       plugins: [hostContentAssetsPlugin(contentRoot, undefined, dependencies)],
       build: { outDir: join(root, 'build'), emptyOutDir: true }, logLevel: 'silent',
     })).rejects.toThrow(/outside the permitted host files/);
+  });
+
+  it('resolves bare theme dependencies from the vendored template when the host lacks them', async () => {
+    const { root, contentRoot } = contentFixture();
+    const dependencies = join(root, '.kbx', 'node_modules');
+    mkdirSync(join(dependencies, 'theme-dependency'), { recursive: true });
+    writeFileSync(join(dependencies, 'theme-dependency', 'package.json'),
+      '{"name":"theme-dependency","type":"module","exports":"./index.mjs"}');
+    writeFileSync(join(dependencies, 'theme-dependency', 'index.mjs'), 'export default "vendored-bare";');
+    writeFileSync(join(root, 'assets', 'theme.mjs'),
+      'import value from "theme-dependency"; export default value;');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    const options = {
+      configFile: false as const, root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot, undefined, dependencies)], logLevel: 'silent' as const,
+    };
+    const server = await createServer({ ...options, server: { port: 0 } });
+    servers.push(server);
+    await server.listen();
+    const response = await fetch(new URL('assets/theme.mjs', server.resolvedUrls!.local[0]));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('vendored-bare');
+    await build({ ...options, build: { outDir: join(root, 'build'), emptyOutDir: true } });
+    expect(readFileSync(join(root, 'build', 'assets', 'theme.mjs'), 'utf8')).toContain('vendored-bare');
+    mkdirSync(join(root, 'node_modules', 'theme-dependency'), { recursive: true });
+    writeFileSync(join(root, 'node_modules', 'theme-dependency', 'package.json'),
+      '{"name":"theme-dependency","type":"module","exports":"./index.mjs"}');
+    writeFileSync(join(root, 'node_modules', 'theme-dependency', 'index.mjs'), 'export default "host-preferred";');
+    const preferred = await fetch(new URL('assets/theme.mjs', server.resolvedUrls!.local[0]));
+    expect(await preferred.text()).toContain('host-preferred');
+  });
+
+  it('bundles theme CSS using a web-root-relative image', async () => {
+    const { root, contentRoot } = contentFixture();
+    writeFileSync(join(root, 'assets', 'background.svg'), '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+    writeFileSync(join(root, 'assets', 'theme.css'), 'body{background:url("/assets/background.svg")}');
+    writeFileSync(join(root, 'assets', 'theme.mjs'), 'import "./theme.css"; export default {};');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    const options = {
+      configFile: false as const, root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)], logLevel: 'silent' as const,
+    };
+    const server = await createServer({ ...options, server: { port: 0 } });
+    servers.push(server);
+    await server.listen();
+    const response = await fetch(new URL('assets/theme.mjs', server.resolvedUrls!.local[0]));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('data:image/svg+xml');
+    await build({ ...options, build: { outDir: join(root, 'build'), emptyOutDir: true } });
+    expect(readFileSync(join(root, 'build', 'assets', 'theme.mjs'), 'utf8')).toContain('data:image/svg+xml');
+  });
+
+  it('rejects theme CSS that escapes the host public directory through a symlink', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(root, 'public'));
+    mkdirSync(join(root, 'private'));
+    writeFileSync(join(root, 'private', 'background.svg'), '<svg></svg>');
+    symlinkSync(join(root, 'private'), join(root, 'public', 'assets'), 'junction');
+    writeFileSync(join(root, 'assets', 'theme.css'), 'body{background:url("/assets/background.svg")}');
+    writeFileSync(join(root, 'assets', 'theme.mjs'), 'import "./theme.css"; export default {};');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    await expect(build({
+      configFile: false, root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      build: { outDir: join(root, 'build'), emptyOutDir: true }, logLevel: 'silent',
+    })).rejects.toThrow(/public/i);
+  });
+
+  it('uses the host public asset for a web-root-relative theme CSS URL', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(root, 'public', 'assets'), { recursive: true });
+    writeFileSync(join(root, 'public', 'assets', 'background.svg'), 'public-background');
+    writeFileSync(join(root, 'assets', 'background.svg'), 'host-background');
+    writeFileSync(join(root, 'assets', 'theme.css'), 'body{background:url("/assets/background.svg")}');
+    writeFileSync(join(root, 'assets', 'theme.mjs'), 'import "./theme.css"; export default {};');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    await build({
+      configFile: false, root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot), hostPublicAssetsPlugin(root)],
+      build: { outDir: join(root, 'build'), emptyOutDir: true }, logLevel: 'silent',
+    });
+    expect(readFileSync(join(root, 'build', 'assets', 'background.svg'), 'utf8')).toBe('public-background');
+    expect(readFileSync(join(root, 'build', 'assets', 'theme.mjs'), 'utf8')).toContain('/assets/background.svg');
   });
 
   it('rejects denied theme dependencies during production bundling', async () => {

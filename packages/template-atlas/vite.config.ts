@@ -345,10 +345,30 @@ export function hostContentAssetsPlugin(
     function verifyReference(reference: string, importer: string): string | undefined {
       if (/^(?:data:|https?:|\/\/|#)/i.test(reference)) return undefined;
       const clean = reference.split(/[?#]/, 1)[0];
-      if (!clean || clean.includes('\\') || isAbsolute(clean) || /^[a-z][a-z\d+.-]*:/i.test(clean)) {
+      if (!clean || clean.includes('\\') || /^[a-z][a-z\d+.-]*:/i.test(clean)) {
         throw new Error(`[kbexplorer] Unsupported theme asset reference: ${reference}`);
       }
-      return verifyFile(resolve(dirname(importer), decodeURIComponent(clean)));
+      const decoded = decodeURIComponent(clean);
+      if (decoded.startsWith('/') && !decoded.startsWith('//')) {
+        const path = resolve(hostRoot, `.${decoded}`);
+        const publicPath = resolve(hostRoot, 'public', `.${decoded}`);
+        if (!isInside(hostRoot, path) || !isInside(join(hostRoot, 'public'), publicPath)) {
+          throw new Error(`[kbexplorer] Theme asset reference escapes the host: ${reference}`);
+        }
+        if (existsSync(publicPath)) {
+          const realPublic = realpathSync(join(hostRoot, 'public'));
+          if (relative(join(hostRealRoot, 'public'), realPublic) !== '' ||
+              !isInside(realPublic, realpathSync(publicPath))) {
+            throw new Error(`[kbexplorer] Theme asset escapes the host public directory: ${reference}`);
+          }
+          return verifyFile(publicPath);
+        }
+        return verifyFile(path);
+      }
+      if (decoded.includes('\\') || isAbsolute(decoded)) {
+        throw new Error(`[kbexplorer] Unsupported theme asset reference: ${reference}`);
+      }
+      return verifyFile(resolve(dirname(importer), decoded));
     }
 
     const checkedCss = new Set<string>();
@@ -374,6 +394,12 @@ export function hostContentAssetsPlugin(
       plugins: [{
         name: 'kbexplorer-theme-containment',
         enforce: 'pre',
+        async resolveId(source, importer) {
+          if (!importer || source.startsWith('.') || source.startsWith('/') ||
+              source.startsWith('\0') || /^[a-z][a-z\d+.-]*:/i.test(source)) return null;
+          const resolved = await this.resolve(source, importer, { skipSelf: true });
+          return resolved ?? this.resolve(source, join(dirname(dependencyRoot), '__theme_resolver__.js'), { skipSelf: true });
+        },
         load(id) {
           const file = id.split('?', 1)[0];
           if (!isAbsolute(file) || !existsSync(file)) return null;
@@ -477,25 +503,32 @@ export function hostContentAssetsPlugin(
       if (manifestRevision !== revision) {
         const manifest = JSON.parse(readFileSync(source, 'utf8')) as {
           authoredContent?: Record<string, string>;
+          readme?: string | null;
         };
-        nodeAssetReferences = collectNodeAssets(manifest.authoredContent ?? {});
+        nodeAssetReferences = [
+          ...collectNodeAssets(manifest.authoredContent ?? {}),
+          ...collectNodeAssets(manifest.readme ? { 'README.md': manifest.readme } : {}),
+        ];
         manifestRevision = revision;
       }
       references.push(...nodeAssetReferences);
     } else {
       manifestRevision = '';
       nodeAssetReferences = [];
-      if (command === 'serve') {
-        const pending = localAssetReferences ??= new FileSystemSource(hostRoot, {
-          contentPath: relative(hostRoot, resolvedContentRoot).split(sep).join('/'),
-          includeFileTree: false,
-        }).getRepoData().then(data => collectNodeAssets(data.authoredContent));
-        try {
-          references.push(...await pending);
-        } catch (error) {
-          if (localAssetReferences === pending) localAssetReferences = undefined;
-          throw error;
-        }
+    }
+    if (command === 'serve') {
+      const pending = localAssetReferences ??= new FileSystemSource(hostRoot, {
+        contentPath: relative(hostRoot, resolvedContentRoot).split(sep).join('/'),
+        includeFileTree: false,
+      }).getRepoData().then(data => [
+        ...collectNodeAssets(data.authoredContent),
+        ...collectNodeAssets(data.readme ? { 'README.md': data.readme } : {}),
+      ]);
+      try {
+        references.push(...await pending);
+      } catch (error) {
+        if (localAssetReferences === pending) localAssetReferences = undefined;
+        throw error;
       }
     }
 
@@ -597,9 +630,11 @@ export function hostContentAssetsPlugin(
       }
     },
     configureServer(server) {
-      server.watcher.add(resolvedContentRoot);
+      server.watcher.add([resolvedContentRoot, join(hostRoot, 'README.md')]);
       server.watcher.on('all', (_event, path) => {
-        if (isInside(resolvedContentRoot, resolve(path))) localAssetReferences = undefined;
+        if (isInside(resolvedContentRoot, resolve(path)) || resolve(path) === join(hostRoot, 'README.md')) {
+          localAssetReferences = undefined;
+        }
       });
       server.middlewares.use((request, response, next) => {
         void (async () => {

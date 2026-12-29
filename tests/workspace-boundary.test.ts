@@ -112,12 +112,9 @@ const isForbiddenTemplateImport = (templateRoot: string, fromFile: string, speci
     specifier === '@anokye-labs/kbexplorer-engine' ||
     specifier.startsWith('@anokye-labs/kbexplorer-engine/')
   ) {
-    // Atlas adapters still consume these published Engine entry points.
-    if (templateRoot === TEMPLATE_ROOTS[0] && [
-      '@anokye-labs/kbexplorer-engine',
-      '@anokye-labs/kbexplorer-engine/sources',
-      '@anokye-labs/kbexplorer-engine/store',
-    ].includes(specifier)) return false;
+    const additional = Object.entries(PRESENTATION_BOUNDARY_POLICY.additionalEngineEntryPointsByTemplate)
+      .find(([key]) => templateRoot === join(REPO_ROOT, 'packages', `template-${key}`))?.[1] ?? [];
+    if (additional.some(entryPoint => entryPoint === specifier)) return false;
     return !PRESENTATION_BOUNDARY_POLICY.allowedEngineEntryPoints.some(entryPoint => entryPoint === specifier);
   }
 
