@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@anokye-labs/kbexplorer-core": "^0.6.0",
-    "@anokye-labs/kbexplorer-engine": "^0.2.0",
+    "@anokye-labs/kbexplorer-engine": "^0.2.4",
     "@anokye-labs/kbexplorer-template-contracts": "*",
     "react": "^19.2.5",
     "react-dom": "^19.2.5"
