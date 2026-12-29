@@ -312,6 +312,10 @@ async function main() {
       'utf-8',
     )))
     : null;
+  const pagesBadgeSvg = await readFile(
+    join(repoRoot, 'tests', 'golden', 'fixtures', 'github-pages-badge.svg'),
+    'utf-8',
+  );
   if (!opts.skipBuild && !opts.baseUrl) await buildLocalMode();
 
   let server = null;
@@ -324,10 +328,6 @@ async function main() {
   const browser = await chromium.launch({ headless: true });
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const missingWikipediaUrls = new Set();
-  const pagesBadgeSvg = await readFile(
-    join(repoRoot, 'tests', 'golden', 'fixtures', 'github-pages-badge.svg'),
-    'utf-8',
-  );
   await replayPagesBadge(ctx, pagesBadgeSvg);
   if (wikipediaFixture) {
     await ctx.route('https://en.wikipedia.org/**', async (route) => {

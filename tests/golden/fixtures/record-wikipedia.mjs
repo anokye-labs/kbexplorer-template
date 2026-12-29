@@ -3,21 +3,22 @@
  * `WikipediaProvider` fetches, so the golden builds are hermetic.
  *
  * The provider hits `en.wikipedia.org/api/rest_v1/page/summary/<title>` per
- * article in `content/config.yaml`. We replicate its URL construction exactly,
- * fetch each once (requires network — run intentionally, not in CI), and record
+ * article in the resolved content config (`config.yaml`, then `config.yml`,
+ * then root `config.yaml`). We replicate its URL construction exactly, fetch
+ * each once (requires network — run intentionally, not in CI), and record
  * `url → { ok, status, json }` into `wikipedia.json`. The golden tests then mock
  * `globalThis.fetch` to replay these recordings; an unrecorded URL throws, which
  * keeps the tests hermetic and surfaces drift.
  *
  * Run: `node tests/golden/fixtures/record-wikipedia.mjs`
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { parse } from 'yaml';
+import { readWikipediaConfig } from './wikipedia-config.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const configPath = join(here, '../../../content/config.yaml');
+const configDirectory = join(here, '../../../content');
 const outPath = join(here, 'wikipedia.json');
 
 // Mirror WikipediaProvider's URL construction byte-for-byte.
@@ -26,7 +27,7 @@ function summaryUrl(title) {
   return `https://en.wikipedia.org/api/rest_v1/page/summary/${encoded}`;
 }
 
-const config = parse(readFileSync(configPath, 'utf8'));
+const config = readWikipediaConfig(configDirectory);
 const titles = [];
 for (const provider of config.providers ?? []) {
   if (provider.type !== 'wikipedia') continue;

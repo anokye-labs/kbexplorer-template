@@ -38,6 +38,7 @@ import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildManifest, FileSystemSource, GitHubApiSource } from '@anokye-labs/kbexplorer-engine/sources';
 import { parse as parseYaml } from 'yaml';
+import { createGitSnapshot } from './git-snapshot.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const port = Number(process.env.VR_TWIN_PORT ?? 3561);
@@ -57,6 +58,19 @@ const normalize = (p) => {
 };
 const isLive = (p) => normalize(p) === 'content' || normalize(p).startsWith('content/');
 const comparePaths = (a, b) => a.path.localeCompare(b.path, 'en-US');
+
+function hasSymlinkComponent(path) {
+  const parts = normalize(path).split('/').filter(Boolean);
+  let current = root;
+  for (const [index, part] of parts.entries()) {
+    current = join(current, part);
+    const stat = lstatSync(current, { throwIfNoEntry: false });
+    if (!stat) return false;
+    if (stat.isSymbolicLink()) return true;
+    if (index < parts.length - 1 && !stat.isDirectory()) return false;
+  }
+  return false;
+}
 
 function themePath(configRaw) {
   let path;
@@ -96,11 +110,13 @@ class PinnedSource extends FileSystemSource {
   }
   async readSafe(p) {
     const path = normalize(p);
+    if (isLive(path) && hasSymlinkComponent(path)) return null;
     if (this.useWorktree) return super.readSafe(path);
     return isLive(path) ? super.readSafe(path) : this.pin.readFile(path);
   }
   async listNodemapDir(dir) {
     const path = normalize(dir);
+    if (isLive(path) && hasSymlinkComponent(path)) return [];
     const entries = this.useWorktree || isLive(path)
       ? await super.listNodemapDir(path)
       : this.pin.listDir(path);
@@ -211,7 +227,8 @@ const git = (...args) => execFileSync('git', args, {
 
 /** Pin from the tracked files at refreshRef, recording what the manifest reads. */
 function pinFromGit() {
-  const entries = git('ls-tree', '-r', '-t', '-z', '--format=%(objecttype) %(objectmode) %(objectsize) %(path)', refreshRef)
+  const snapshot = createGitSnapshot(refreshRef, git);
+  const entries = snapshot.listTree()
     .split('\0').filter(Boolean).map((line) => {
       const [type, mode, size, ...rest] = line.split(' ');
       return { type, mode, size, path: rest.join(' ') };
@@ -238,9 +255,10 @@ function pinFromGit() {
     files,
     dirs,
     pinnedBlobs,
+    commit: snapshot.commit,
     readFile(p) {
       if (!blobs.has(p)) return null;
-      return (files[p] = git('show', `${refreshRef}:${p}`));
+      return (files[p] = snapshot.readFile(p));
     },
     listDir(dir) {
       const normalizedDir = normalize(dir);
@@ -351,7 +369,7 @@ try {
     const sorted = (o) => Object.fromEntries(
       Object.keys(o).sort((a, b) => a.localeCompare(b, 'en-US')).map((k) => [k, o[k]]),
     );
-    const commit = git('rev-parse', refreshRef).trim();
+    const commit = pin.commit;
     writeFileSync(
       repoFixture,
       JSON.stringify({

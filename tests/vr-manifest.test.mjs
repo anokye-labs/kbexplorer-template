@@ -64,6 +64,7 @@ describe('visual regression manifest fixture isolation', () => {
     await mkdir(join(dir, 'content/guides'), { recursive: true });
     await mkdir(join(dir, 'twins/github'), { recursive: true });
     await cp(join(root, 'scripts/vr-manifest.mjs'), join(dir, 'scripts/vr-manifest.mjs'));
+    await cp(join(root, 'scripts/git-snapshot.mjs'), join(dir, 'scripts/git-snapshot.mjs'));
     await cp(join(root, 'twins/github/server.js'), join(dir, 'twins/github/server.js'));
     await cp(join(root, 'twins/github/fixtures'), join(dir, 'twins/github/fixtures'), { recursive: true });
     await cp(join(root, 'twins/github/scenarios'), join(dir, 'twins/github/scenarios'), { recursive: true });
@@ -126,10 +127,29 @@ describe('visual regression manifest fixture isolation', () => {
     const externalContent = join(dir, 'external-content');
     await mkdir(externalContent);
     await writeFile(join(externalContent, 'outside.md'), 'outside');
+    await writeFile(join(externalContent, 'config.yaml'), 'theme:\n  themesFile: external-theme.yaml\n');
     await symlink(externalContent, join(dir, 'content'), process.platform === 'win32' ? 'junction' : 'dir');
     await run();
-    expect((await manifest()).tree).not.toContainEqual({ path: 'content', type: 'tree' });
-    expect((await manifest()).tree).not.toContainEqual({ path: 'content/outside.md', type: 'blob' });
+    const result = await manifest();
+    expect(result.tree).not.toContainEqual({ path: 'content', type: 'tree' });
+    expect(result.tree).not.toContainEqual({ path: 'content/outside.md', type: 'blob' });
+    expect(result.configRaw).toBeNull();
+  });
+
+  it('does not read or list content through symlinked paths', async () => {
+    await fixture({
+      'nodemap.yaml': 'nodes:\n  - id: linked-file\n    file: ./content\\linked\\outside.md\n  - id: linked-dir\n    directory: ./content\\linked\n',
+    });
+    const externalContent = join(dir, 'external-content');
+    await mkdir(externalContent);
+    await writeFile(join(externalContent, 'outside.md'), 'outside');
+    await symlink(externalContent, join(dir, 'content/linked'), process.platform === 'win32' ? 'junction' : 'dir');
+
+    await run();
+    const result = await manifest();
+    expect(result.tree).not.toContainEqual({ path: 'content/linked', type: 'tree' });
+    expect(result.nodemapFiles).not.toHaveProperty('./content\\linked\\outside.md');
+    expect(result.nodemapDirs['./content\\linked']).toEqual([]);
   });
 
   it('sorts live content nodemap directory entries deterministically', async () => {
