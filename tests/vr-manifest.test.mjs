@@ -94,6 +94,33 @@ describe('visual regression manifest fixture isolation', () => {
     expect((await manifest()).themeFileRaw).toBe('live theme');
   });
 
+  it('accepts a theme path written with backslashes', async () => {
+    await fixture({ 'theme.yaml': 'pinned theme' });
+    await writeFile(join(dir, 'content/config.yaml'), 'theme:\n  themesFile: .\\theme.yaml\n');
+    await run();
+    expect((await manifest()).themeFileRaw).toBe('pinned theme');
+  });
+
+  it('does not read through a symlink outside the worktree content directory', async () => {
+    const external = join(dir, 'external');
+    await mkdir(external);
+    await writeFile(join(external, 'theme.yaml'), 'outside theme');
+    await symlink(external, join(dir, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
+    await rm(join(dir, 'content/config.yaml'));
+    await writeFile(join(dir, 'config.yaml'), 'theme:\n  themesFile: linked/theme.yaml\n');
+    await run({}, ['--worktree']);
+    expect((await manifest()).themeFileRaw ?? null).toBeNull();
+  });
+
+  // File symlinks need elevated rights on Windows.
+  it.skipIf(process.platform === 'win32')('does not read a symlinked root config', async () => {
+    await writeFile(join(dir, 'config-target'), 'theme:\n  default: light\n');
+    await rm(join(dir, 'content/config.yaml'));
+    await symlink(join(dir, 'config-target'), join(dir, 'config.yaml'));
+    await run({}, ['--worktree']);
+    expect((await manifest()).configRaw).toBeNull();
+  });
+
   it('detects an engine bypass of the pinned theme reader', async () => {
     await fixture({ 'theme.yaml': 'pinned theme' });
     await writeFile(join(dir, 'theme.yaml'), 'disk theme');

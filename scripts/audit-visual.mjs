@@ -59,12 +59,13 @@
  */
 import { chromium } from 'playwright';
 import http from 'node:http';
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { manifestCommand, parseAuditArgs } from './audit-visual-options.mjs';
 import { replayPagesBadge } from './replay-visual-fixtures.mjs';
+import { stopPreview } from './stop-preview.mjs';
 import { validateWikipediaFixture } from './validate-wikipedia-fixture.mjs';
 import {
   lookupWikipediaSummaryFixture,
@@ -159,15 +160,6 @@ async function startPreview(preferredPort = 4399) {
   }
   console.log(`[audit-visual] Preview ready at ${base}`);
   return { proc, baseUrl: base };
-}
-
-async function stopPreview(proc) {
-  if (proc.exitCode !== null) return;
-  if (process.platform === 'win32' && proc.pid) {
-    execFileSync('taskkill', ['/F', '/T', '/PID', String(proc.pid)], { stdio: 'ignore' });
-  } else {
-    proc.kill();
-  }
 }
 
 // ── Findings collector ───────────────────────────────────────

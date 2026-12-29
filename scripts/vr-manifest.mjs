@@ -106,7 +106,7 @@ function themePath(configRaw) {
     return null;
   }
   if (!path || typeof path !== 'string' || isAbsolute(path)) return null;
-  const rel = relative(root, resolve(root, path));
+  const rel = relative(root, resolve(root, normalize(path)));
   if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null;
   return rel.split('\\').join('/');
 }
@@ -118,9 +118,8 @@ function contentModelPath(configRaw) {
     : 'content-model';
 }
 
-function createFileAccess(pin, useWorktree, sourceContentPath) {
-  const needsSymlinkCheck = (path) => isLive(path) ||
-    (useWorktree && (!sourceContentPath || path === sourceContentPath || path.startsWith(`${sourceContentPath}/`)));
+function createFileAccess(pin, useWorktree) {
+  const needsSymlinkCheck = (path) => useWorktree || isLive(path);
   async function read(p) {
     const path = normalize(p);
     if (needsSymlinkCheck(path) && hasSymlinkComponent(path)) return null;
@@ -399,7 +398,7 @@ try {
   const sourceContentPath = worktreeMode && !lstatSync(resolve(root, contentPath), { throwIfNoEntry: false })
     ? ''
     : contentPath;
-  const access = createFileAccess(pin, worktreeMode, sourceContentPath);
+  const access = createFileAccess(pin, worktreeMode);
   const configRaw = await readConfigRaw(sourceContentPath, access.read);
   const theme = themePath(configRaw);
   if (!worktreeMode && theme && !isLive(theme) &&

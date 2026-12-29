@@ -20,11 +20,12 @@
 
 import { chromium } from 'playwright';
 import http from 'node:http';
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { readFileSync, mkdirSync, writeFileSync, statSync, existsSync } from 'fs';
 import { resolve, dirname, join, relative, sep } from 'path';
 import { fileURLToPath } from 'url';
 import { replayPagesBadge } from './replay-visual-fixtures.mjs';
+import { stopPreview } from './stop-preview.mjs';
 import { validateWikipediaFixture } from './validate-wikipedia-fixture.mjs';
 import {
   lookupWikipediaSummaryFixture,
@@ -189,14 +190,6 @@ async function startPreview(preferredPort) {
   }
   console.log(`[capture] Server ready at ${baseUrl}`);
   return { proc, port: actualPort, baseUrl };
-}
-
-function stopPreview(proc) {
-  if (process.platform === 'win32' && proc.pid && proc.exitCode === null) {
-    execFileSync('taskkill', ['/F', '/T', '/PID', String(proc.pid)], { stdio: 'ignore' });
-  } else if (proc.exitCode === null) {
-    proc.kill();
-  }
 }
 
 // ── Surface actions ───────────────────────────────────────────────────────────
