@@ -18,7 +18,7 @@ function isSafeHref(value) {
   }
 }
 
-export function renderCanvasDocument(state) {
+export function renderCanvasDocument(state, { variant = false } = {}) {
   const normalizedTheme = normalizeTheme(state && state.theme ? state.theme : 'dark');
   const items = Array.isArray(state && state.items) ? state.items : [];
   const links = Array.isArray(state && state.links) ? state.links : [];
@@ -286,7 +286,7 @@ export function renderCanvasDocument(state) {
         <div class="actions">
           <button id="themeToggle" type="button" aria-label="Toggle theme">Toggle theme</button>
           <span id="themeNotice" class="theme-notice" hidden>Theme follows the host.</span>
-          <button id="addItem" type="button" aria-label="Add sample item">Add sample item</button>
+          <button id="addItem" type="button" aria-label="Add sample item"${variant ? ' hidden' : ''}>Add sample item</button>
         </div>
       </header>
 
@@ -297,6 +297,8 @@ export function renderCanvasDocument(state) {
 
         <div id="shell" class="section" aria-busy="true" hidden>
           <div id="stateBadge" class="status" data-severity="${status === 'error' ? 'error' : 'success'}" role="status" aria-live="polite">${escapeHtml(status)}</div>
+          <div id="variantContent"${variant ? '' : ' hidden'}></div>
+          <div id="genericContent" class="section"${variant ? ' hidden' : ''}>
           <div class="section">
             <h2>Items</h2>
             <ul id="items" aria-label="Canvas items"></ul>
@@ -304,6 +306,7 @@ export function renderCanvasDocument(state) {
           <div class="section">
             <h2>Links</h2>
             <ul id="links" aria-label="Canvas links"></ul>
+          </div>
           </div>
         </div>
       </div>
@@ -322,6 +325,9 @@ export function renderCanvasDocument(state) {
       const themeNotice = document.getElementById('themeNotice');
       const addItemButton = document.getElementById('addItem');
       const titleEl = document.querySelector('.title');
+      const variantContent = document.getElementById('variantContent');
+      const hasVariant = ${variant};
+      let variantRenderer;
       const params = new URLSearchParams(window.location.search);
       const artifactId = params.get('artifactId') || root.dataset.artifactId;
       const capability = params.get('capability');
@@ -377,6 +383,20 @@ export function renderCanvasDocument(state) {
         }
       }
 
+      function createSafeLink(href, label) {
+        const anchor = document.createElement('a');
+        if (isSafeHref(href)) {
+          anchor.href = href;
+          anchor.rel = 'noreferrer noopener';
+        } else {
+          anchor.href = '#';
+          anchor.setAttribute('aria-disabled', 'true');
+          anchor.setAttribute('data-invalid', 'true');
+        }
+        anchor.textContent = label;
+        return anchor;
+      }
+
       function renderState(state) {
         if (!state || !state.artifactId) {
           showError('Canvas state is missing its artifact identity.');
@@ -408,12 +428,22 @@ export function renderCanvasDocument(state) {
         emptyEl.textContent = message || 'No items are currently available for this KBX canvas.';
         loadingEl.hidden = status !== 'loading';
         errorEl.hidden = status !== 'error';
-        emptyEl.hidden = status !== 'empty' && !(status === 'ready' && items.length === 0);
+        emptyEl.hidden = status !== 'empty' && !(status === 'ready' && items.length === 0 && !hasVariant);
         shellEl.hidden = status !== 'ready' && status !== 'empty';
         stateBadge.textContent = status === 'ready' && message ? message : status;
         stateBadge.dataset.severity = status === 'error' ? 'error' : status === 'ready' ? 'success' : '';
 
         if (status === 'loading' || status === 'error') {
+          return;
+        }
+
+        if (hasVariant) {
+          variantContent.replaceChildren();
+          try {
+            variantRenderer.render(state, variantContent, { createSafeLink, sendAction });
+          } catch {
+            showError('Unable to render this canvas variant.');
+          }
           return;
         }
 
@@ -619,9 +649,19 @@ export function renderCanvasDocument(state) {
         });
       }
 
-      connectEventStream();
-
-      loadState();
+      if (hasVariant) {
+        try {
+          variantRenderer = await import('/variant-renderer.mjs?capability=' + encodeURIComponent(capability));
+          if (typeof variantRenderer.render !== 'function') throw new Error('Missing render function');
+        } catch {
+          variantRenderer = null;
+          showError('Unable to load the canvas variant renderer.');
+        }
+      }
+      if (!hasVariant || variantRenderer) {
+        connectEventStream();
+        loadState();
+      }
     </script>
   </body>
 </html>`;
