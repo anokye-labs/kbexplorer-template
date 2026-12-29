@@ -57,6 +57,7 @@ Acceptance criteria:
 
 ## Validation path
 
+- Focused provider contract tests: `npm test -- --run tests/kbx-canvas-provider-contract.test.mjs`
 - Unit tests: `npm test -- --run tests/kbx-canvas-foundation.test.mjs`
 - Browser validation: `npx playwright test e2e/kbx-canvas-foundation.spec.ts --project=chromium --reporter=line`
 - If Playwright cannot run in the environment, document the exact limitation and keep the test in the repo for CI.
