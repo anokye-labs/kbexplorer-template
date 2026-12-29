@@ -20,10 +20,8 @@
  * commit. content/ is live: its file list and its text come from disk, so
  * adding, deleting, renaming or editing a page behaves like a real build.
  *
- * PinnedSource overrides methods the engine declares private (walk, read,
- * readSafe, listNodemapDir), so checkPin() fails the run if the pin was
- * bypassed. Public hook requested in
- * https://github.com/anokye-labs/kbexplorer-engine/issues/40
+ * FileSystemSource's public tree/read/list hooks route those inputs through
+ * the snapshot. checkPin() verifies the resulting manifest against the pin.
  *
  *   node scripts/vr-manifest.mjs
  *   node scripts/vr-manifest.mjs --worktree                    # local checkout + GitHub twin
@@ -47,19 +45,25 @@ const out = resolve(root, 'src', 'generated', 'repo-manifest.json');
 const repoFixture = resolve(root, 'twins', 'github', 'fixtures', 'vr-repo.json');
 const refreshArg = process.argv.find((a) => a === '--refresh-repo-fixture' || a.startsWith('--refresh-repo-fixture='));
 const refresh = Boolean(refreshArg);
-const refreshRef = refreshArg?.split('=')[1] || 'HEAD';
+const refreshRef = refreshArg?.slice('--refresh-repo-fixture='.length) || 'HEAD';
 const worktreeMode = process.argv.includes('--worktree');
 if (refresh && worktreeMode) throw new Error('[vr-manifest] --worktree cannot be combined with --refresh-repo-fixture');
 
+const normalize = (p) => {
+  const normalized = posix.normalize(p.replaceAll('\\', '/')).replace(/\/$/, '');
+  return normalized === '.' ? '' : normalized;
+};
+
 function resolveContentPath() {
   if (!worktreeMode) return 'content';
-  if (process.env.VITE_KB_PATH) return process.env.VITE_KB_PATH;
+  if (process.env.VITE_KB_PATH) return normalize(process.env.VITE_KB_PATH);
   let envFile = '';
   try {
     envFile = readFileSync(join(root, '.env.kbx'), 'utf8');
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
+  let contentPath = '';
   for (const line of envFile.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
@@ -70,18 +74,14 @@ function resolveContentPath() {
         (value.startsWith("'") && value.endsWith("'"))) {
       value = value.slice(1, -1);
     }
-    if (value) return value;
+    contentPath = value;
   }
-  return 'content';
+  return normalize(contentPath || 'content');
 }
 
 const contentPath = resolveContentPath();
 
 // content/ is the knowledge base under test; everything else is pinned.
-const normalize = (p) => {
-  const normalized = posix.normalize(p.replaceAll('\\', '/')).replace(/\/$/, '');
-  return normalized === '.' ? '' : normalized;
-};
 const isLive = (p) => normalize(p) === 'content' || normalize(p).startsWith('content/');
 const comparePaths = (a, b) => a.path.localeCompare(b.path, 'en-US');
 
@@ -118,35 +118,41 @@ function contentModelPath(configRaw) {
     : 'content-model';
 }
 
-/** FileSystemSource whose file list and non-content reads come from a pin. */
-class PinnedSource extends FileSystemSource {
-  constructor(rootDir, options, pin, useWorktree = false) {
-    super(rootDir, options);
-    this.pin = pin;
-    this.useWorktree = useWorktree;
-  }
-  async walk() {
-    if (this.useWorktree) return super.walk();
-    return [...this.pin.tree.map((e) => ({ ...e })), ...walkContent()].sort(comparePaths);
-  }
-  async read(p) {
-    const text = await this.readSafe(p);
-    if (text === null) throw new Error(`[vr-manifest] ${p} is not in ${repoFixture}`);
-    return text;
-  }
-  async readSafe(p) {
+function createFileAccess(pin, useWorktree) {
+  async function read(p) {
     const path = normalize(p);
     if (isLive(path) && hasSymlinkComponent(path)) return null;
-    if (this.useWorktree) return super.readSafe(path);
-    return isLive(path) ? super.readSafe(path) : this.pin.readFile(path);
+    if (!useWorktree && !isLive(path)) return pin.readFile(path);
+    try {
+      return readFileSync(join(root, path), 'utf8');
+    } catch (error) {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+      throw error;
+    }
   }
-  async listNodemapDir(dir) {
+  async function listDir(dir) {
     const path = normalize(dir);
     if (isLive(path) && hasSymlinkComponent(path)) return [];
-    let entries = this.useWorktree || isLive(path)
-      ? await super.listNodemapDir(path)
-      : this.pin.listDir(path);
-    if (!this.useWorktree && path === '') {
+    let entries;
+    if (!useWorktree && !isLive(path)) {
+      entries = pin.listDir(path);
+    } else {
+      let children;
+      try {
+        children = readdirSync(join(root, path), { withFileTypes: true });
+      } catch (error) {
+        if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return [];
+        throw error;
+      }
+      entries = children.filter((entry) => !entry.name.startsWith('.')).flatMap((entry) => {
+        const entryPath = path ? `${path}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) return [{ path: entryPath, type: 'tree' }];
+        if (!entry.isFile()) return [];
+        const stat = lstatSync(join(root, entryPath), { throwIfNoEntry: false });
+        return [{ path: entryPath, type: 'blob', ...(stat ? { size: stat.size } : {}) }];
+      });
+    }
+    if (!useWorktree && path === '') {
       entries = entries.filter((entry) => normalize(entry.path) !== 'content');
       if (walkContent().length) entries.push({ path: 'content', type: 'tree' });
     }
@@ -154,15 +160,25 @@ class PinnedSource extends FileSystemSource {
       .map((entry) => ({ ...entry, path: `${dir.replace(/\/$/, '')}/${posix.basename(entry.path)}` }))
       .sort(comparePaths);
   }
-  async resolveThemeFileRaw() {
-    const path = themePath(await this.readConfigRaw());
-    if (!path) return null;
-    const text = await this.readSafe(path);
-    if (!this.useWorktree && !isLive(path) && text === null && this.pin.pinnedBlobs?.includes(normalize(path))) {
-      throw new Error(`[vr-manifest] theme ${path} was not captured; run --refresh-repo-fixture`);
-    }
-    return text;
+  return { read, listDir };
+}
+
+async function readConfigRaw(contentPath, read) {
+  for (const path of [`${contentPath ? `${contentPath}/` : ''}config.yaml`,
+    `${contentPath ? `${contentPath}/` : ''}config.yml`, 'config.yaml']) {
+    const text = await read(path);
+    if (text !== null) return text;
   }
+  return null;
+}
+
+function createSource(options, pin, useWorktree, access) {
+  return new FileSystemSource(root, {
+    ...options,
+    ...(!useWorktree ? { tree: [...pin.tree.map((entry) => ({ ...entry })), ...walkContent()].sort(comparePaths) } : {}),
+    readFile: access.read,
+    listDir: access.listDir,
+  });
 }
 
 /** Live content/ entries, with FileSystemSource.walk()'s skip rules. */
@@ -243,7 +259,7 @@ function checkPin(manifest, pin, selectedModelPath) {
   if (off.length) {
     throw new Error(
       `[vr-manifest] the repo pin was bypassed: ${off.join(', ')} differ from ${repoFixture}. ` +
-        'The engine may have renamed a FileSystemSource method PinnedSource overrides, or the fixture may need --refresh-repo-fixture.',
+        'The fixture may need --refresh-repo-fixture.',
     );
   }
 }
@@ -378,14 +394,22 @@ try {
     { VITE_GH_API_BASE: base, GITHUB_TOKEN: 'vr-twin' },
   );
   const pin = worktreeMode ? null : refresh ? pinFromGit() : pinFromFixture();
-  const configSource = new PinnedSource(root, { contentPath }, pin, worktreeMode);
-  const configRaw = await configSource.readConfigRaw();
+  const access = createFileAccess(pin, worktreeMode);
+  const configRaw = await readConfigRaw(contentPath, access.read);
+  const theme = themePath(configRaw);
+  if (!worktreeMode && theme && !isLive(theme) &&
+      pin.pinnedBlobs?.includes(normalize(theme)) && await access.read(theme) === null) {
+    throw new Error(`[vr-manifest] theme ${theme} was not captured; run --refresh-repo-fixture`);
+  }
   const selectedModelPath = contentModelPath(configRaw);
-  const source = new PinnedSource(
-    root,
-    { contentPath, contentModelPath: selectedModelPath },
+  const sourceContentPath = worktreeMode && !lstatSync(resolve(root, contentPath), { throwIfNoEntry: false })
+    ? ''
+    : contentPath;
+  const source = createSource(
+    { contentPath: sourceContentPath, contentModelPath: selectedModelPath },
     pin,
     worktreeMode,
+    access,
   );
   const manifest = await buildManifest(source, {
     configRaw,
@@ -395,16 +419,13 @@ try {
   });
   if (refresh) {
     const rootConfig = pin.readFile('config.yaml');
-    const fallbackModelPath = rootConfig ? contentModelPath(rootConfig) : null;
+    const fallbackModelPath = contentModelPath(rootConfig);
     const fallbackTheme = rootConfig ? themePath(rootConfig) : null;
     if (fallbackTheme && !isLive(fallbackTheme)) pin.readFile(fallbackTheme);
-    const fallbackModelFiles = fallbackModelPath
-      ? pin.tree.filter((entry) => entry.type === 'blob' && entry.path.startsWith(`${fallbackModelPath}/`))
-        .map((entry) => {
-          pin.readFile(entry.path);
-          return entry.path;
-        })
-      : [];
+    const fallbackSource = createSource({ contentPath, contentModelPath: fallbackModelPath }, pin, false, access);
+    const fallbackModel = (await fallbackSource.getRepoData()).contentModel;
+    const fallbackModelFiles = Object.keys(fallbackModel?.files ?? {})
+      .map((path) => normalize(`${fallbackModel.root}/${path}`));
     pin.pinnedKeys = {
       structuralFiles: Object.keys(manifest.structuralFiles ?? {}).filter((p) => !isLive(p)),
       contentModelFiles: [...new Set([

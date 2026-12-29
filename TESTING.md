@@ -276,7 +276,17 @@ GitHub twin by default, with `content/` read live. Pass `--worktree` to use the
 current checkout with the static twin, or `--live-github` to opt into live
 GitHub augmentation. In `--worktree` mode, the content path follows the CLI
 resolution order: `VITE_KB_PATH`, `.env.kbx`, then `content/`. Pinned fixture
-captures always use `content/`.
+captures always use `content/`. If the selected worktree directory is absent,
+the audit scans root-level Markdown, matching the CLI's fallback.
+
+The capture and property audit replay recorded Wikipedia summary API responses
+and the Pages badge. Other Wikipedia resources, including images, are not
+replayed and may require network access. To add a missing summary without
+replacing existing recordings, run
+`node tests/golden/fixtures/record-wikipedia.mjs <summary-url>`; running it
+without URLs replaces the recording from the default content configuration.
+Refresh the pinned repository inputs intentionally with
+`node scripts/vr-manifest.mjs --refresh-repo-fixture[=<git-ref>]`.
 
 **Where it runs:** Nightly at **05:15 UTC** (`visual-regression.yml` schedule)
 and on-demand via `workflow_dispatch`. Never on the PR gate.

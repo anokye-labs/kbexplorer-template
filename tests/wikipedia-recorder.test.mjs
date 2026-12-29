@@ -42,3 +42,64 @@ it('adds explicitly requested summaries without discarding existing recordings',
   expect(fixture['https://en.wikipedia.org/api/rest_v1/page/summary/Old']).toEqual(original);
   expect(fixture[url].json).toEqual(json);
 });
+
+it('preserves validated entries and fetches each missing canonical URL only once', async () => {
+  dir = await mkdtemp(join(tmpdir(), 'wikipedia-recorder-'));
+  const path = join(dir, 'wikipedia.json');
+  const existing = {
+    ok: true,
+    status: 200,
+    json: { title: 'Known page', extract: 'known', content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/Known_page' } } },
+  };
+  await writeFile(path, JSON.stringify({
+    'https://en.wikipedia.org/api/rest_v1/page/summary/Known_page': existing,
+  }));
+  const fetchCalls = [];
+  const added = {
+    title: 'New page',
+    extract: 'new',
+    content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/New_page' } },
+  };
+
+  await recordWikipediaUrls([
+    'https://en.wikipedia.org/api/rest_v1/page/summary/Known%20page',
+    'https://en.wikipedia.org/api/rest_v1/page/summary/New%20page',
+    'https://en.wikipedia.org/api/rest_v1/page/summary/New_page',
+  ], path, async (url) => {
+    fetchCalls.push(url);
+    return { ok: true, status: 200, json: async () => added };
+  });
+
+  expect(fetchCalls).toEqual([
+    'https://en.wikipedia.org/api/rest_v1/page/summary/New_page',
+  ]);
+  expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({
+    'https://en.wikipedia.org/api/rest_v1/page/summary/Known_page': existing,
+    'https://en.wikipedia.org/api/rest_v1/page/summary/New_page': { ok: true, status: 200, json: added },
+  });
+});
+
+it('rejects conflicting existing keys that canonicalize to the same URL without writing', async () => {
+  dir = await mkdtemp(join(tmpdir(), 'wikipedia-recorder-'));
+  const path = join(dir, 'wikipedia.json');
+  const fixture = {
+    'https://en.wikipedia.org/api/rest_v1/page/summary/Shared%20title': {
+      ok: true,
+      status: 200,
+      json: { title: 'First', extract: 'first', content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/First' } } },
+    },
+    'https://en.wikipedia.org/api/rest_v1/page/summary/Shared_title': {
+      ok: true,
+      status: 200,
+      json: { title: 'Second', extract: 'second', content_urls: { desktop: { page: 'https://en.wikipedia.org/wiki/Second' } } },
+    },
+  };
+  const original = JSON.stringify(fixture);
+  await writeFile(path, original);
+
+  await expect(recordWikipediaUrls([], path, async () => {
+    throw new Error('conflicting existing entries must not be fetched');
+  })).rejects.toThrow(/canonical URL conflict/i);
+
+  expect(await readFile(path, 'utf8')).toBe(original);
+});

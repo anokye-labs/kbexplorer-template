@@ -35,8 +35,10 @@ async function run(env = {}, args = []) {
   const available = server ?? await listen();
   const port = available.address().port;
   if (!server) await new Promise((resolve) => available.close(resolve));
+  const inherited = cleanGitEnv();
+  delete inherited.VITE_KB_PATH;
   return exec(process.execPath, [join(dir, 'scripts/vr-manifest.mjs'), ...args], {
-    env: { ...cleanGitEnv(), VR_TWIN_PORT: String(port), ...env },
+    env: { ...inherited, VR_TWIN_PORT: String(port), ...env },
     timeout: 15000,
   });
 }
@@ -99,8 +101,8 @@ describe('visual regression manifest fixture isolation', () => {
     const script = join(dir, 'scripts/vr-manifest.mjs');
     const source = await readFile(script, 'utf8');
     await writeFile(script, source.replace(
-      'return isLive(path) ? super.readSafe(path) : this.pin.readFile(path);',
-      'return super.readSafe(path);',
+      'if (!useWorktree && !isLive(path)) return pin.readFile(path);',
+      'if (!useWorktree && !isLive(path)) return readFileSync(join(root, path), "utf8");',
     ));
     await expect(run()).rejects.toMatchObject({ stderr: expect.stringContaining('file reads differ') });
   });
@@ -233,6 +235,48 @@ describe('visual regression manifest fixture isolation', () => {
     expect(result.configRaw).toContain('fallback-theme.yaml');
     expect(result.themeFileRaw).toBe('fallback theme');
     expect(result.contentModel.files['item.yaml']).toBe('id: fallback\n');
+  });
+
+  it.each([false, true])('pins the default fallback model when root config exists: %s', async (hasRootConfig) => {
+    await execGit(['init', '-q'], { cwd: dir });
+    await mkdir(join(dir, 'content-model'));
+    await mkdir(join(dir, 'content/descriptors'));
+    await writeFile(join(dir, 'content/config.yaml'), 'structuredContent:\n  path: content/descriptors\n');
+    await writeFile(join(dir, 'content-model/item.yaml'), 'id: fallback\n');
+    await writeFile(join(dir, 'content-model/CODEOWNERS'), '* @maintainers\n');
+    if (hasRootConfig) await writeFile(join(dir, 'config.yaml'), '{}');
+    await execGit(['add', 'content-model', ...(hasRootConfig ? ['config.yaml'] : [])], { cwd: dir });
+    await execGit(['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+      '-c', 'commit.gpgsign=false', '-c', `core.hooksPath=${join(dir, 'empty-hooks')}`,
+      'commit', '-q', '-m', 'fallback model'], { cwd: dir });
+
+    await run({}, ['--refresh-repo-fixture']);
+    await rm(join(dir, 'content/config.yaml'));
+    await run();
+    const result = await manifest();
+    expect(result.contentModel.files).toEqual({ 'item.yaml': 'id: fallback\n' });
+    expect(result.structuralFiles['content-model/CODEOWNERS']).toBe('* @maintainers\n');
+  });
+
+  it('preserves equals signs in a fixture refresh ref', async () => {
+    await execGit(['init', '-q'], { cwd: dir });
+    await writeFile(join(dir, 'README.md'), 'first');
+    await execGit(['add', 'README.md'], { cwd: dir });
+    const commit = async (message) => execGit(['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+      '-c', 'commit.gpgsign=false', '-c', `core.hooksPath=${join(dir, 'empty-hooks')}`,
+      'commit', '-q', '-m', message], { cwd: dir });
+    await commit('first');
+    await execGit(['branch', 'release'], { cwd: dir });
+    await writeFile(join(dir, 'README.md'), 'second');
+    await execGit(['add', 'README.md'], { cwd: dir });
+    await commit('second');
+    const expected = (await execGit(['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim();
+    await execGit(['branch', 'release=2026'], { cwd: dir });
+
+    await run({}, ['--refresh-repo-fixture=release=2026']);
+    const pin = JSON.parse(await readFile(join(dir, 'twins/github/fixtures/vr-repo.json'), 'utf8'));
+    expect(pin.commit).toBe(expected);
+    expect((await manifest()).readme).toBe('second');
   });
 
   it('ignores inherited twin scenarios', async () => {
@@ -372,6 +416,44 @@ describe('visual regression manifest fixture isolation', () => {
     expect(result.configRaw).toContain('path: docs/descriptors');
     expect(result.contentModel.root).toBe('docs/descriptors');
     expect(Object.values(result.contentModel.files)).toContain('id: local\n');
+  });
+
+  it.each([
+    ['VITE_KB_PATH=content\nVITE_KB_PATH=docs\n', 'docs/page.md'],
+    ['VITE_KB_PATH=docs\nVITE_KB_PATH=\n', 'content/page.md'],
+  ])('uses the last .env.kbx assignment: %s', async (envFile, expected) => {
+    await writeFile(join(dir, '.env.kbx'), envFile);
+    await mkdir(join(dir, 'docs'));
+    await writeFile(join(dir, 'docs/page.md'), 'docs page');
+    await writeFile(join(dir, 'content/page.md'), 'content page');
+    await run({}, ['--worktree']);
+    expect(Object.keys((await manifest()).authoredContent)).toContain(expected);
+  });
+
+  it.each(['./docs', 'docs/', '.\\docs\\'])('normalizes the worktree content path %s', async (path) => {
+    await mkdir(join(dir, 'docs'));
+    await writeFile(join(dir, 'docs/page.md'), 'docs page');
+    await run({ VITE_KB_PATH: path }, ['--worktree']);
+    expect((await manifest()).authoredContent['docs/page.md']).toBe('docs page');
+  });
+
+  it('scans root Markdown when the configured worktree content directory is absent', async () => {
+    await writeFile(join(dir, 'root-page.md'), 'root page');
+    await run({ VITE_KB_PATH: 'missing' }, ['--worktree']);
+    expect((await manifest()).authoredContent['root-page.md']).toBe('root page');
+  });
+
+  it('does not inherit VITE_KB_PATH in the test subprocess', async () => {
+    const previous = process.env.VITE_KB_PATH;
+    process.env.VITE_KB_PATH = 'missing';
+    try {
+      await writeFile(join(dir, 'content/page.md'), 'content page');
+      await run({}, ['--worktree']);
+      expect((await manifest()).authoredContent['content/page.md']).toBe('content page');
+    } finally {
+      if (previous === undefined) delete process.env.VITE_KB_PATH;
+      else process.env.VITE_KB_PATH = previous;
+    }
   });
 
   it('prefers VITE_KB_PATH over .env.kbx in worktree mode', async () => {

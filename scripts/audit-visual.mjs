@@ -66,6 +66,10 @@ import { fileURLToPath } from 'node:url';
 import { manifestCommand, parseAuditArgs } from './audit-visual-options.mjs';
 import { replayPagesBadge } from './replay-visual-fixtures.mjs';
 import { validateWikipediaFixture } from './validate-wikipedia-fixture.mjs';
+import {
+  lookupWikipediaSummaryFixture,
+  routeWikipediaSummaryApi,
+} from './wikipedia-summary-route.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
@@ -330,9 +334,11 @@ async function main() {
   const missingWikipediaUrls = new Set();
   await replayPagesBadge(ctx, pagesBadgeSvg);
   if (wikipediaFixture) {
-    await ctx.route('https://en.wikipedia.org/**', async (route) => {
-      const url = route.request().url();
-      const entry = wikipediaFixture[url];
+    await routeWikipediaSummaryApi(ctx, async (route) => {
+      const { url, entry } = lookupWikipediaSummaryFixture(
+        wikipediaFixture,
+        route.request().url(),
+      );
       if (!entry) {
         missingWikipediaUrls.add(url);
         await route.abort('blockedbyclient');

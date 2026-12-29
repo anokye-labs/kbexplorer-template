@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { validateWikipediaFixture } from '../../../scripts/validate-wikipedia-fixture.mjs';
+import { canonicalizeWikipediaSummaryUrl } from '../../../scripts/wikipedia-summary-route.mjs';
 
 export async function recordWikipedia(titles, outPath, fetchSummary = fetch) {
   const urls = titles.map((title) =>
@@ -13,19 +14,28 @@ export async function recordWikipediaUrls(urls, outPath, fetchSummary = fetch) {
 }
 
 async function recordUrls(urls, outPath, recordings, fetchSummary) {
-  for (const url of urls) {
-    const parsed = new URL(url);
-    if (parsed.origin !== 'https://en.wikipedia.org' ||
-        !parsed.pathname.startsWith('/api/rest_v1/page/summary/') ||
-        parsed.search || parsed.hash || parsed.username || parsed.password) {
-      throw new Error(`Invalid Wikipedia summary URL: ${url}`);
+  const canonicalRecordings = {};
+  const originalUrlsByCanonical = new Map();
+  for (const [url, entry] of Object.entries(recordings)) {
+    const canonicalUrl = canonicalizeWikipediaSummaryUrl(url);
+    const originalUrl = originalUrlsByCanonical.get(canonicalUrl);
+    if (originalUrl) {
+      throw new Error(
+        `Wikipedia fixture canonical URL conflict: ${originalUrl} and ${url} both normalize to ${canonicalUrl}`,
+      );
     }
+    originalUrlsByCanonical.set(canonicalUrl, url);
+    canonicalRecordings[canonicalUrl] = entry;
+  }
+  for (const input of urls) {
+    const url = canonicalizeWikipediaSummaryUrl(input);
+    if (Object.hasOwn(canonicalRecordings, url)) continue;
     const response = await fetchSummary(url);
     const json = response.ok ? await response.json() : null;
-    recordings[url] = { ok: response.ok, status: response.status, json };
+    canonicalRecordings[url] = { ok: response.ok, status: response.status, json };
     console.log(`recorded ${response.status} ${url}`);
   }
-  validateWikipediaFixture(recordings);
-  writeFileSync(outPath, JSON.stringify(recordings, null, 2) + '\n');
-  return recordings;
+  validateWikipediaFixture(canonicalRecordings);
+  writeFileSync(outPath, JSON.stringify(canonicalRecordings, null, 2) + '\n');
+  return canonicalRecordings;
 }

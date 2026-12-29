@@ -26,6 +26,10 @@ import { resolve, dirname, join, relative, sep } from 'path';
 import { fileURLToPath } from 'url';
 import { replayPagesBadge } from './replay-visual-fixtures.mjs';
 import { validateWikipediaFixture } from './validate-wikipedia-fixture.mjs';
+import {
+  lookupWikipediaSummaryFixture,
+  routeWikipediaSummaryApi,
+} from './wikipedia-summary-route.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
@@ -316,9 +320,11 @@ async function main() {
         const context = await browser.newContext({
           viewport: { width: vp.width, height: vp.height },
         });
-        await context.route('https://en.wikipedia.org/**', async (route) => {
-          const url = route.request().url();
-          const entry = wikipediaFixture[url];
+        await routeWikipediaSummaryApi(context, async (route) => {
+          const { url, entry } = lookupWikipediaSummaryFixture(
+            wikipediaFixture,
+            route.request().url(),
+          );
           if (!entry) {
             missingWikipediaUrls.add(url);
             await route.abort('blockedbyclient');
