@@ -4,6 +4,10 @@ test('standalone app describes its unconnected state', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('status')).toContainText('not connected');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#main-content$/);
 });
 
 test('guided path, related branch and return preserve context', async ({ page }) => {
@@ -38,6 +42,18 @@ test('title filtering and recovery work with keyboard', async ({ page }) => {
   await expect(page.getByLabel('Find a topic')).toBeVisible();
   await page.goto('/test/fixture.html?state=loading');
   await expect(page.getByRole('status')).toContainText('Loading');
+});
+
+test('search context returns after opening a topic and the current breadcrumb is identified', async ({ page }) => {
+  await page.goto('/test/fixture.html');
+  const search = page.getByRole('searchbox', { name: 'Find a topic' });
+  await search.fill('concept');
+  await expect(page.getByRole('status')).toHaveText('1 topic found.');
+  await page.getByRole('button', { name: 'A concept' }).click();
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByText('A concept')).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('button', { name: 'Back to previous step' }).click();
+  await expect(search).toHaveValue('concept');
+  await expect(page.getByRole('status')).toHaveText('1 topic found.');
 });
 
 for (const width of [375, 900, 1280]) {

@@ -3,12 +3,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { KBNode } from '@anokye-labs/kbexplorer-core';
 import { App } from '../src/App';
-import { findChapter, filterChapters } from '../src/guide';
+import { buildGuideChapters, findChapter, filterChapters } from '../src/guide';
 
-const node = (id: string, title: string): KBNode => ({
+const node = (id: string, title: string, cluster = 'learning'): KBNode => ({
   id,
   title,
-  cluster: 'learning',
+  cluster,
   content: '',
   rawContent: `Read about ${title}.`,
   source: { type: 'authored', file: `${id}.md` },
@@ -22,6 +22,30 @@ const chapters = [
 const graph = { nodes: chapters.flatMap(chapter => chapter.nodes), edges: [], clusters: [], related: {} };
 
 describe('Field Guide presentation', () => {
+  it('builds ordered chapters from graph clusters without dropping unlisted clusters', () => {
+    const mapped = buildGuideChapters({
+      ...graph,
+      clusters: [
+        { id: 'deeper', name: 'Go deeper', color: '#000' },
+        { id: 'start', name: 'Start here', color: '#000' },
+      ],
+      nodes: [
+        node('concept', 'A concept', 'deeper'),
+        node('intro', 'Introduction', 'start'),
+        node('setup', 'Set up', 'start'),
+        node('orphan', 'Unlisted topic', 'unlisted'),
+      ],
+    });
+
+    expect(mapped.map(chapter => chapter.id)).toEqual(['deeper', 'start', 'unlisted']);
+    expect(mapped.map(chapter => chapter.nodes.map(item => item.id))).toEqual([
+      ['concept'],
+      ['intro', 'setup'],
+      ['orphan'],
+    ]);
+    expect(buildGuideChapters({ nodes: [], edges: [], clusters: [], related: {} })).toEqual([]);
+  });
+
   it('finds the chapter containing a related node without losing the current chapter for unknown nodes', () => {
     expect(findChapter(chapters, 'concept', 'start')).toBe('deeper');
     expect(findChapter(chapters, 'outside', 'start')).toBe('start');

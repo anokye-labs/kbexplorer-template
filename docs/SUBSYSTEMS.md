@@ -236,18 +236,21 @@ raw GitHub payload, or engine context object. It hands the renderer the final
 
 `packages/template-field-guide` is a standalone presentation, not yet connected
 to a knowledge base. Its `App` accepts a loading, error, unavailable, or ready
-state. The ready state takes the public core `KBGraph` and an explicitly
-supplied ordered set of chapters containing nodes from that graph. It displays
-the graph's `related` index rather than constructing relationships. Its topic
-filter matches titles within those chapters; it is not the KBX search service.
-Node text is shown as plain Markdown, not as provider-specific rendered views.
+state. The ready state takes the public core `KBGraph` and can accept an
+explicitly ordered chapter list; otherwise, the presentation groups graph nodes
+by their declared clusters, following cluster order and then first-seen order
+for unlisted clusters. This is a presentation mapping, not Engine graph logic.
+It displays the graph's `related` index rather than constructing relationships.
+Its topic filter matches titles within those chapters; returning from a topic
+restores the prior search query. It is not the KBX search service. Node text is
+shown as plain Markdown, not as provider-specific rendered views.
 
-The host must supply an access-filtered graph and chapter nodes, as well as a
-retry callback. Browser-safe Engine loading, configuration and chapter mapping,
-provider views, full search, deep linking, and twin-backed integration remain
-unwired until the shared browser integration is available. The standalone
-entry point intentionally reports that it is not connected; the graph in
-`test/fixture.tsx` is used only by the isolated browser tests.
+The host must supply an access-filtered graph and a retry callback. Browser-safe
+Engine loading and configuration, provider views, full search, deep linking,
+and twin-backed integration remain unwired until the published browser
+integration is available. The standalone entry point intentionally reports
+that it is not connected; the graph in `test/fixture.tsx` is used only by the
+isolated browser tests.
 Run those tests with `npm run test:e2e --workspace @anokye-labs/kbexplorer-template-field-guide`.
 
 ## Safe extension points

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KBNode } from '@anokye-labs/kbexplorer-core';
-import { filterChapters, findChapter, type GuideState } from './guide';
+import { buildGuideChapters, filterChapters, findChapter, type GuideState } from './guide';
 import { templateDescriptor } from './template';
 
 interface AppProps {
@@ -13,7 +13,7 @@ export function App({ state = { status: 'unavailable' }, onRetry }: AppProps) {
   const [nodeId, setNodeId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [navigation, setNavigation] = useState(0);
-  const [history, setHistory] = useState<{ chapterId: string | null; nodeId: string | null }[]>([]);
+  const [history, setHistory] = useState<{ chapterId: string | null; nodeId: string | null; query: string }[]>([]);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -28,14 +28,14 @@ export function App({ state = { status: 'unavailable' }, onRetry }: AppProps) {
     setNavigation(value => value + 1);
   };
   const openChapter = (id: string) => {
-    setHistory(items => [...items, { chapterId, nodeId }]);
+    setHistory(items => [...items, { chapterId, nodeId, query }]);
     setChapterId(id);
     setNodeId(null);
     setQuery('');
     setNavigation(value => value + 1);
   };
   const openNode = (node: KBNode, chapter: string) => {
-    setHistory(items => [...items, { chapterId, nodeId }]);
+    setHistory(items => [...items, { chapterId, nodeId, query }]);
     setChapterId(chapter);
     setNodeId(node.id);
     setQuery('');
@@ -46,11 +46,14 @@ export function App({ state = { status: 'unavailable' }, onRetry }: AppProps) {
     if (!previous) return;
     setChapterId(previous.chapterId);
     setNodeId(previous.nodeId);
+    setQuery(previous.query);
     setHistory(history.slice(0, -1));
     setNavigation(value => value + 1);
   };
 
-  const chapters = state.status === 'ready' ? state.chapters : [];
+  const chapters = state.status === 'ready' ? state.chapters ?? buildGuideChapters(state.graph) : [];
+  const filteredChapters = filterChapters(chapters, query);
+  const matchingTopicCount = filteredChapters.reduce((count, item) => count + item.nodes.length, 0);
   const chapter = chapters.find(item => item.id === chapterId);
   const selectedNode = state.status === 'ready' ? state.graph.nodes.find(node => node.id === nodeId) : undefined;
   const related = state.status === 'ready' && selectedNode
@@ -70,8 +73,12 @@ export function App({ state = { status: 'unavailable' }, onRetry }: AppProps) {
       </header>
       <main id="main-content">
         <nav aria-label="Breadcrumb" className="breadcrumbs">
-          <button type="button" onClick={goHome}>Guide home</button>
-          {chapter && <><span aria-hidden="true"> / </span><button type="button" onClick={() => openChapter(chapter.id)}>{chapter.title}</button></>}
+          {chapter || selectedNode
+            ? <button type="button" onClick={goHome}>Guide home</button>
+            : <span aria-current="page">Guide home</span>}
+          {chapter && <><span aria-hidden="true"> / </span>{selectedNode
+            ? <button type="button" onClick={() => openChapter(chapter.id)}>{chapter.title}</button>
+            : <span aria-current="page">{chapter.title}</span>}</>}
           {selectedNode && <><span aria-hidden="true"> / </span><span aria-current="page">{selectedNode.title}</span></>}
         </nav>
         {history.length > 0 && <button className="back-link" type="button" onClick={goBack}>← Back to previous step</button>}
@@ -98,8 +105,13 @@ export function App({ state = { status: 'unavailable' }, onRetry }: AppProps) {
               <>
                 <label htmlFor="topic-search">Find a topic</label>
                 <input id="topic-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search topic titles" />
+                {query.trim() && <p className="search-status" role="status" aria-live="polite">
+                  {matchingTopicCount === 0
+                    ? 'No topics match. Try another title.'
+                    : `${matchingTopicCount} ${matchingTopicCount === 1 ? 'topic' : 'topics'} found.`}
+                </p>}
                 <div className="chapter-list">
-                  {filterChapters(chapters, query).map(item => (
+                  {filteredChapters.map(item => (
                     <section className="chapter-card" key={item.id}>
                       <p className="eyebrow">Chapter {chapters.findIndex(chapter => chapter.id === item.id) + 1}</p>
                       <h2>{item.title}</h2><p>{item.description}</p>
@@ -108,7 +120,6 @@ export function App({ state = { status: 'unavailable' }, onRetry }: AppProps) {
                       {query.trim() && <ul>{item.nodes.map(node => <li key={node.id}><button type="button" onClick={() => openNode(node, item.id)}>{node.title}</button></li>)}</ul>}
                     </section>
                   ))}
-                  {filterChapters(chapters, query).length === 0 && <p role="status">No topics match. Try another title.</p>}
                 </div>
               </>
             )}
