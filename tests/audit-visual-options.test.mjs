@@ -36,4 +36,19 @@ describe('visual audit manifest source', () => {
   ])('rejects conflicting manifest sources: %s %s', (...args) => {
     expect(() => parseAuditArgs(args)).toThrow('conflicting manifest source');
   });
+
+  it.each([
+    ['--worktree', '--skip-build'],
+    ['--fixture-manifest', '--skip-build'],
+    ['--live-github', '--skip-build'],
+    ['--base-url', 'http://localhost:4173', '--worktree'],
+    ['--live-github', '--base-url', 'http://localhost:4173'],
+  ])('rejects explicit source selection when reusing an existing build: %j', (...args) => {
+    expect(() => parseAuditArgs(args)).toThrow('cannot select a manifest source');
+  });
+
+  it('allows reuse of an existing build without an explicit source', () => {
+    expect(parseAuditArgs(['--skip-build']).skipBuild).toBe(true);
+    expect(parseAuditArgs(['--base-url', 'http://localhost:4173']).baseUrl).toBe('http://localhost:4173');
+  });
 });

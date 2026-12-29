@@ -278,6 +278,8 @@ GitHub augmentation. In `--worktree` mode, the content path follows the CLI
 resolution order: `VITE_KB_PATH`, `.env.kbx`, then `content/`. Pinned fixture
 captures always use `content/`. If the selected worktree directory is absent,
 the audit scans root-level Markdown, matching the CLI's fallback.
+Explicit source flags cannot be combined with `--skip-build` or `--base-url`,
+because those options audit an existing build instead of regenerating a manifest.
 
 The capture and property audit replay recorded Wikipedia summary API responses
 and the Pages badge. Summary URLs are canonicalized on loading; invalid keys

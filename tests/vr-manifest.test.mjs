@@ -258,6 +258,26 @@ describe('visual regression manifest fixture isolation', () => {
     expect(result.structuralFiles['content-model/CODEOWNERS']).toBe('* @maintainers\n');
   });
 
+  it('pins the default model when both live and root configs select custom models', async () => {
+    await execGit(['init', '-q'], { cwd: dir });
+    await mkdir(join(dir, 'content-model'));
+    await mkdir(join(dir, 'root-model'));
+    await writeFile(join(dir, 'content/config.yaml'), 'structuredContent:\n  path: content/custom-model\n');
+    await writeFile(join(dir, 'config.yaml'), 'structuredContent:\n  path: root-model\n');
+    await writeFile(join(dir, 'content-model/item.yaml'), 'id: default\n');
+    await writeFile(join(dir, 'root-model/item.yaml'), 'id: root\n');
+    await execGit(['add', 'config.yaml', 'content-model', 'root-model'], { cwd: dir });
+    await execGit(['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+      '-c', 'commit.gpgsign=false', '-c', `core.hooksPath=${join(dir, 'empty-hooks')}`,
+      'commit', '-q', '-m', 'custom models'], { cwd: dir });
+    await run({}, ['--refresh-repo-fixture']);
+    await writeFile(join(dir, 'content/config.yaml'), '{}');
+    await run();
+    const result = await manifest();
+    expect(result.contentModel.root).toBe('content-model');
+    expect(result.contentModel.files['item.yaml']).toBe('id: default\n');
+  });
+
   it('preserves equals signs in a fixture refresh ref', async () => {
     await execGit(['init', '-q'], { cwd: dir });
     await writeFile(join(dir, 'README.md'), 'first');
@@ -466,6 +486,29 @@ describe('visual regression manifest fixture isolation', () => {
     await writeFile(join(dir, 'root-page.md'), 'root page');
     await run({ VITE_KB_PATH: 'missing' }, ['--worktree']);
     expect((await manifest()).authoredContent['root-page.md']).toBe('root page');
+  });
+
+  it('uses root config.yml and its model when worktree content falls back to root', async () => {
+    await mkdir(join(dir, 'root-model'));
+    await writeFile(join(dir, 'config.yml'), 'theme:\n  themesFile: root-theme.yml\nstructuredContent:\n  path: root-model\n');
+    await writeFile(join(dir, 'root-theme.yml'), 'root theme');
+    await writeFile(join(dir, 'root-model/item.yaml'), 'id: root\n');
+    await run({ VITE_KB_PATH: 'missing' }, ['--worktree']);
+    const result = await manifest();
+    expect(result.configRaw).toContain('path: root-model');
+    expect(result.themeFileRaw).toBe('root theme');
+    expect(result.contentModel.root).toBe('root-model');
+    expect(result.contentModel.files['item.yaml']).toBe('id: root\n');
+  });
+
+  it('guards root-scanned worktree paths against symlinks after content fallback', async () => {
+    const external = join(dir, 'external-docs');
+    await mkdir(external);
+    await writeFile(join(external, 'outside.md'), 'outside');
+    await symlink(external, join(dir, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
+    await writeFile(join(dir, 'nodemap.yaml'), 'nodes:\n  - id: linked\n    file: linked/outside.md\n');
+    await run({ VITE_KB_PATH: 'missing' }, ['--worktree']);
+    expect((await manifest()).nodemapFiles).not.toHaveProperty('linked/outside.md');
   });
 
   it('does not inherit VITE_KB_PATH in the test subprocess', async () => {

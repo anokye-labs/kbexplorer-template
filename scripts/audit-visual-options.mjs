@@ -26,6 +26,9 @@ export function parseAuditArgs(argv) {
       }
     }
   }
+  if (sourceFlags.size && (opts.skipBuild || opts.baseUrl)) {
+    throw new Error('cannot select a manifest source when reusing an existing build');
+  }
   return opts;
 }
 

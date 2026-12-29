@@ -118,9 +118,9 @@ function contentModelPath(configRaw) {
     : 'content-model';
 }
 
-function createFileAccess(pin, useWorktree) {
+function createFileAccess(pin, useWorktree, sourceContentPath) {
   const needsSymlinkCheck = (path) => isLive(path) ||
-    (useWorktree && (!contentPath || path === contentPath || path.startsWith(`${contentPath}/`)));
+    (useWorktree && (!sourceContentPath || path === sourceContentPath || path.startsWith(`${sourceContentPath}/`)));
   async function read(p) {
     const path = normalize(p);
     if (needsSymlinkCheck(path) && hasSymlinkComponent(path)) return null;
@@ -396,17 +396,17 @@ try {
     { VITE_GH_API_BASE: base, GITHUB_TOKEN: 'vr-twin' },
   );
   const pin = worktreeMode ? null : refresh ? pinFromGit() : pinFromFixture();
-  const access = createFileAccess(pin, worktreeMode);
-  const configRaw = await readConfigRaw(contentPath, access.read);
+  const sourceContentPath = worktreeMode && !lstatSync(resolve(root, contentPath), { throwIfNoEntry: false })
+    ? ''
+    : contentPath;
+  const access = createFileAccess(pin, worktreeMode, sourceContentPath);
+  const configRaw = await readConfigRaw(sourceContentPath, access.read);
   const theme = themePath(configRaw);
   if (!worktreeMode && theme && !isLive(theme) &&
       pin.pinnedBlobs?.includes(normalize(theme)) && await access.read(theme) === null) {
     throw new Error(`[vr-manifest] theme ${theme} was not captured; run --refresh-repo-fixture`);
   }
   const selectedModelPath = contentModelPath(configRaw);
-  const sourceContentPath = worktreeMode && !lstatSync(resolve(root, contentPath), { throwIfNoEntry: false })
-    ? ''
-    : contentPath;
   const source = createSource(
     { contentPath: sourceContentPath, contentModelPath: selectedModelPath },
     pin,
@@ -424,10 +424,14 @@ try {
     const fallbackModelPath = contentModelPath(rootConfig);
     const fallbackTheme = rootConfig ? themePath(rootConfig) : null;
     if (fallbackTheme && !isLive(fallbackTheme)) pin.readFile(fallbackTheme);
-    const fallbackSource = createSource({ contentPath, contentModelPath: fallbackModelPath }, pin, false, access);
-    const fallbackModel = (await fallbackSource.getRepoData()).contentModel;
-    const fallbackModelFiles = Object.keys(fallbackModel?.files ?? {})
-      .map((path) => normalize(`${fallbackModel.root}/${path}`));
+    const fallbackModelFiles = [];
+    for (const modelPath of new Set([fallbackModelPath, 'content-model'])) {
+      if (modelPath === selectedModelPath) continue;
+      const fallbackSource = createSource({ contentPath, contentModelPath: modelPath }, pin, false, access);
+      const fallbackModel = (await fallbackSource.getRepoData()).contentModel;
+      fallbackModelFiles.push(...Object.keys(fallbackModel?.files ?? {})
+        .map((path) => normalize(`${fallbackModel.root}/${path}`)));
+    }
     pin.pinnedKeys = {
       structuralFiles: Object.keys(manifest.structuralFiles ?? {}).filter((p) => !isLive(p)),
       contentModelFiles: [...new Set([
