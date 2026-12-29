@@ -99,9 +99,9 @@ export function App({ state = { status: 'unavailable' }, onRetry }: AppProps) {
                 <label htmlFor="topic-search">Find a topic</label>
                 <input id="topic-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search topic titles" />
                 <div className="chapter-list">
-                  {filterChapters(chapters, query).map((item, index) => (
+                  {filterChapters(chapters, query).map(item => (
                     <section className="chapter-card" key={item.id}>
-                      <p className="eyebrow">Chapter {index + 1}</p>
+                      <p className="eyebrow">Chapter {chapters.findIndex(chapter => chapter.id === item.id) + 1}</p>
                       <h2>{item.title}</h2><p>{item.description}</p>
                       {!query.trim() && item.nodes[0] && <p>Begin with: {item.nodes[0].title}</p>}
                       {!query.trim() && <button type="button" className="primary" onClick={() => openChapter(item.id)}>Explore {item.title}</button>}

@@ -6,7 +6,8 @@
   "scripts": {
     "build": "tsc --project tsconfig.json --noEmit && vite build --config vite.config.ts",
     "dev": "vite --config vite.config.ts",
-    "test": "vitest run --config vitest.config.ts"
+    "test": "vitest run --config vitest.config.ts",
+    "test:e2e": "playwright test --config playwright.config.ts"
   },
   "dependencies": {
     "@anokye-labs/kbexplorer-core": "^0.6.0",

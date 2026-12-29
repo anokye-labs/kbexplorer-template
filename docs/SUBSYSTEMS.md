@@ -232,6 +232,24 @@ The important contract is: the template does not hand a renderer a live source,
 raw GitHub payload, or engine context object. It hands the renderer the final
 `KBGraph` and config metadata needed to display it.
 
+### Guided Field Guide boundary
+
+`packages/template-field-guide` is a standalone presentation, not yet connected
+to a knowledge base. Its `App` accepts a loading, error, unavailable, or ready
+state. The ready state takes the public core `KBGraph` and an explicitly
+supplied ordered set of chapters containing nodes from that graph. It displays
+the graph's `related` index rather than constructing relationships. Its topic
+filter matches titles within those chapters; it is not the KBX search service.
+Node text is shown as plain Markdown, not as provider-specific rendered views.
+
+The host must supply an access-filtered graph and chapter nodes, as well as a
+retry callback. Browser-safe Engine loading, configuration and chapter mapping,
+provider views, full search, deep linking, and twin-backed integration remain
+unwired until the shared browser integration is available. The standalone
+entry point intentionally reports that it is not connected; the graph in
+`test/fixture.tsx` is used only by the isolated browser tests.
+Run those tests with `npm run test:e2e --workspace @anokye-labs/kbexplorer-template-field-guide`.
+
 ## Safe extension points
 
 The template’s extension seams are intentionally narrow and stable:
