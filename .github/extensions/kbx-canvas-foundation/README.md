@@ -11,6 +11,14 @@ This extension is the reusable Stage 1 foundation for Template 4. It is intentio
 - `src/renderer.mjs` — HTML/CSS/JS shell for generic canvas rendering, theme support, empty/loading/error states, and safe link handling.
 - `fixtures/example-kbx-state.mjs` — sample seed state for tests and future variant authoring.
 
+The Copilot host injects `@microsoft/copilot-sdk/extension` into extension processes.
+Its `joinSession({ canvases: { definitions: [...] } })` contract was verified with
+Copilot app build `1.0.126-4`, including canvas discovery and action invocation.
+The separately installed `@github/copilot-sdk` dependency is not the host-injected
+extension SDK and its `1.0.14` package does not export `@github/copilot-sdk/canvas`.
+This extension requires a host that provides the canvas extension API; running its
+entry point with plain Node and the repository's npm dependencies is not supported.
+
 ## Authoring a derived variant
 
 1. Reuse the existing `artifactId`-based contract and keep durable data separate from panel `instanceId`.

@@ -116,7 +116,11 @@ export function validateAgainstSchema(schema, value, path = 'root') {
   const errors = [];
   const expectedType = schema.type;
 
-  if (expectedType && expectedType !== 'object' && typeof value !== expectedType) {
+  if (expectedType === 'array' && !Array.isArray(value)) {
+    errors.push(`${path}: Expected array but received ${value === null ? 'null' : typeof value}`);
+  }
+
+  if (expectedType && expectedType !== 'object' && expectedType !== 'array' && typeof value !== expectedType) {
     errors.push(`${path}: Expected ${expectedType} but received ${typeof value}`);
   }
 
