@@ -20,7 +20,11 @@ The versioned state contract is keyed by `artifactId`; panel `instanceId` values
 
 The loopback bridge issues a new random capability on each extension start. The host-provided canvas URL carries it, and the renderer uses it for state requests and the event stream. Treat that URL as a secret; responses disable caching and referrers. Mutations also require the exact loopback Host and Origin plus `application/json`, so browser-simple cross-origin requests cannot update state. SDK actions remain in-process and do not use the HTTP endpoint. Direct HTTP clients must supply the capability in `x-kbx-canvas-token` and send the bridge's exact origin on POST.
 
-The renderer uses semantic CSS custom properties for its built-in theme palettes, native buttons and links for keyboard operation, visible focus indicators, live status announcements, and a narrow-viewport layout. Keep future renderer variants on this shared state/bridge contract rather than coupling them to Issue DAG or engine modules.
+The canvas authoring contract documents host CSS theme variables including `--background-color-default`, `--text-color-default`, `--text-color-muted`, `--border-color-default`, `--color-focus-outline`, and `--font-sans`, as well as mirrored root/body theme attributes. The renderer reads the effective body variables, including those inherited from the root, and responds to theme updates without reloading. When both host foreground and background are present, host colors apply and the theme button is disabled. Otherwise the persisted dark, light, sepia, and ocean palettes remain available as complete fallbacks.
+
+Synthetic browser tests do not establish whether a real host injects these variables. Validate embedded injection, visual appearance, and keyboard operation in the target host; the absence of an SDK theme callback does not establish whether CSS injection occurs. Agent-run checks did not directly observe the embedded canvas.
+
+The shell uses native buttons and links for keyboard operation, visible focus indicators, live status announcements, and a narrow-viewport layout. Keep future renderer variants on this shared state/bridge contract rather than coupling them to Issue DAG or engine modules.
 
 The Copilot host injects `@microsoft/copilot-sdk/extension` into extension processes.
 Its `joinSession({ canvases: { definitions: [...] } })` contract was verified with
