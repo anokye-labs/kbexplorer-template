@@ -644,7 +644,7 @@ async function main() {
     if (missingWikipediaUrls.size) {
       throw new Error(
         `[audit-visual] Wikipedia recordings are missing for:\n${[...missingWikipediaUrls].join('\n')}\n` +
-        'Refresh them with node tests/golden/fixtures/record-wikipedia.mjs.',
+        'Add them with node tests/golden/fixtures/record-wikipedia.mjs <summary-url> [summary-url ...].',
       );
     }
   }

@@ -394,10 +394,24 @@ try {
     generatedAt: '2026-01-01T00:00:00.000Z',
   });
   if (refresh) {
+    const rootConfig = pin.readFile('config.yaml');
+    const fallbackModelPath = rootConfig ? contentModelPath(rootConfig) : null;
+    const fallbackTheme = rootConfig ? themePath(rootConfig) : null;
+    if (fallbackTheme && !isLive(fallbackTheme)) pin.readFile(fallbackTheme);
+    const fallbackModelFiles = fallbackModelPath
+      ? pin.tree.filter((entry) => entry.type === 'blob' && entry.path.startsWith(`${fallbackModelPath}/`))
+        .map((entry) => {
+          pin.readFile(entry.path);
+          return entry.path;
+        })
+      : [];
     pin.pinnedKeys = {
       structuralFiles: Object.keys(manifest.structuralFiles ?? {}).filter((p) => !isLive(p)),
-      contentModelFiles: Object.entries(manifest.contentModel?.files ?? {})
-        .map(([p]) => normalize(`${manifest.contentModel.root}/${p}`)),
+      contentModelFiles: [...new Set([
+        ...Object.entries(manifest.contentModel?.files ?? {})
+          .map(([p]) => normalize(`${manifest.contentModel.root}/${p}`)),
+        ...fallbackModelFiles,
+      ])],
     };
   }
   if (!worktreeMode) checkPin(manifest, pin, selectedModelPath);

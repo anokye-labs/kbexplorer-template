@@ -11,22 +11,29 @@
  * keeps the tests hermetic and surfaces drift.
  *
  * Run: `node tests/golden/fixtures/record-wikipedia.mjs`
+ * Add specific summaries without replacing the fixture:
+ * `node tests/golden/fixtures/record-wikipedia.mjs <summary-url> [summary-url ...]`
  */
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { readWikipediaConfig } from './wikipedia-config.mjs';
-import { recordWikipedia } from './wikipedia-recorder.mjs';
+import { recordWikipedia, recordWikipediaUrls } from './wikipedia-recorder.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const configDirectory = join(here, '../../../content');
 const outPath = join(here, 'wikipedia.json');
 
-const config = readWikipediaConfig(configDirectory);
-const titles = [];
-for (const provider of config.providers ?? []) {
-  if (provider.type !== 'wikipedia') continue;
-  for (const article of provider.options?.articles ?? []) titles.push(article.title);
+const urls = process.argv.slice(2);
+let recordings;
+if (urls.length) {
+  recordings = await recordWikipediaUrls(urls, outPath);
+} else {
+  const config = readWikipediaConfig(configDirectory);
+  const titles = [];
+  for (const provider of config.providers ?? []) {
+    if (provider.type !== 'wikipedia') continue;
+    for (const article of provider.options?.articles ?? []) titles.push(article.title);
+  }
+  recordings = await recordWikipedia(titles, outPath);
 }
-
-const recordings = await recordWikipedia(titles, outPath);
 console.log(`wrote ${outPath}: ${Object.keys(recordings).length} summaries`);

@@ -216,6 +216,25 @@ describe('visual regression manifest fixture isolation', () => {
     expect(result.structuredNodeMapRaw ?? null).toBe(kind === 'missing' ? null : 'nodes: []');
   });
 
+  it('pins the shadowed root config and its theme and content model for fallback', async () => {
+    await execGit(['init', '-q'], { cwd: dir });
+    await mkdir(join(dir, 'fallback-model'));
+    await writeFile(join(dir, 'config.yaml'), 'theme:\n  themesFile: fallback-theme.yaml\nstructuredContent:\n  path: fallback-model\n');
+    await writeFile(join(dir, 'fallback-theme.yaml'), 'fallback theme');
+    await writeFile(join(dir, 'fallback-model/item.yaml'), 'id: fallback\n');
+    await execGit(['add', 'config.yaml', 'fallback-theme.yaml', 'fallback-model'], { cwd: dir });
+    await execGit(['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+      '-c', 'commit.gpgsign=false', '-c', `core.hooksPath=${join(dir, 'empty-hooks')}`,
+      'commit', '-q', '-m', 'fallback'], { cwd: dir });
+    await run({}, ['--refresh-repo-fixture']);
+    await rm(join(dir, 'content/config.yaml'));
+    await run();
+    const result = await manifest();
+    expect(result.configRaw).toContain('fallback-theme.yaml');
+    expect(result.themeFileRaw).toBe('fallback theme');
+    expect(result.contentModel.files['item.yaml']).toBe('id: fallback\n');
+  });
+
   it('ignores inherited twin scenarios', async () => {
     await run({ TWIN_SCENARIO: 'empty-repo' });
     expect((await manifest()).issues.length).toBeGreaterThan(0);
