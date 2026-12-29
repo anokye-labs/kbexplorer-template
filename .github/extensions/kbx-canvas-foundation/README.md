@@ -52,24 +52,37 @@ The current generic state has `items` (`id`, `title`, `description`, `status`,
 **not** define DAG edges or issue semantics. A graph variant must define and
 validate its own versioned relationship data, persisted under the same durable
 artifact identity; it must not make the foundation's item or action contract
-issue-aware.
+issue-aware. The current generic normalization and mutation path rebuilds this
+fixed top-level shape and drops unknown top-level fields. If using the generic
+`set_state` contract, keep variant data in a namespaced object under `metadata`
+and validate/version it in the variant; otherwise the variant must own a
+persistence path that preserves its domain state.
 
 ### Extension map and authoring sequence
 
 | File | Reuse or extend |
 |---|---|
 | `extension.mjs` | Entry point and host canvas registration. |
-| `src/contracts.mjs` | Shared normalization, state version/revision, and generic action schemas. Put domain validation in the variant contract, not here. |
-| `src/provider.mjs` | Provider lifecycle and action dispatch. Add variant actions in the variant provider and validate before mutation. |
-| `src/store.mjs` | Session-scoped durable storage and rehydration. Keep artifact identity and corruption/error behavior intact. |
-| `src/http-server.mjs` | Loopback bridge, state reads, and SSE publication. Reuse rather than create a parallel refresh channel. |
-| `src/renderer.mjs` | Shared accessible shell and generic item/link presentation. A variant may supply its own domain view without changing persistence semantics. |
+| `src/contracts.mjs` | Foundation's generic normalization, state version/revision, and action schemas. Variant-specific schema and validation belong to the variant. |
+| `src/provider.mjs` | Foundation provider lifecycle and generic action dispatch; it has no variant action injection point. |
+| `src/store.mjs` | Foundation's session-scoped artifact storage and rehydration. |
+| `src/http-server.mjs` | Foundation loopback bridge, generic state reads, and SSE publication. |
+| `src/renderer.mjs` | Foundation accessible shell and generic item/link presentation; it has no renderer injection point. |
 | `fixtures/` and tests | Seed durable examples and prove contract, reload, action, and rendering behavior. |
+
+This map describes the foundation's implementation, not a supported import API
+for another extension. The current extension has no public adapter for variant
+actions, persistence, bridge publication, or rendering. A separate extension
+must own its provider, domain validation, persistence, bridge, and renderer,
+unless a separately scoped foundation change first exposes a documented public
+adapter seam. Do not import the foundation's private `src/` modules or assume
+unknown top-level variant fields survive its generic mutation path.
 
 For a new variant:
 
-1. Keep the foundation independent; put domain-specific provider, schema, and
-   renderer behavior in the variant.
+1. Keep the foundation independent. Put domain-specific provider, schema,
+   persistence, bridge, and renderer behavior in the variant unless it consumes
+   a documented public foundation adapter.
 2. Define stable domain IDs, relationship direction, status meanings, metadata,
    and URL behavior. Version any variant-specific persisted relationship data.
 3. Validate variant actions and state before writing. Retain the same
@@ -78,11 +91,6 @@ For a new variant:
    live updates, and verify state rehydrates after reload.
 5. Add focused contract and browser coverage for multiple panel instances,
    invalid input, persistence, links, keyboard access, and responsive layout.
-
-Do not reach into the foundation's private `src/` files through relative imports
-from another extension. If a separate extension cannot consume a shared seam
-through its supported module boundary, establish that boundary explicitly
-instead of coupling the variant to implementation details.
 
 ## Future DAG variant work item
 
@@ -94,6 +102,11 @@ has happened.
 
 Acceptance criteria:
 
+- Choose and document the ownership boundary before implementation: use a
+  supported public foundation adapter if one exists, or keep the DAG provider,
+  persistence, bridge, and renderer in the variant. Do not depend on private
+  foundation imports. The chosen persistence path must preserve versioned
+  relationship data across mutations and reloads.
 - The new variant uses stable item IDs and a versioned, durable relationship
   model keyed to the existing `artifactId`; it persists prerequisite-to-dependent
   edges without changing the generic foundation contract.
@@ -104,10 +117,12 @@ Acceptance criteria:
 - On reload, the same artifact rehydrates with every item, edge, status, URL,
   and metadata value intact; opening another panel does not create a duplicate
   artifact.
-- Before cutover, migration-parity checks compare the legacy and new DAG by
-  stable item IDs, directed edge pairs, statuses, URLs, and required metadata.
-  The checks report missing, extra, or changed records; they must pass on a
-  representative fixture and the live migration input.
+- Before parity implementation, identify the canonical legacy DAG source and
+  record its migration-input shape, required metadata keys, and field mapping
+  in a versioned fixture/schema. Parity checks compare that source data with
+  the new DAG by stable item IDs, directed edge pairs, statuses, URLs, and
+  every required metadata key. The checks report missing, extra, or changed
+  records and pass on the fixture and the documented live migration input.
 - Keep the historical Issue DAG available as a comparison/reference until
   parity is verified; do not disable or remove it as part of the migration
   implementation.
