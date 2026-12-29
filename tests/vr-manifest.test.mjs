@@ -97,7 +97,10 @@ describe('visual regression manifest fixture isolation', () => {
     await writeFile(join(dir, 'content/config.yaml'), 'theme:\n  themesFile: theme.yaml\n');
     const script = join(dir, 'scripts/vr-manifest.mjs');
     const source = await readFile(script, 'utf8');
-    await writeFile(script, source.replace('async resolveThemeFileRaw() {', 'async renamedThemeReader() {'));
+    await writeFile(script, source.replace(
+      'return isLive(path) ? super.readSafe(path) : this.pin.readFile(path);',
+      'return super.readSafe(path);',
+    ));
     await expect(run()).rejects.toMatchObject({ stderr: expect.stringContaining('file reads differ') });
   });
 

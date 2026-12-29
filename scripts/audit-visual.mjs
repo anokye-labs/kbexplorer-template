@@ -35,10 +35,9 @@
  *
  * Boot sequence
  * -------------
- * 1. (unless --skip-build) build the manifest from the current checkout and
- *    the committed GitHub twin, then build with VITE_KB_LOCAL=true.
- *    `--fixture-manifest` opts into the pinned screenshot manifest, while
- *    `--live-github` opts into live GitHub augmentation.
+ * 1. (unless --skip-build) build from the pinned fixture manifest by default.
+ *    `--worktree` opts into current-checkout files with the committed GitHub
+ *    twin, while `--live-github` opts into live GitHub augmentation.
  * 2. Start vite preview, parse the actual bound port from its stdout.
  * 3. Launch headless chromium, run the checks, print a report.
  *
@@ -49,6 +48,7 @@
  *   node scripts/audit-visual.mjs --skip-build
  *   node scripts/audit-visual.mjs --base-url http://127.0.0.1:5173
  *   node scripts/audit-visual.mjs --fixture-manifest
+ *   node scripts/audit-visual.mjs --worktree
  *   node scripts/audit-visual.mjs --live-github
  *   node scripts/audit-visual.mjs --fail-on=map-label-coverage,legend-cluster-count
  *
@@ -63,39 +63,13 @@ import { execFileSync, spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { manifestCommand, parseAuditArgs } from './audit-visual-options.mjs';
 import { validateWikipediaFixture } from './validate-wikipedia-fixture.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
 
-// ── CLI args ─────────────────────────────────────────────────
-
-function parseArgs(argv) {
-  const opts = {
-    skipBuild: false,
-    baseUrl: null,
-    fixtureManifest: false,
-    liveGithub: false,
-    failOn: new Set(),
-    verbose: false,
-  };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === '--skip-build') opts.skipBuild = true;
-    else if (a === '--base-url' && argv[i + 1]) opts.baseUrl = argv[++i];
-    else if (a === '--fixture-manifest') opts.fixtureManifest = true;
-    else if (a === '--live-github') opts.liveGithub = true;
-    else if (a === '--verbose') opts.verbose = true;
-    else if (a.startsWith('--fail-on=')) {
-      for (const id of a.slice('--fail-on='.length).split(',')) {
-        if (id.trim()) opts.failOn.add(id.trim());
-      }
-    }
-  }
-  return opts;
-}
-
-const opts = parseArgs(process.argv.slice(2));
+const opts = parseAuditArgs(process.argv.slice(2));
 
 // ── Build + preview helpers ──────────────────────────────────
 
@@ -120,15 +94,7 @@ function runCmd(cmd, args, env) {
 
 async function buildLocalMode() {
   console.log('[audit-visual] Building local-mode bundle…');
-  const manifestCommand = opts.liveGithub
-    ? [
-      join(repoRoot, 'node_modules', '@anokye-labs', 'kbx', 'bin', 'kbx.js'),
-      'manifest',
-      '--augment',
-      'anokye-labs/kbexplorer-template',
-    ]
-    : [join(repoRoot, 'scripts', 'vr-manifest.mjs'), ...(opts.fixtureManifest ? [] : ['--worktree'])];
-  await runCmd(process.execPath, manifestCommand);
+  await runCmd(process.execPath, manifestCommand(opts, repoRoot));
   await runCmd(viteBin(), ['build'], { VITE_KB_LOCAL: 'true', VITE_KB_SKIP_REGEN: '1' });
 }
 
