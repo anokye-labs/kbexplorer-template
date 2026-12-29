@@ -334,6 +334,13 @@ export function hostContentAssetsPlugin(
     function verifyFile(file: string): string {
       if (!existsSync(file)) throw new Error(`[kbexplorer] Theme dependency does not exist: ${file}`);
       const realFile = realpathSync(file);
+      const publicRoot = join(hostRoot, 'public');
+      if (isInside(publicRoot, file)) {
+        const realPublic = realpathSync(publicRoot);
+        if (relative(join(hostRealRoot, 'public'), realPublic) !== '' || !isInside(realPublic, realFile)) {
+          throw new Error(`[kbexplorer] Theme dependency escapes the host public directory: ${file}`);
+        }
+      }
       const inHost = isInside(hostRealRoot, realFile);
       const inDependencies = isInside(dependencyRealRoot, realFile);
       const hidden = (root: string, target: string) =>
@@ -397,10 +404,15 @@ export function hostContentAssetsPlugin(
       configFile: false,
       root: hostRoot,
       logLevel: 'silent',
+      resolve: { preserveSymlinks: true },
       plugins: [{
         name: 'kbexplorer-theme-containment',
         enforce: 'pre',
         async resolveId(source, importer) {
+          if (importer && source.startsWith('.')) {
+            const candidate = resolve(dirname(importer.split('?', 1)[0]), source.split('?', 1)[0]);
+            if (existsSync(candidate) && statSync(candidate).isFile()) verifyFile(candidate);
+          }
           if (!importer || source.startsWith('.') || source.startsWith('/') ||
               source.startsWith('\0') || /^[a-z][a-z\d+.-]*:/i.test(source)) return null;
           const resolved = await this.resolve(source, importer, { skipSelf: true });
@@ -551,13 +563,22 @@ export function hostContentAssetsPlugin(
         throw new Error(`[kbexplorer] Hidden asset paths are not published: ${reference}`);
       }
       const publicPath = resolve(hostRoot, 'public', url);
+      const publicTheme = url === cachedThemeModule && ['.js', '.mjs'].includes(extname(url).toLowerCase());
       if (existsSync(publicPath)) {
         if (!statSync(publicPath).isFile()) {
           throw new Error(`[kbexplorer] Public asset is not a file: ${reference}`);
         }
-        return;
+        if (!publicTheme) return;
+        const publicRoot = join(hostRoot, 'public');
+        const realPublicRoot = realpathSync(publicRoot);
+        const realPublicPath = realpathSync(publicPath);
+        if (relative(join(realpathSync(hostRoot), 'public'), realPublicRoot) !== '' ||
+            !isInside(realPublicRoot, realPublicPath) ||
+            relative(realPublicRoot, realPublicPath).split(sep).some(part => part.startsWith('.'))) {
+          throw new Error(`[kbexplorer] Theme module escapes the host public directory: ${reference}`);
+        }
       }
-      const hostPath = fromFile && !clean.startsWith('/')
+      const hostPath = publicTheme && existsSync(publicPath) ? publicPath : fromFile && !clean.startsWith('/')
         ? resolve(dirname(fromFile), clean)
         : resolve(hostRoot, url);
       const fallback = resolve(resolvedContentRoot, url);
@@ -803,7 +824,12 @@ export function hostContentAssetsPlugin(
         }
         const destination = resolve(outputDir, asset);
         if (!isInside(outputDir, destination)) this.error(`Configured asset is outside the output directory: ${asset}`);
-        if (existsSync(destination)) this.error(`Configured asset collides with existing build output: ${asset}`);
+        const publicTheme = cachedThemeModule === asset &&
+          ['.js', '.mjs'].includes(extname(realPath).toLowerCase()) &&
+          config.plugins.some(plugin => plugin.name === 'kbexplorer-host-public-assets') &&
+          existsSync(resolve(hostRoot, 'public', asset)) &&
+          realpathSync(resolve(hostRoot, 'public', asset)) === realPath;
+        if (existsSync(destination) && !publicTheme) this.error(`Configured asset collides with existing build output: ${asset}`);
         mkdirSync(dirname(destination), { recursive: true });
         if (cachedThemeModule === asset && ['.js', '.mjs'].includes(extname(realPath).toLowerCase())) {
           writeFileSync(destination, await bundleTheme(realPath, file => {

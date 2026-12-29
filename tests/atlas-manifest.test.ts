@@ -979,6 +979,51 @@ describe('Atlas host content assets', () => {
     expect(await preferred.text()).toContain('host-preferred');
   });
 
+  it('bundles a configured theme module from host public in development and production', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(root, 'public', 'themes'), { recursive: true });
+    mkdirSync(join(root, 'themes'));
+    writeFileSync(join(root, 'themes', 'custom.mjs'), 'export default "host-root";');
+    writeFileSync(join(root, 'public', 'themes', 'custom.mjs'), 'import "./theme.css"; export default { brand: "public-theme" };');
+    writeFileSync(join(root, 'public', 'themes', 'theme.css'), 'body { color: red }');
+    writeFileSync(join(contentRoot, 'config.yaml'), 'theme:\n  moduleUrl: themes/custom.mjs\n');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    const options = {
+      configFile: false as const, root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot), hostPublicAssetsPlugin(root)], logLevel: 'silent' as const,
+    };
+    const server = await createServer({ ...options, server: { port: 0 } });
+    servers.push(server);
+    await server.listen();
+    const response = await fetch(new URL('themes/custom.mjs', server.resolvedUrls!.local[0]));
+    expect(await response.text()).toContain('document.createElement("style")');
+    await build({ ...options, build: { outDir: join(root, 'build'), emptyOutDir: true } });
+    expect(readFileSync(join(root, 'build', 'themes', 'custom.mjs'), 'utf8')).toContain('document.createElement("style")');
+  });
+
+  it('rejects public theme modules and dependencies redirected outside public', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(root, 'public', 'themes'), { recursive: true });
+    mkdirSync(join(root, 'private'));
+    writeFileSync(join(root, 'private', 'secret.mjs'), 'export default "secret";');
+    symlinkSync(join(root, 'private'), join(root, 'public', 'themes', 'linked'), 'junction');
+    writeFileSync(join(contentRoot, 'config.yaml'), 'theme:\n  moduleUrl: themes/linked/secret.mjs\n');
+    const server = await createServer({
+      configFile: false, root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot), hostPublicAssetsPlugin(root)],
+      server: { port: 0 }, logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const base = server.resolvedUrls!.local[0];
+    expect((await fetch(new URL('themes/linked/secret.mjs', base))).status).toBe(403);
+    writeFileSync(join(contentRoot, 'config.yaml'), 'theme:\n  moduleUrl: themes/custom.mjs\n');
+    writeFileSync(join(root, 'public', 'themes', 'custom.mjs'), 'import value from "./linked/secret"; export default value;');
+    const response = await fetch(new URL('themes/custom.mjs', base));
+    expect(response.status).toBe(500);
+    expect(await response.text()).not.toContain('export default "secret"');
+  });
+
   it('bundles theme CSS using a web-root-relative image', async () => {
     const { root, contentRoot } = contentFixture();
     writeFileSync(join(root, 'assets', 'background.svg'), '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
