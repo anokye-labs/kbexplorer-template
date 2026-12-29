@@ -1,14 +1,14 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './App';
+import { BriefRuntime } from './BriefRuntime';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
-  throw new Error('Template root element not found');
+  throw new Error('Missing root element');
 }
 
 createRoot(rootElement).render(
   <StrictMode>
-    <App />
+    <BriefRuntime />
   </StrictMode>,
 );

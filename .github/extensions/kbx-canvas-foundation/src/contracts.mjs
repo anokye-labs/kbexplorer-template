@@ -1,4 +1,4 @@
-export const CANVAS_VERSION = 1;
+export const CANVAS_VERSION = 2;
 export const KNOWN_THEME_IDS = ['dark', 'light', 'sepia', 'ocean'];
 export const KNOWN_ITEM_STATUSES = ['blocked', 'active', 'done'];
 export const KNOWN_RENDER_STATUSES = ['loading', 'ready', 'empty', 'error'];
@@ -61,6 +61,7 @@ export function normalizeInput(input = {}) {
     title: typeof input.title === 'string' && input.title.trim() ? input.title.trim() : 'KBX Canvas',
     theme: normalizeTheme(input.theme),
     status: normalizeStatus(input.status),
+    message: typeof input.message === 'string' ? input.message : '',
     items: Array.isArray(input.items) ? input.items.map(normalizeItem) : [],
     links: Array.isArray(input.links) ? input.links.map(normalizeLink) : [],
     metadata: input.metadata && typeof input.metadata === 'object' ? { ...input.metadata } : {},
@@ -76,9 +77,11 @@ export function createFoundationState(input = {}) {
     title: normalized.title,
     theme: normalized.theme,
     status: normalized.status,
+    message: normalized.message,
     items: normalized.items,
     links: normalized.links,
     metadata: normalized.metadata,
+    revision: 0,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -91,12 +94,21 @@ export function createDefaultStore() {
   return new Map();
 }
 
+function nextRevision(state) {
+  const revision = state.revision ?? 0;
+  if (!Number.isSafeInteger(revision) || revision < 0 || revision >= Number.MAX_SAFE_INTEGER) {
+    throw new Error('Invalid canvas state revision.');
+  }
+  return revision + 1;
+}
+
 export function mergeState(current, incoming = {}) {
   const next = createFoundationState({
     artifactId: current.artifactId ?? incoming.artifactId,
     title: incoming.title ?? current.title ?? 'KBX Canvas',
     theme: incoming.theme ?? current.theme ?? 'dark',
     status: incoming.status ?? current.status ?? 'ready',
+    message: incoming.message ?? (incoming.status === undefined ? current.message ?? '' : ''),
     items: Array.isArray(incoming.items) ? incoming.items : current.items ?? [],
     links: Array.isArray(incoming.links) ? incoming.links : current.links ?? [],
     metadata: { ...(current.metadata ?? {}), ...(incoming.metadata ?? {}) },
@@ -104,6 +116,7 @@ export function mergeState(current, incoming = {}) {
 
   return {
     ...next,
+    revision: nextRevision(current),
     updatedAt: new Date().toISOString(),
   };
 }
@@ -116,12 +129,23 @@ export function validateAgainstSchema(schema, value, path = 'root') {
   const errors = [];
   const expectedType = schema.type;
 
-  if (expectedType && expectedType !== 'object' && typeof value !== expectedType) {
+  if (expectedType === 'array' && !Array.isArray(value)) {
+    errors.push(`${path}: Expected array but received ${value === null ? 'null' : typeof value}`);
+  }
+
+  if (expectedType && expectedType !== 'object' && expectedType !== 'array' && typeof value !== expectedType) {
     errors.push(`${path}: Expected ${expectedType} but received ${typeof value}`);
   }
 
   if (expectedType === 'object' && (value === null || typeof value !== 'object' || Array.isArray(value))) {
     errors.push(`${path}: Expected object but received ${Array.isArray(value) ? 'array' : typeof value}`);
+  }
+
+  if (Array.isArray(value) && schema.items) {
+    value.forEach((item, index) => {
+      const result = validateAgainstSchema(schema.items, item, `${path}[${index}]`);
+      errors.push(...result.errors);
+    });
   }
 
   if (schema.enum && Array.isArray(schema.enum) && value !== undefined && value !== null && !schema.enum.includes(value)) {
@@ -160,10 +184,19 @@ export function applyAction(state, action, payload = {}) {
     case 'set_state': {
       return mergeState(next, payload);
     }
+    case 'replace_state': {
+      return {
+        ...createFoundationState({ ...payload, artifactId: next.artifactId }),
+        revision: nextRevision(next),
+      };
+    }
     case 'append_item': {
       return {
         ...next,
         items: [...(next.items ?? []), normalizeItem(payload)],
+        status: next.status === 'empty' ? 'ready' : next.status,
+        message: next.status === 'empty' ? '' : next.message,
+        revision: nextRevision(next),
         updatedAt: new Date().toISOString(),
       };
     }
@@ -171,6 +204,7 @@ export function applyAction(state, action, payload = {}) {
       return {
         ...next,
         theme: normalizeTheme(payload.theme ?? payload),
+        revision: nextRevision(next),
         updatedAt: new Date().toISOString(),
       };
     }
@@ -178,6 +212,7 @@ export function applyAction(state, action, payload = {}) {
       return {
         ...next,
         links: [...(next.links ?? []), normalizeLink(payload)],
+        revision: nextRevision(next),
         updatedAt: new Date().toISOString(),
       };
     }
@@ -186,10 +221,24 @@ export function applyAction(state, action, payload = {}) {
   }
 }
 
-export function resolveActionRequest({ stateStore, artifactId, action, payload = {}, defaultTitle = 'KBX Canvas' } = {}) {
+export function validateVariantState(validateState, state) {
+  if (!validateState) return [];
+  const errors = validateState(state);
+  if (!Array.isArray(errors) || errors.some(error => typeof error !== 'string')) {
+    throw new Error('Variant validation must return an array of error strings.');
+  }
+  return errors;
+}
+
+export function resolveActionRequest({ stateStore, artifactId, action, payload = {}, defaultTitle = 'KBX Canvas', validateState } = {}) {
   const actionName = action ?? 'set_state';
   const resolvedArtifactId = getStateKey(artifactId);
-  const current = stateStore.get(resolvedArtifactId) ?? createFoundationState({ artifactId: resolvedArtifactId, title: defaultTitle });
+  const stored = stateStore.get(resolvedArtifactId);
+  if (stored) {
+    const errors = validateVariantState(validateState, stored);
+    if (errors.length) throw new Error(`Invalid variant state: ${errors.join('; ')}`);
+  }
+  const current = stored ?? createFoundationState({ artifactId: resolvedArtifactId, title: defaultTitle });
 
   const rootValidation = validateAgainstSchema(createActionSchema(), { action: actionName, payload });
   if (!rootValidation.valid) {
@@ -204,6 +253,8 @@ export function resolveActionRequest({ stateStore, artifactId, action, payload =
   }
 
   const nextState = applyAction(current, actionName, resolvedPayload);
+  const errors = validateVariantState(validateState, nextState);
+  if (errors.length) return { ok: false, errors };
   stateStore.set(resolvedArtifactId, nextState);
   return { ok: true, state: nextState, artifactId: resolvedArtifactId };
 }
@@ -211,6 +262,7 @@ export function resolveActionRequest({ stateStore, artifactId, action, payload =
 export function getActionInputSchema(actionName) {
   switch (actionName) {
     case 'set_state':
+    case 'replace_state':
       return {
         type: 'object',
         properties: {
@@ -218,8 +270,9 @@ export function getActionInputSchema(actionName) {
           title: { type: 'string' },
           theme: { type: 'string', enum: ['dark', 'light', 'sepia', 'ocean'] },
           status: { type: 'string', enum: ['loading', 'ready', 'empty', 'error'] },
-          items: { type: 'array' },
-          links: { type: 'array' },
+          message: { type: 'string' },
+          items: { type: 'array', items: { type: 'object' } },
+          links: { type: 'array', items: { type: 'object' } },
           metadata: { type: 'object' },
         },
         required: ['artifactId'],
@@ -272,7 +325,7 @@ export function createActionSchema() {
     properties: {
       action: {
         type: 'string',
-        enum: ['set_state', 'append_item', 'set_theme', 'append_link'],
+        enum: ['set_state', 'replace_state', 'append_item', 'set_theme', 'append_link'],
       },
       payload: {
         type: 'object',
