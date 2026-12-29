@@ -422,6 +422,25 @@ describe('Atlas host content assets', () => {
     expect(readFileSync(join(outputDir, 'assets', 'host.png'), 'utf8')).toBe('host-image');
   });
 
+  it('uses the template manifest source for vendored authored media', async () => {
+    const { root, contentRoot } = contentFixture();
+    const manifest = join(root, '.kbx', 'src', 'generated', 'repo-manifest.json');
+    mkdirSync(join(root, '.kbx', 'src', 'generated'), { recursive: true });
+    writeFileSync(join(root, 'assets', 'vendored.png'), 'vendored-image');
+    writeFileSync(manifest, JSON.stringify({
+      authoredContent: {
+        'content/guide.md': '---\nid: guide\ntitle: Guide\nimage: assets/vendored.png\n---\nGuide',
+      },
+    }));
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    await build({
+      configFile: false, root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot, manifest)],
+      build: { outDir: join(root, 'build'), emptyOutDir: true }, logLevel: 'silent',
+    });
+    expect(readFileSync(join(root, 'build', 'assets', 'vendored.png'), 'utf8')).toBe('vendored-image');
+  });
+
   it('fails the production build when a referenced local asset is missing', async () => {
     const { root, contentRoot } = contentFixture();
     writeFileSync(join(contentRoot, 'config.yaml'), 'branding:\n  logo: assets/missing.svg\n');

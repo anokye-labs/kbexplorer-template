@@ -14,6 +14,7 @@ import { parseSrcset } from 'srcset';
 
 const appRoot = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(appRoot, '../..');
+const sourceManifest = join(repoRoot, 'src', 'generated', 'repo-manifest.json');
 const buildOutDir = resolve(process.cwd()) === appRoot ? join(appRoot, 'dist') : join(repoRoot, 'dist');
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -39,7 +40,7 @@ function kbxBin(): string {
 }
 
 export function manifestPlugin(
-  manifest = join(repoRoot, 'src', 'generated', 'repo-manifest.json'),
+  manifest = sourceManifest,
   destination = join(appRoot, 'src', 'generated', 'repo-manifest.json'),
 ): Plugin {
   let command: 'build' | 'serve';
@@ -84,7 +85,7 @@ export function manifestPlugin(
   };
 }
 
-export function hostContentAssetsPlugin(contentRoot?: string): Plugin {
+export function hostContentAssetsPlugin(contentRoot?: string, manifestPath?: string): Plugin {
   let command: 'build' | 'serve';
   const hostRoot = contentRoot
     ? dirname(resolve(contentRoot))
@@ -276,12 +277,12 @@ export function hostContentAssetsPlugin(contentRoot?: string): Plugin {
   function publicAssets(isAllowed?: (path: string) => boolean): Map<string, string> {
     const assets = new Map<string, string>();
     const references = [...configuredAssets()];
-    const manifestPath = join(hostRoot, 'src', 'generated', 'repo-manifest.json');
-    if (existsSync(manifestPath)) {
-      const info = statSync(manifestPath);
+    const source = manifestPath ?? join(hostRoot, 'src', 'generated', 'repo-manifest.json');
+    if (existsSync(source)) {
+      const info = statSync(source);
       const revision = `${info.mtimeMs}:${info.size}`;
       if (manifestRevision !== revision) {
-        const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+        const manifest = JSON.parse(readFileSync(source, 'utf8')) as {
           authoredContent?: Record<string, string>;
         };
         nodeAssetReferences = [];
@@ -576,7 +577,7 @@ export default defineConfig({
   base: process.env.VITE_BASE_PATH ?? '/',
   root: appRoot,
   envDir: process.env.VITE_ENV_DIR ?? repoRoot,
-  plugins: [manifestPlugin(), hostContentAssetsPlugin(), react()],
+  plugins: [manifestPlugin(), hostContentAssetsPlugin(undefined, sourceManifest), react()],
   build: {
     outDir: buildOutDir,
     emptyOutDir: true,
