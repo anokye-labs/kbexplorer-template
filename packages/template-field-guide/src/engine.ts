@@ -28,6 +28,13 @@ export async function loadGuideGraph(): Promise<KBGraph> {
   const config = createConfig(DEFAULT_CONFIG);
   const env = createEngineEnv();
   const source = new GitHubApiSource(config.source, 'standard', env);
-  const { graph } = await loadKnowledgeBase(source, config, env);
+  const [resolvedConfig, repoData] = await Promise.all([
+    source.resolveConfig(),
+    source.getRepoData(),
+  ]);
+  if (!repoData.repoMetadata) {
+    throw new Error(`Repository metadata could not be loaded for ${config.source.owner}/${config.source.repo}. Check the repository settings and access.`);
+  }
+  const { graph } = await loadKnowledgeBase(source, resolvedConfig, env);
   return graph;
 }

@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test';
-import { performance } from 'node:perf_hooks';
 
 test('loads the guide through the browser Engine and navigates fixture-backed chapters', async ({ page }) => {
   const apiRequest = page.waitForRequest(request =>
@@ -56,16 +55,78 @@ test('title filtering and recovery work with keyboard', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('Could not load');
   await page.getByRole('button', { name: 'Try again' }).focus();
   await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Preparing your guide' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Find your way through the knowledge base.' })).toBeFocused();
   await page.getByLabel('Find a topic').fill('concept');
   await page.getByRole('button', { name: 'A concept' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'A concept' })).toBeFocused();
   await page.goto('/test/fixture.html?state=empty');
   await expect(page.getByText('No chapters yet.')).toBeVisible();
-  await page.getByRole('button', { name: 'Try loading again' }).click();
-  await expect(page.getByLabel('Find a topic')).toBeVisible();
+  await page.getByRole('button', { name: 'Try loading again' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Preparing your guide' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Find your way through the knowledge base.' })).toBeFocused();
   await page.goto('/test/fixture.html?state=loading');
   await expect(page.getByRole('status')).toContainText('Loading');
+});
+
+test('keyboard retry does not steal focus after the user moves elsewhere', async ({ page }) => {
+  await page.goto('/test/fixture.html?state=error');
+  await page.getByRole('button', { name: 'Try again' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Preparing your guide' })).toBeFocused();
+  const skipLink = page.getByRole('link', { name: 'Skip to content' });
+  await skipLink.focus();
+  await expect(page.getByLabel('Find a topic')).toBeVisible();
+  await expect(skipLink).toBeFocused();
+});
+
+test('failed repository retrieval shows an error and retry loads through the Engine adapter', async ({ page }) => {
+  const repositoryApi = '**/repos/anokye-labs/kbexplorer-template**';
+  await page.route(repositoryApi, route => route.fulfill({
+    status: 404,
+    contentType: 'application/json',
+    body: JSON.stringify({ message: 'Not Found' }),
+  }));
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toContainText('Repository metadata could not be loaded');
+  await page.unroute(repositoryApi);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByLabel('Find a topic')).toBeVisible({ timeout: 5000 });
+});
+
+test('keyboard home-link focus outline meets 3:1 non-text contrast', async ({ page }) => {
+  await page.goto('/test/fixture.html');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  const homeLink = page.getByRole('button', { name: 'Guided Field Guide' });
+  await expect(homeLink).toBeFocused();
+
+  const contrast = await homeLink.evaluate(element => {
+    const styles = getComputedStyle(element);
+    const background = getComputedStyle(element.parentElement!).backgroundColor;
+    const luminance = (color: string) => {
+      const channels = color.match(/[\d.]+/g)?.map(Number) ?? [];
+      if (channels.length !== 3) return 0;
+      const [red, green, blue] = channels.map(value => {
+        const channel = value / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    };
+    const outlineLuminance = luminance(styles.outlineColor);
+    const backgroundLuminance = luminance(background);
+    return {
+      ratio: (Math.max(outlineLuminance, backgroundLuminance) + 0.05)
+        / (Math.min(outlineLuminance, backgroundLuminance) + 0.05),
+      style: styles.outlineStyle,
+      width: Number.parseFloat(styles.outlineWidth),
+    };
+  });
+  expect(contrast.style).toBe('solid');
+  expect(contrast.width).toBeGreaterThan(0);
+  expect(contrast.ratio).toBeGreaterThanOrEqual(3);
 });
 
 test('search context returns after opening a topic and the current breadcrumb is identified', async ({ page }) => {
@@ -102,10 +163,10 @@ test('home and chapter layouts match visual baselines', async ({ page }) => {
 });
 
 test('initial chapters become interactive within the 5-second budget', async ({ page }) => {
-  const startedAt = performance.now();
+  const startedAt = Date.now();
   await page.goto('/');
   await expect(page.locator('.chapter-card').first()).toBeVisible({ timeout: 5000 });
-  expect(performance.now() - startedAt, 'first chapter should be visible after loading the configured graph').toBeLessThan(5000);
+  expect(Date.now() - startedAt, 'first chapter should be visible after loading the configured graph').toBeLessThan(5000);
 });
 
 for (const width of [375, 900, 1280]) {

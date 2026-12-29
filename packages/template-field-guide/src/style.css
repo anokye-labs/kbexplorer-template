@@ -51,6 +51,7 @@ button { color: #124f42; }
   font-weight: 700;
   font-size: 1.2rem;
 }
+.home-link:focus-visible { outline-color: #f7f6ef; }
 main { max-width: 70rem; margin: auto; padding: 2rem 6vw 6rem; }
 .breadcrumbs {
   display: flex;

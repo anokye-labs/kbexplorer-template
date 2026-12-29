@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import type { KBNode } from '@anokye-labs/kbexplorer-core';
 import { buildGuideChapters, filterChapters, findChapter, type GuideState } from './guide';
 import { templateDescriptor } from './template';
@@ -15,10 +15,32 @@ export function App({ state = { status: 'unavailable' }, onRetry }: AppProps) {
   const [navigation, setNavigation] = useState(0);
   const [history, setHistory] = useState<{ chapterId: string | null; nodeId: string | null; query: string }[]>([]);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const retryFocusPending = useRef(false);
+  const retryLoadingHeading = useRef<HTMLHeadingElement | null>(null);
 
   useEffect(() => {
     if (navigation > 0) headingRef.current?.focus();
   }, [navigation]);
+
+  useEffect(() => {
+    if (!retryFocusPending.current) return;
+    if (state.status === 'loading') {
+      headingRef.current?.focus();
+      retryLoadingHeading.current = headingRef.current;
+      return;
+    }
+
+    if (document.activeElement === document.body || document.activeElement === retryLoadingHeading.current) {
+      headingRef.current?.focus();
+    }
+    retryFocusPending.current = false;
+    retryLoadingHeading.current = null;
+  }, [state.status]);
+
+  const retry = (event: MouseEvent<HTMLButtonElement>) => {
+    retryFocusPending.current = event.detail === 0;
+    onRetry?.();
+  };
 
   const goHome = () => {
     setChapterId(null);
@@ -92,7 +114,7 @@ export function App({ state = { status: 'unavailable' }, onRetry }: AppProps) {
         )}
         {state.status === 'loading' && <section><h1 ref={headingRef} tabIndex={-1}>Preparing your guide</h1><p role="status">Loading knowledge base…</p></section>}
         {state.status === 'error' && (
-          <section><h1 ref={headingRef} tabIndex={-1}>The guide could not be loaded</h1><p role="alert">{state.message}</p>{onRetry && <button className="primary" type="button" onClick={onRetry}>Try again</button>}</section>
+          <section><h1 ref={headingRef} tabIndex={-1}>The guide could not be loaded</h1><p role="alert">{state.message}</p>{onRetry && <button className="primary" type="button" onClick={retry}>Try again</button>}</section>
         )}
         {state.status === 'ready' && !selectedNode && !chapter && (
           <section className="intro" aria-labelledby="page-title">
@@ -100,7 +122,7 @@ export function App({ state = { status: 'unavailable' }, onRetry }: AppProps) {
             <h1 id="page-title" ref={headingRef} tabIndex={-1}>Find your way through the knowledge base.</h1>
             <p>Start with a chapter, or find a topic and follow its connections at your own pace.</p>
             {chapters.length === 0 ? (
-              <div className="notice"><strong>No chapters yet.</strong> {onRetry ? <button type="button" onClick={onRetry}>Try loading again</button> : 'Return when a guide is available.'}</div>
+              <div className="notice"><strong>No chapters yet.</strong> {onRetry ? <button type="button" onClick={retry}>Try loading again</button> : 'Return when a guide is available.'}</div>
             ) : (
               <>
                 <label htmlFor="topic-search">Find a topic</label>

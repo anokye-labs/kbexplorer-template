@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { KBGraph, KBNode } from '@anokye-labs/kbexplorer-core';
 import { App } from '../src/App';
@@ -23,11 +23,19 @@ const graph: KBGraph = {
 
 export function Fixture() {
   const [scenario, setScenario] = useState(new URLSearchParams(location.search).get('state') ?? 'ready');
+  useEffect(() => {
+    if (scenario !== 'retrying') return;
+    const timer = setTimeout(() => setScenario('ready'), 200);
+    return () => clearTimeout(timer);
+  }, [scenario]);
+
+  const retry = () => setScenario('retrying');
+  if (scenario === 'retrying') return <App state={{ status: 'loading' }} onRetry={retry} />;
   if (scenario === 'error') {
-    return <App state={{ status: 'error', message: 'Could not load the guide.' }} onRetry={() => setScenario('ready')} />;
+    return <App state={{ status: 'error', message: 'Could not load the guide.' }} onRetry={retry} />;
   }
   if (scenario === 'loading') return <App state={{ status: 'loading' }} />;
-  return <App state={{ status: 'ready', graph, ...(scenario === 'empty' ? { chapters: [] } : {}) }} onRetry={() => setScenario('ready')} />;
+  return <App state={{ status: 'ready', graph, ...(scenario === 'empty' ? { chapters: [] } : {}) }} onRetry={retry} />;
 }
 
 createRoot(document.getElementById('root')!).render(<Fixture />);
