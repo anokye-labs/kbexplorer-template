@@ -9,6 +9,7 @@
     "test": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
+    "@anokye-labs/kbexplorer-core": "^0.6.0",
     "@anokye-labs/kbexplorer-template-contracts": "*",
     "react": "^19.2.5",
     "react-dom": "^19.2.5"
