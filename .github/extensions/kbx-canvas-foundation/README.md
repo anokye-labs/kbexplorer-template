@@ -1,6 +1,6 @@
 # KBX Canvas Foundation
 
-This extension is the reusable Stage 1 foundation for Template 4. It is intentionally generic and is not coupled to the repo's current Issue DAG or the engine internals.
+This extension is the self-contained Stage 1 reference implementation for Template 4. It is intentionally generic and is not coupled to the repo's current Issue DAG or the engine internals.
 
 ## Architecture
 
@@ -24,7 +24,7 @@ The canvas authoring contract documents host CSS theme variables including `--ba
 
 Synthetic browser tests do not establish whether a real host injects these variables. Validate embedded injection, visual appearance, and keyboard operation in the target host; the absence of an SDK theme callback does not establish whether CSS injection occurs. Agent-run checks did not directly observe the embedded canvas.
 
-The shell uses native buttons and links for keyboard operation, visible focus indicators, live status announcements, and a narrow-viewport layout. Keep future renderer variants on this shared state/bridge contract rather than coupling them to Issue DAG or engine modules.
+The shell uses native buttons and links for keyboard operation, visible focus indicators, live status announcements, and a narrow-viewport layout. When extending or forking this implementation, keep renderer variants aligned with its generic state/bridge invariants rather than coupling foundation state to Issue DAG or engine modules. This is a design constraint, not a public API for independently loaded extensions.
 
 The Copilot host injects `@microsoft/copilot-sdk/extension` into extension processes.
 Its `joinSession({ canvases: { definitions: [...] } })` contract was verified with
@@ -34,55 +34,59 @@ extension SDK and its `1.0.14` package does not export `@github/copilot-sdk/canv
 This extension requires a host that provides the canvas extension API; running its
 entry point with plain Node and the repository's npm dependencies is not supported.
 
-## Reusable authoring contract
+## Authoring status and current contract
 
-The foundation owns artifact lifecycle and the generic canvas shell; a derived
-variant owns its domain model and presentation. Keep these boundaries when
-adding a variant:
+This directory is a self-contained host extension and reference implementation,
+not a published or workspace library. `extension.mjs` imports its implementation
+through private relative paths and registers one fixed provider. There is no
+public module entry point or variant-registration API. The file map below
+describes the implementation to adapt in a local fork; it is **not** an API that
+another extension can import.
 
-| Foundation contract (reuse) | Variant contract (define separately) |
+Today, a separate extension can use this implementation as a reference and
+maintain its own copy, but that is a fork: it does not receive foundation fixes
+automatically. Do not import `.github/extensions/kbx-canvas-foundation/src/*`
+from another extension and do not claim independent variants share this code.
+If the future DAG must be a separately installed extension, establishing a
+versioned, supported module boundary is a prerequisite implementation decision,
+not a capability provided by this documentation.
+
+The current state contract is deliberately small:
+
+- Artifact identity and panel routing are separate: `artifactId` is durable;
+  `instanceId` is panel-scoped and transient.
+- State contains `items` (`id`, `title`, `description`, `status`, `url`),
+  `links` (`id`, `label`, `href`), and top-level `metadata`.
+- `normalizeItem()` emits only the listed item fields.
+  `createFoundationState()` and `mergeState()` also rebuild a fixed top-level
+  shape. Unknown item fields and unknown top-level fields are therefore not a
+  supported way to persist variant data.
+- `metadata` is an open object at the foundation boundary; the foundation does
+  not define or validate domain-specific keys inside it. A variant must own and
+  validate its metadata schema.
+- The provider currently offers only `set_state`, `append_item`, `set_theme`,
+  and `append_link`. It has no generic action-registration hook and the
+  foundation defines no edge or issue semantics.
+
+### Internal implementation map
+
+| File | Responsibility when adapting this local implementation |
 |---|---|
-| `artifactId` is the durable identity; panel `instanceId` is transient routing state. | Domain entities, relationships, and their meaning. |
-| Per-session persistence, schema/version checks, revisions, and rehydration. | Variant-specific fields, migration rules, and validation. |
-| Schema-validated provider actions and state publication to the bridge. | Actions and controls that operate on the variant's domain model. |
-| Loopback bridge, SSE updates, theme/status handling, and accessible shell. | The graph layout, edge rendering, filters, and other domain presentation. |
+| `extension.mjs` | Host registration and wiring the single provider, bridge, and store. |
+| `src/contracts.mjs` | Fixed foundation state shape, normalization, and the four generic action schemas. |
+| `src/provider.mjs` | Fixed provider lifecycle and action dispatch. |
+| `src/store.mjs` | Session-scoped persistence, core-state validation, and rehydration. |
+| `src/http-server.mjs` | Loopback bridge, state reads, and SSE publication. |
+| `src/renderer.mjs` | Accessible generic shell, theme/status handling, and item/link presentation. |
+| `fixtures/` and tests | Durable examples and contract, reload, action, and rendering coverage. |
 
-The current generic state has `items` (`id`, `title`, `description`, `status`,
-`url`), `links` (`id`, `label`, `href`), and an open `metadata` object. It does
-**not** define DAG edges or issue semantics. A graph variant must define and
-validate its own versioned relationship data, persisted under the same durable
-artifact identity; it must not make the foundation's item or action contract
-issue-aware.
-
-### Extension map and authoring sequence
-
-| File | Reuse or extend |
-|---|---|
-| `extension.mjs` | Entry point and host canvas registration. |
-| `src/contracts.mjs` | Shared normalization, state version/revision, and generic action schemas. Put domain validation in the variant contract, not here. |
-| `src/provider.mjs` | Provider lifecycle and action dispatch. Add variant actions in the variant provider and validate before mutation. |
-| `src/store.mjs` | Session-scoped durable storage and rehydration. Keep artifact identity and corruption/error behavior intact. |
-| `src/http-server.mjs` | Loopback bridge, state reads, and SSE publication. Reuse rather than create a parallel refresh channel. |
-| `src/renderer.mjs` | Shared accessible shell and generic item/link presentation. A variant may supply its own domain view without changing persistence semantics. |
-| `fixtures/` and tests | Seed durable examples and prove contract, reload, action, and rendering behavior. |
-
-For a new variant:
-
-1. Keep the foundation independent; put domain-specific provider, schema, and
-   renderer behavior in the variant.
-2. Define stable domain IDs, relationship direction, status meanings, metadata,
-   and URL behavior. Version any variant-specific persisted relationship data.
-3. Validate variant actions and state before writing. Retain the same
-   `artifactId`; never use a panel `instanceId` as a record key.
-4. Publish successful changes through the shared bridge so open panels receive
-   live updates, and verify state rehydrates after reload.
-5. Add focused contract and browser coverage for multiple panel instances,
-   invalid input, persistence, links, keyboard access, and responsive layout.
-
-Do not reach into the foundation's private `src/` files through relative imports
-from another extension. If a separate extension cannot consume a shared seam
-through its supported module boundary, establish that boundary explicitly
-instead of coupling the variant to implementation details.
+When adapting the implementation in a local fork, keep domain schemas,
+relationships, and rendering separate from the generic state helpers; add and
+validate domain-specific actions in that fork's provider; and retain the
+artifact/revision/persistence and bridge lifecycle invariants. Test invalid
+input, reloads, multiple panel instances, links, keyboard operation, and
+responsive layout. This guidance describes how the current extension is
+structured; it does not create a shared module boundary.
 
 ## Future DAG variant work item
 
@@ -90,31 +94,52 @@ instead of coupling the variant to implementation details.
 
 This is a future implementation and migration task. The current foundation is
 not the DAG replacement, and this documentation does not claim that migration
-has happened.
+has happened. The repository contains no legacy Issue DAG source schema or
+export, so extra legacy metadata keys cannot be named from this codebase. The
+migration implementation must inventory them from its actual source before
+cutover.
 
 Acceptance criteria:
 
+- Before implementation, produce a field-mapping inventory from the legacy
+  source. At minimum, map stable item ID to `items[].id`, display title to
+  `items[].title`, description to `items[].description`, status to
+  `items[].status`, and canonical item URL to `items[].url`. Explicitly map
+  every additional source field; preserve its name and value under a
+  versioned variant metadata envelope or document an approved disposition.
+  Record each source field's name, source location, target field, and any
+  conversion. Enumerate every legacy status value and its target status.
+  No source field may be silently dropped.
 - The new variant uses stable item IDs and a versioned, durable relationship
   model keyed to the existing `artifactId`; it persists prerequisite-to-dependent
-  edges without changing the generic foundation contract.
+  edges without changing the generic foundation contract. One target shape for
+  the migration is `metadata.dagV1.edges`, with each edge represented by
+  `{ prerequisiteId, dependentId }`; validate this shape in variant-owned code.
+- Because foundation normalization discards item-level extra fields, preserve
+  any legacy per-item metadata in a variant-owned map keyed by the stable item
+  ID (for example `metadata.dagV1.itemMetadataById[id]`), not as unrecognized
+  properties on `items[]`.
 - Each edge has an unambiguous `prerequisite -> dependent` direction, is rendered
   clearly, and appears in open panels after SSE or equivalent live refresh.
 - Items preserve the `blocked`, `active`, and `done` states, explicit safe URLs,
-  and the metadata needed by the current Issue DAG workflow.
+  and the complete metadata inventory from the legacy workflow.
 - On reload, the same artifact rehydrates with every item, edge, status, URL,
   and metadata value intact; opening another panel does not create a duplicate
   artifact.
 - Before cutover, migration-parity checks compare the legacy and new DAG by
-  stable item IDs, directed edge pairs, statuses, URLs, and required metadata.
-  The checks report missing, extra, or changed records; they must pass on a
-  representative fixture and the live migration input.
+  stable item IDs, directed edge pairs, statuses, URLs, and every field in the
+  mapping inventory. The checks report missing, extra, or changed records; they
+  must pass on a representative fixture and the live migration input.
 - Keep the historical Issue DAG available as a comparison/reference until
   parity is verified; do not disable or remove it as part of the migration
   implementation.
 - The variant supports keyboard focus and operation, safe explicit links, and
   responsive layout without pixel-based sizing.
-- Domain behavior remains in the variant; the foundation stays reusable and
-  decoupled from the coordinator's session/DAG shell and engine internals.
+- Domain behavior remains variant-owned; foundation contracts stay generic and
+  decoupled from the coordinator's session/DAG shell and engine internals. If
+  the variant is to share foundation code rather than fork it, the work item
+  must first deliver and test a supported public module boundary; do not import
+  the current private source files directly.
 
 ## Validation path
 
