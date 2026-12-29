@@ -51,6 +51,32 @@ const refreshRef = refreshArg?.split('=')[1] || 'HEAD';
 const worktreeMode = process.argv.includes('--worktree');
 if (refresh && worktreeMode) throw new Error('[vr-manifest] --worktree cannot be combined with --refresh-repo-fixture');
 
+function resolveContentPath() {
+  if (!worktreeMode) return 'content';
+  if (process.env.VITE_KB_PATH) return process.env.VITE_KB_PATH;
+  let envFile = '';
+  try {
+    envFile = readFileSync(join(root, '.env.kbx'), 'utf8');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  for (const line of envFile.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const separator = trimmed.indexOf('=');
+    if (separator < 0 || trimmed.slice(0, separator).trim() !== 'VITE_KB_PATH') continue;
+    let value = trimmed.slice(separator + 1).trim();
+    if ((value.startsWith('"') && value.endsWith('"')) ||
+        (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    if (value) return value;
+  }
+  return 'content';
+}
+
+const contentPath = resolveContentPath();
+
 // content/ is the knowledge base under test; everything else is pinned.
 const normalize = (p) => {
   const normalized = posix.normalize(p.replaceAll('\\', '/')).replace(/\/$/, '');
@@ -337,17 +363,17 @@ try {
     }
   }
   const augmentFrom = new GitHubApiSource(
-    { owner: 'anokye-labs', repo: 'kbexplorer-template', path: 'content', branch: 'main' },
+    { owner: 'anokye-labs', repo: 'kbexplorer-template', path: contentPath, branch: 'main' },
     'full',
     { VITE_GH_API_BASE: base, GITHUB_TOKEN: 'vr-twin' },
   );
   const pin = worktreeMode ? null : refresh ? pinFromGit() : pinFromFixture();
-  const configSource = new PinnedSource(root, { contentPath: 'content' }, pin, worktreeMode);
+  const configSource = new PinnedSource(root, { contentPath }, pin, worktreeMode);
   const configRaw = await configSource.readConfigRaw();
   const selectedModelPath = contentModelPath(configRaw);
   const source = new PinnedSource(
     root,
-    { contentPath: 'content', contentModelPath: selectedModelPath },
+    { contentPath, contentModelPath: selectedModelPath },
     pin,
     worktreeMode,
   );

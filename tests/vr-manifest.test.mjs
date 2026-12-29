@@ -335,6 +335,33 @@ describe('visual regression manifest fixture isolation', () => {
     expect(result.issues.length).toBeGreaterThan(0);
   });
 
+  it('uses .env.kbx content path in worktree mode', async () => {
+    await fixture();
+    await writeFile(join(dir, '.env.kbx'), 'VITE_KB_PATH=docs\n');
+    await mkdir(join(dir, 'docs/descriptors'), { recursive: true });
+    await writeFile(join(dir, 'docs/config.yaml'), 'structuredContent:\n  path: docs/descriptors\n');
+    await writeFile(join(dir, 'docs/descriptors/local.yaml'), 'id: local\n');
+
+    await run({}, ['--worktree']);
+    const result = await manifest();
+    expect(result.configRaw).toContain('path: docs/descriptors');
+    expect(result.contentModel.root).toBe('docs/descriptors');
+    expect(Object.values(result.contentModel.files)).toContain('id: local\n');
+  });
+
+  it('prefers VITE_KB_PATH over .env.kbx in worktree mode', async () => {
+    await fixture();
+    await writeFile(join(dir, '.env.kbx'), 'VITE_KB_PATH=other\n');
+    await mkdir(join(dir, 'docs/descriptors'), { recursive: true });
+    await writeFile(join(dir, 'docs/config.yaml'), 'structuredContent:\n  path: docs/descriptors\n');
+    await writeFile(join(dir, 'docs/descriptors/local.yaml'), 'id: local\n');
+
+    await run({ VITE_KB_PATH: 'docs' }, ['--worktree']);
+    const result = await manifest();
+    expect(result.configRaw).toContain('path: docs/descriptors');
+    expect(result.contentModel.root).toBe('docs/descriptors');
+  });
+
   it('checks pinned content-model keys only for the configured model directory', async () => {
     await fixture({ 'content-model/stale.yaml': 'id: stale\n' });
     await mkdir(join(dir, 'content/descriptors'), { recursive: true });

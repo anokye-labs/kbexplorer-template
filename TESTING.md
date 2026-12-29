@@ -274,7 +274,9 @@ boots its own Playwright/Chromium session.
 rendered graph properties. It uses the pinned repository fixture and static
 GitHub twin by default, with `content/` read live. Pass `--worktree` to use the
 current checkout with the static twin, or `--live-github` to opt into live
-GitHub augmentation.
+GitHub augmentation. In `--worktree` mode, the content path follows the CLI
+resolution order: `VITE_KB_PATH`, `.env.kbx`, then `content/`. Pinned fixture
+captures always use `content/`.
 
 **Where it runs:** Nightly at **05:15 UTC** (`visual-regression.yml` schedule)
 and on-demand via `workflow_dispatch`. Never on the PR gate.
