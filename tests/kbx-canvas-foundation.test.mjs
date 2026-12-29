@@ -47,9 +47,38 @@ describe('kbx canvas foundation', () => {
     });
 
     const readyState = applyAction(errorState, 'set_state', { status: 'ready' });
-
     expect(readyState.status).toBe('ready');
     expect(readyState.message).toBe('');
+  });
+
+  it('merges set_state but replaces omitted fields and metadata with replace_state', async () => {
+    const stateStore = new Map();
+    const provider = createCanvasProvider({ bridge: { port: 3000 }, stateStore });
+    await provider.open({ instanceId: 'one', input: {
+      artifactId: 'replace', title: 'Original', theme: 'light',
+      items: [{ id: 'one', title: 'One' }], metadata: { old: 1, keep: 2 },
+    } });
+    const merge = provider.actions.find(action => action.name === 'set_state');
+    expect(merge.description).toMatch(/merge/i);
+    const merged = await merge.handler({ instanceId: 'one', input: { metadata: { keep: 3 } } });
+    expect(merged.state).toMatchObject({ title: 'Original', theme: 'light', metadata: { old: 1, keep: 3 } });
+    expect(merged.state.items).toHaveLength(1);
+    const replace = provider.actions.find(action => action.name === 'replace_state');
+    const replaced = await replace.handler({ instanceId: 'one', input: { metadata: { keep: 4 } } });
+    expect(replaced.state).toMatchObject({
+      artifactId: 'replace', title: 'KBX Canvas', theme: 'dark', items: [],
+      links: [], metadata: { keep: 4 }, revision: 2,
+    });
+  });
+
+  it('preserves duplicate generic item identities without affecting separate artifacts', async () => {
+    const stateStore = new Map();
+    const provider = createCanvasProvider({ bridge: { port: 3000 }, stateStore });
+    await provider.open({ instanceId: 'one', input: { artifactId: 'one', items: [{ id: 'same', title: 'One' }] } });
+    await provider.open({ instanceId: 'two', input: { artifactId: 'two', items: [{ id: 'same', title: 'Other' }] } });
+    const result = await provider.invoke({ artifactId: 'one', action: 'append_item', payload: { id: ' same ', title: 'Two' } });
+    expect(result.state.items.map(item => item.id)).toEqual(['same', 'same']);
+    expect(stateStore.get('two').items).toHaveLength(1);
   });
 
   it('rejects malformed payloads for action schemas', () => {
@@ -511,6 +540,7 @@ describe('kbx canvas foundation', () => {
       headers,
       body: JSON.stringify({ action: 'append_item', payload: { status: 'done' } }),
     });
+
     expect(invalidUpdateResponse.status).toBe(400);
 
     const validUpdateResponse = await fetch(`http://127.0.0.1:${bridge.port}/api/canvas/demo-canvas`, {
@@ -526,6 +556,35 @@ describe('kbx canvas foundation', () => {
     const state = await validUpdateResponse.json();
     expect(state.items).toHaveLength(2);
     await bridge.close();
+  });
+
+  it('preserves UTF-8 characters split across HTTP request chunks', async () => {
+    const stateStore = new Map();
+    const bridge = await createBridge({ stateStore });
+    try {
+      const origin = `http://127.0.0.1:${bridge.port}`;
+      const body = Buffer.from(JSON.stringify({ action: 'append_item', payload: { title: '日本語 café' } }));
+      const split = body.indexOf(Buffer.from('本')) + 1;
+      const response = await new Promise((resolve, reject) => {
+        const req = request(`${origin}/api/canvas/unicode`, {
+          method: 'POST',
+          headers: { origin, 'content-type': 'application/json', 'x-kbx-canvas-token': bridge.capability },
+        }, res => {
+          let data = '';
+          res.setEncoding('utf8');
+          res.on('data', chunk => { data += chunk; });
+          res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(data) }));
+        });
+        req.on('error', reject);
+        req.write(body.subarray(0, split));
+        setTimeout(() => req.end(body.subarray(split)), 30);
+      });
+      expect(response.status).toBe(200);
+      expect(response.body.items[0].title).toBe('日本語 café');
+      expect(stateStore.get('unicode').items[0].title).toBe('日本語 café');
+    } finally {
+      await bridge.close();
+    }
   });
 
   it('reports storage failures without publishing or changing canvas state', async () => {

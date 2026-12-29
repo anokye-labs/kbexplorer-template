@@ -18,7 +18,7 @@ function isSafeHref(value) {
   }
 }
 
-export function renderCanvasDocument(state) {
+export function renderCanvasDocument(state, { variant = false } = {}) {
   const normalizedTheme = normalizeTheme(state && state.theme ? state.theme : 'dark');
   const items = Array.isArray(state && state.items) ? state.items : [];
   const links = Array.isArray(state && state.links) ? state.links : [];
@@ -31,7 +31,7 @@ export function renderCanvasDocument(state) {
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>${escapeHtml(state && state.title ? state.title : 'KBX canvas')}</title>
     <style>
-      :root {
+      :where(:root) {
         color-scheme: light dark;
         --bg: #0b0d12;
         --panel: #171b22;
@@ -92,15 +92,37 @@ export function renderCanvasDocument(state) {
         margin: 0;
         min-height: 100%;
         min-width: 100%;
-        background: var(--bg);
-        color: var(--text);
-        font-family: "Segoe UI", sans-serif;
       }
 
       body {
+        --canvas-bg: var(--bg);
+        --canvas-panel: var(--panel);
+        --canvas-panel-alt: var(--panel-alt);
+        --canvas-text: var(--text);
+        --canvas-muted: var(--muted);
+        --canvas-border: var(--border);
+        --canvas-focus: var(--accent);
+        --canvas-link: var(--accent);
+        --canvas-error: var(--error);
+        --canvas-success: var(--success);
         min-height: 100vh;
         padding: 1rem;
-        background: var(--bg);
+        background: var(--canvas-bg);
+        color: var(--canvas-text);
+        font-family: var(--font-sans, "Segoe UI", sans-serif);
+      }
+
+      body[data-host-theme] {
+        --canvas-bg: var(--background-color-default);
+        --canvas-panel: var(--background-color-default);
+        --canvas-panel-alt: var(--background-color-default);
+        --canvas-text: var(--text-color-default);
+        --canvas-muted: var(--text-color-muted, var(--text-color-default));
+        --canvas-border: var(--border-color-default, var(--text-color-default));
+        --canvas-focus: var(--color-focus-outline, var(--text-color-default));
+        --canvas-link: var(--text-color-default);
+        --canvas-error: var(--text-color-default);
+        --canvas-success: var(--text-color-default);
       }
 
       .shell {
@@ -111,8 +133,8 @@ export function renderCanvasDocument(state) {
       }
 
       .card {
-        background: var(--panel);
-        border: 1px solid var(--border);
+        background: var(--canvas-panel);
+        border: 1px solid var(--canvas-border);
         border-radius: 0.75rem;
         box-shadow: 0 0.5rem 1rem var(--shadow);
       }
@@ -138,9 +160,9 @@ export function renderCanvasDocument(state) {
 
       button {
         appearance: none;
-        border: 1px solid var(--border);
-        background: var(--panel-alt);
-        color: var(--text);
+        border: 1px solid var(--canvas-border);
+        background: var(--canvas-panel-alt);
+        color: var(--canvas-text);
         border-radius: 0.5rem;
         padding: 0.65rem 0.9rem;
         font: inherit;
@@ -149,9 +171,13 @@ export function renderCanvasDocument(state) {
 
       button:focus-visible,
       a:focus-visible {
-        outline: 0.125rem solid var(--accent);
+        outline: 0.125rem solid var(--canvas-focus);
         outline-offset: 0.125rem;
       }
+
+      button:disabled { cursor: not-allowed; }
+
+      .theme-notice { color: var(--canvas-muted); }
 
       .content {
         display: grid;
@@ -165,14 +191,14 @@ export function renderCanvasDocument(state) {
         gap: 0.5rem;
         border-radius: 100vmax;
         padding: 0.35rem 0.7rem;
-        border: 1px solid var(--border);
-        background: var(--panel-alt);
-        color: var(--muted);
+        border: 1px solid var(--canvas-border);
+        background: var(--canvas-panel-alt);
+        color: var(--canvas-muted);
         font-size: 0.9rem;
       }
 
-      .status[data-severity='error'] { color: var(--error); }
-      .status[data-severity='success'] { color: var(--success); }
+      .status[data-severity='error'] { color: var(--canvas-error); }
+      .status[data-severity='success'] { color: var(--canvas-success); }
 
       .section {
         display: grid;
@@ -194,8 +220,8 @@ export function renderCanvasDocument(state) {
 
       .item,
       .link {
-        background: var(--panel-alt);
-        border: 1px solid var(--border);
+        background: var(--canvas-panel-alt);
+        border: 1px solid var(--canvas-border);
         border-radius: 0.65rem;
         padding: 0.8rem 0.9rem;
       }
@@ -212,27 +238,25 @@ export function renderCanvasDocument(state) {
         padding: 0.2rem 0.5rem;
         border-radius: 100vmax;
         font-size: 0.74rem;
-        border: 1px solid var(--border);
+        border: 1px solid var(--canvas-border);
         background: rgba(255,255,255,0.04);
       }
 
       .muted {
-        color: var(--muted);
+        color: var(--canvas-muted);
       }
 
       a {
-        color: var(--accent);
-        text-decoration: none;
+        color: var(--canvas-link);
+        text-decoration: underline;
       }
 
-      a:hover { text-decoration: underline; }
-
       .placeholder {
-        background: var(--panel-alt);
-        border: 1px dashed var(--border);
+        background: var(--canvas-panel-alt);
+        border: 1px dashed var(--canvas-border);
         border-radius: 0.75rem;
         padding: 1rem;
-        color: var(--muted);
+        color: var(--canvas-muted);
       }
 
       [hidden] { display: none !important; }
@@ -261,7 +285,8 @@ export function renderCanvasDocument(state) {
         </div>
         <div class="actions">
           <button id="themeToggle" type="button" aria-label="Toggle theme">Toggle theme</button>
-          <button id="addItem" type="button" aria-label="Add sample item">Add sample item</button>
+          <span id="themeNotice" class="theme-notice" hidden>Theme follows the host.</span>
+          <button id="addItem" type="button" aria-label="Add sample item"${variant ? ' hidden' : ''}>Add sample item</button>
         </div>
       </header>
 
@@ -272,6 +297,8 @@ export function renderCanvasDocument(state) {
 
         <div id="shell" class="section" aria-busy="true" hidden>
           <div id="stateBadge" class="status" data-severity="${status === 'error' ? 'error' : 'success'}" role="status" aria-live="polite">${escapeHtml(status)}</div>
+          <div id="variantContent"${variant ? '' : ' hidden'}></div>
+          <div id="genericContent" class="section"${variant ? ' hidden' : ''}>
           <div class="section">
             <h2>Items</h2>
             <ul id="items" aria-label="Canvas items"></ul>
@@ -279,6 +306,7 @@ export function renderCanvasDocument(state) {
           <div class="section">
             <h2>Links</h2>
             <ul id="links" aria-label="Canvas links"></ul>
+          </div>
           </div>
         </div>
       </div>
@@ -294,8 +322,12 @@ export function renderCanvasDocument(state) {
       const itemListEl = document.getElementById('items');
       const linkListEl = document.getElementById('links');
       const themeToggle = document.getElementById('themeToggle');
+      const themeNotice = document.getElementById('themeNotice');
       const addItemButton = document.getElementById('addItem');
       const titleEl = document.querySelector('.title');
+      const variantContent = document.getElementById('variantContent');
+      const hasVariant = ${variant};
+      let variantRenderer;
       const params = new URLSearchParams(window.location.search);
       const artifactId = params.get('artifactId') || root.dataset.artifactId;
       const capability = params.get('capability');
@@ -303,6 +335,35 @@ export function renderCanvasDocument(state) {
       const renderStatuses = ['loading', 'ready', 'empty', 'error'];
       let renderedRevision = -1;
       let renderCount = 0;
+      let themeSaving = false;
+
+      function updateThemeControl() {
+        const hostStyle = getComputedStyle(root);
+        const hasHostTheme = Boolean(
+          hostStyle.getPropertyValue('--background-color-default').trim() &&
+          hostStyle.getPropertyValue('--text-color-default').trim()
+        );
+        if (root.hasAttribute('data-host-theme') !== hasHostTheme) {
+          root.toggleAttribute('data-host-theme', hasHostTheme);
+        }
+        themeToggle.disabled = themeSaving || hasHostTheme;
+        themeNotice.hidden = !hasHostTheme;
+      }
+
+      const themeObserver = new MutationObserver(updateThemeControl);
+      themeObserver.observe(document.documentElement, { attributes: true });
+      themeObserver.observe(root, { attributes: true });
+      themeObserver.observe(document.head, { attributes: true, childList: true, characterData: true, subtree: true });
+      document.head.addEventListener('load', updateThemeControl, true);
+      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', updateThemeControl);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) updateThemeControl();
+      });
+      // CSSOM changes do not emit mutation events.
+      window.setInterval(() => {
+        if (!document.hidden) updateThemeControl();
+      }, 1000);
+      updateThemeControl();
 
       function isSafeHref(value) {
         if (typeof value !== 'string' || value.trim().length === 0) {
@@ -320,6 +381,20 @@ export function renderCanvasDocument(state) {
         } catch {
           return false;
         }
+      }
+
+      function createSafeLink(href, label) {
+        const anchor = document.createElement('a');
+        if (isSafeHref(href)) {
+          anchor.href = href;
+          anchor.rel = 'noreferrer noopener';
+        } else {
+          anchor.href = '#';
+          anchor.setAttribute('aria-disabled', 'true');
+          anchor.setAttribute('data-invalid', 'true');
+        }
+        anchor.textContent = label;
+        return anchor;
       }
 
       function renderState(state) {
@@ -353,12 +428,22 @@ export function renderCanvasDocument(state) {
         emptyEl.textContent = message || 'No items are currently available for this KBX canvas.';
         loadingEl.hidden = status !== 'loading';
         errorEl.hidden = status !== 'error';
-        emptyEl.hidden = status !== 'empty' && !(status === 'ready' && items.length === 0);
+        emptyEl.hidden = status !== 'empty' && !(status === 'ready' && items.length === 0 && !hasVariant);
         shellEl.hidden = status !== 'ready' && status !== 'empty';
         stateBadge.textContent = status === 'ready' && message ? message : status;
         stateBadge.dataset.severity = status === 'error' ? 'error' : status === 'ready' ? 'success' : '';
 
         if (status === 'loading' || status === 'error') {
+          return;
+        }
+
+        if (hasVariant) {
+          variantContent.replaceChildren();
+          try {
+            variantRenderer.render(state, variantContent, { createSafeLink, sendAction });
+          } catch {
+            showError('Unable to render this canvas variant.');
+          }
           return;
         }
 
@@ -491,14 +576,16 @@ export function renderCanvasDocument(state) {
 
       themeToggle.addEventListener('click', async () => {
         if (themeToggle.disabled) return;
-        themeToggle.disabled = true;
+        themeSaving = true;
+        updateThemeControl();
         const current = root.dataset.theme || 'dark';
         const index = themeCycle.indexOf(current);
         const next = themeCycle[(index + 1) % themeCycle.length];
         try {
           await sendAction('set_theme', { theme: next });
         } finally {
-          themeToggle.disabled = false;
+          themeSaving = false;
+          updateThemeControl();
         }
       });
 
@@ -562,9 +649,19 @@ export function renderCanvasDocument(state) {
         });
       }
 
-      connectEventStream();
-
-      loadState();
+      if (hasVariant) {
+        try {
+          variantRenderer = await import('/variant-renderer.mjs?capability=' + encodeURIComponent(capability));
+          if (typeof variantRenderer.render !== 'function') throw new Error('Missing render function');
+        } catch {
+          variantRenderer = null;
+          showError('Unable to load the canvas variant renderer.');
+        }
+      }
+      if (!hasVariant || variantRenderer) {
+        connectEventStream();
+        loadState();
+      }
     </script>
   </body>
 </html>`;
