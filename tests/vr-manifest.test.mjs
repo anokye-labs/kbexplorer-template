@@ -12,6 +12,19 @@ const root = resolve(import.meta.dirname, '..');
 let dir;
 let server;
 
+function cleanGitEnv(env = process.env) {
+  const clean = { ...env };
+  for (const key of [
+    'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
+    'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_CEILING_DIRECTORIES',
+  ]) delete clean[key];
+  return clean;
+}
+
+async function execGit(args, options = {}) {
+  return exec('git', args, { ...options, env: cleanGitEnv(options.env) });
+}
+
 async function listen(handler = (_req, res) => res.end('OK')) {
   const instance = createServer(handler);
   await new Promise((resolve) => instance.listen(0, resolve));
@@ -23,7 +36,7 @@ async function run(env = {}, args = []) {
   const port = available.address().port;
   if (!server) await new Promise((resolve) => available.close(resolve));
   return exec(process.execPath, [join(dir, 'scripts/vr-manifest.mjs'), ...args], {
-    env: { ...process.env, VR_TWIN_PORT: String(port), ...env },
+    env: { ...cleanGitEnv(), VR_TWIN_PORT: String(port), ...env },
     timeout: 15000,
   });
 }
@@ -127,16 +140,16 @@ describe('visual regression manifest fixture isolation', () => {
   });
 
   it.each(['missing', 'yml'])('refreshes the fixture with %s maps from git', async (kind) => {
-    await exec('git', ['init', '-q'], { cwd: dir });
-    await exec('git', ['config', 'commit.gpgsign', 'true'], { cwd: dir });
+    await execGit(['init', '-q'], { cwd: dir });
+    await execGit(['config', 'commit.gpgsign', 'true'], { cwd: dir });
     await mkdir(join(dir, '.git/hooks'), { recursive: true });
     await writeFile(join(dir, '.git/hooks/pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
     if (kind === 'yml') {
       await writeFile(join(dir, 'nodemap.yml'), 'nodes: []');
       await writeFile(join(dir, 'structured-node-map.yml'), 'nodes: []');
-      await exec('git', ['add', 'nodemap.yml', 'structured-node-map.yml'], { cwd: dir });
+      await execGit(['add', 'nodemap.yml', 'structured-node-map.yml'], { cwd: dir });
     }
-    await exec('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+    await execGit(['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
       '-c', 'commit.gpgsign=false', '-c', `core.hooksPath=${join(dir, 'empty-hooks')}`,
       'commit', '-q', '--allow-empty', '-m', 'fixture'], { cwd: dir });
     await run({}, ['--refresh-repo-fixture']);
@@ -162,13 +175,13 @@ describe('visual regression manifest fixture isolation', () => {
   });
 
   it('refreshes and reuses fixture ordering across locales', async () => {
-    await exec('git', ['init', '-q'], { cwd: dir });
+    await execGit(['init', '-q'], { cwd: dir });
     await mkdir(join(dir, 'docs'));
     await writeFile(join(dir, 'docs/CHANGELOG.md'), 'changes');
     await writeFile(join(dir, 'docs/cat.md'), 'cat');
     await writeFile(join(dir, 'nodemap.yaml'), 'nodes:\n  - id: docs\n    directory: docs\n');
-    await exec('git', ['add', 'docs', 'nodemap.yaml'], { cwd: dir });
-    await exec('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+    await execGit(['add', 'docs', 'nodemap.yaml'], { cwd: dir });
+    await execGit(['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
       '-c', 'commit.gpgsign=false', '-c', `core.hooksPath=${join(dir, 'empty-hooks')}`,
       'commit', '-q', '-m', 'fixture'], { cwd: dir });
     await run({ LC_ALL: 'cs_CZ.UTF-8' }, ['--refresh-repo-fixture']);
@@ -212,11 +225,11 @@ describe('visual regression manifest fixture isolation', () => {
   });
 
   it('refreshes explicit tracked dotfiles excluded from the walk', async () => {
-    await exec('git', ['init', '-q'], { cwd: dir });
+    await execGit(['init', '-q'], { cwd: dir });
     await writeFile(join(dir, '.gitignore'), 'ignored\n');
     await writeFile(join(dir, 'nodemap.yaml'), 'nodes:\n  - id: ignored\n    file: .gitignore\n');
-    await exec('git', ['add', '-f', '.gitignore', 'nodemap.yaml'], { cwd: dir });
-    await exec('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+    await execGit(['add', '-f', '.gitignore', 'nodemap.yaml'], { cwd: dir });
+    await execGit(['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
       '-c', 'commit.gpgsign=false', '-c', `core.hooksPath=${join(dir, 'empty-hooks')}`,
       'commit', '-q', '-m', 'fixture'], { cwd: dir });
     await run({}, ['--refresh-repo-fixture']);

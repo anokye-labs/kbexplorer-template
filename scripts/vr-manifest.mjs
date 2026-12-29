@@ -32,7 +32,7 @@
  */
 
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildManifest, FileSystemSource, GitHubApiSource } from '@anokye-labs/kbexplorer-engine/sources';
@@ -102,6 +102,7 @@ class PinnedSource extends FileSystemSource {
 /** Live content/ entries, with FileSystemSource.walk()'s skip rules. */
 function walkContent() {
   const out = [{ path: 'content', type: 'tree' }];
+  if (!existsSync(join(root, 'content'))) return out;
   const visit = (rel) => {
     for (const entry of readdirSync(join(root, rel), { withFileTypes: true })) {
       if (entry.name.startsWith('.')) continue;
@@ -142,12 +143,20 @@ function checkPin(manifest, pin) {
     list.map((entry) => ({ ...entry, path: normalize(entry.path) })),
     pin.listDir(normalize(dir)),
   );
+  const emittedStructuralKeys = Object.keys(manifest.structuralFiles ?? {}).map(normalize).sort();
+  const emittedContentModelKeys = Object.keys(model?.files ?? {})
+    .map((p) => normalize(`${model.root}/${p}`))
+    .sort();
+  const pinnedStructuralMismatch = pin.pinnedKeys &&
+    (!same(emittedStructuralKeys, [...pin.pinnedKeys.structuralFiles ?? []].map(normalize).sort()) ||
+      !same(emittedContentModelKeys, [...pin.pinnedKeys.contentModelFiles ?? []].map(normalize).sort()));
   const off = [
     !same(tree, pin.tree) && 'tree',
     (Object.entries(reads).some(([p, text]) => !isLive(p) && pin.readFile(normalize(p)) !== text) ||
       !mapMatches('nodemap', manifest.nodemapRaw) ||
       !mapMatches('structured-node-map', manifest.structuredNodeMapRaw) ||
       (theme && !isLive(theme) && (pin.readFile(theme) || null) !== (manifest.themeFileRaw ?? null))) && 'file reads',
+    (pinnedStructuralMismatch && 'structural/content-model keys'),
     ((!refresh && (!keysMatch(manifest.nodemapFiles, pin.nodemapKeys?.files) ||
       !keysMatch(manifest.nodemapDirs, pin.nodemapKeys?.dirs))) ||
       Object.entries(manifest.nodemapDirs ?? {}).some(([d, list]) => !isLive(d) && !listMatches(d, list))) && 'nodemap entries',
@@ -160,7 +169,18 @@ function checkPin(manifest, pin) {
   }
 }
 
-const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf-8', maxBuffer: 64 << 20 });
+function cleanGitEnv() {
+  const env = { ...process.env };
+  for (const key of [
+    'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
+    'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_CEILING_DIRECTORIES',
+  ]) delete env[key];
+  return env;
+}
+
+const git = (...args) => execFileSync('git', args, {
+  cwd: root, encoding: 'utf-8', maxBuffer: 64 << 20, env: cleanGitEnv(),
+});
 
 /** Pin from the tracked files at refreshRef, recording what the manifest reads. */
 function pinFromGit() {
@@ -208,6 +228,7 @@ function pinFromFixture() {
   return {
     tree: fx.tree,
     nodemapKeys: fx.nodemapKeys,
+    pinnedKeys: fx.pinnedKeys,
     readFile: (p) => fx.files[p] ?? null,
     listDir: (dir) => fx.dirs[dir] ?? [],
   };
@@ -247,12 +268,16 @@ function waitForTwin() {
 
 try {
   await waitForTwin();
-  for (const endpoint of ['', '/issues', '/pulls', '/commits', '/branches', '/releases']) {
+  for (const endpoint of ['', '/issues', '/pulls', '/commits', '/branches', '/releases', '/languages']) {
     const url = `${base}/repos/anokye-labs/kbexplorer-template${endpoint}`;
     const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
     if (!response.ok) throw new Error(`[vr-manifest] twin endpoint ${endpoint || '/repo'} returned ${response.status}`);
     const data = await response.json();
-    if (endpoint ? !Array.isArray(data) : !data || typeof data !== 'object' || Array.isArray(data)) {
+    if (endpoint === '/languages' || !endpoint) {
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        throw new Error(`[vr-manifest] invalid twin response from ${endpoint || '/repo'}`);
+      }
+    } else if (!Array.isArray(data)) {
       throw new Error(`[vr-manifest] invalid twin response from ${endpoint || '/repo'}`);
     }
   }
@@ -269,6 +294,13 @@ try {
     // Fixed stamp so two runs produce byte-identical manifests.
     generatedAt: '2026-01-01T00:00:00.000Z',
   });
+  if (refresh) {
+    pin.pinnedKeys = {
+      structuralFiles: Object.keys(manifest.structuralFiles ?? {}),
+      contentModelFiles: Object.entries(manifest.contentModel?.files ?? {})
+        .map(([p]) => normalize(`${manifest.contentModel.root}/${p}`)),
+    };
+  }
   checkPin(manifest, pin);
   if (refresh) {
     const sorted = (o) => Object.fromEntries(
@@ -279,6 +311,7 @@ try {
       repoFixture,
       JSON.stringify({
         commit, tree: pin.tree, files: sorted(pin.files), dirs: sorted(pin.dirs),
+        pinnedKeys: pin.pinnedKeys,
         nodemapKeys: {
           files: Object.keys(manifest.nodemapFiles ?? {}).filter((p) => !isLive(p)),
           dirs: Object.keys(manifest.nodemapDirs ?? {}).filter((p) => !isLive(p)),

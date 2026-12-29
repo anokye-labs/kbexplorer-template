@@ -288,6 +288,9 @@ async function main() {
 
   const browser = await chromium.launch({ headless: true });
   const report = { capturedAt: new Date().toISOString(), surfaces: [] };
+  const wikipediaFixture = JSON.parse(
+    readFileSync(resolve(repoRoot, 'tests', 'golden', 'fixtures', 'wikipedia.json'), 'utf-8'),
+  );
 
   let totalCaptured = 0;
   let totalSkipped = 0;
@@ -298,6 +301,18 @@ async function main() {
       for (const vp of viewports) {
         const context = await browser.newContext({
           viewport: { width: vp.width, height: vp.height },
+        });
+        await context.route('https://en.wikipedia.org/**', async (route) => {
+          const entry = wikipediaFixture[route.request().url()];
+          if (!entry) {
+            await route.abort('blockedbyclient');
+            return;
+          }
+          await route.fulfill({
+            status: entry.status ?? 200,
+            contentType: 'application/json',
+            body: JSON.stringify(entry.json),
+          });
         });
         const page = await context.newPage();
 
