@@ -47,8 +47,33 @@ const refreshArg = process.argv.find((a) => a === '--refresh-repo-fixture' || a.
 const refresh = Boolean(refreshArg);
 const refreshRef = refreshArg?.split('=')[1] || 'HEAD';
 
+function normalizeRepoPath(p) {
+  if (typeof p !== 'string' || isAbsolute(p)) return null;
+  const parts = p.replace(/\\/g, '/').split('/');
+  const normalized = [];
+  for (const part of parts) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      if (normalized.length === 0) return null;
+      normalized.pop();
+    } else {
+      normalized.push(part);
+    }
+  }
+  return normalized.join('/') || null;
+}
+
 // content/ is the knowledge base under test; everything else is pinned.
-const isLive = (p) => p === 'content' || p.startsWith('content/');
+const isLive = (p) => {
+  const normalized = normalizeRepoPath(p);
+  return normalized === 'content' || normalized?.startsWith('content/');
+};
+
+const sortByPath = (a, b) => {
+  const left = typeof a === 'string' ? a : a.path;
+  const right = typeof b === 'string' ? b : b.path;
+  return left.localeCompare(right, 'en-US', { sensitivity: 'variant' });
+};
 
 function themePath(configRaw) {
   let path;
@@ -58,9 +83,9 @@ function themePath(configRaw) {
     return null;
   }
   if (!path || typeof path !== 'string' || isAbsolute(path)) return null;
-  const rel = relative(root, resolve(root, path));
+  const rel = normalizeRepoPath(relative(root, resolve(root, path)));
   if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null;
-  return rel.split('\\').join('/');
+  return rel;
 }
 
 /** FileSystemSource whose file list and non-content reads come from a pin. */
@@ -70,18 +95,27 @@ class PinnedSource extends FileSystemSource {
     this.pin = pin;
   }
   async walk() {
-    return [...this.pin.tree.map((e) => ({ ...e })), ...walkContent()].sort((a, b) => a.path.localeCompare(b.path));
+    return [...this.pin.tree.map((e) => ({ ...e })), ...walkContent()].sort(sortByPath);
   }
   async read(p) {
     const text = await this.readSafe(p);
-    if (text === null) throw new Error(`[vr-manifest] ${p} is not in ${repoFixture}`);
+    if (text === null) throw new Error(`[vr-manifest] ${normalizeRepoPath(p) ?? p} is not in ${repoFixture}`);
     return text;
   }
   async readSafe(p) {
-    return isLive(p) ? super.readSafe(p) : this.pin.readFile(p);
+    const normalized = normalizeRepoPath(p);
+    return !normalized ? null : isLive(normalized) ? super.readSafe(normalized) : this.pin.readFile(normalized);
   }
   async listNodemapDir(dir) {
-    return isLive(dir) ? super.listNodemapDir(dir) : this.pin.listDir(dir);
+    const normalized = normalizeRepoPath(dir);
+    return !normalized ? [] : isLive(normalized) ? super.listNodemapDir(normalized) : this.pin.listDir(normalized);
+  }
+  async readConfigRaw() {
+    for (const candidate of ['content/config.yaml', 'content/config.yml', 'config.yaml']) {
+      const content = await this.readSafe(candidate);
+      if (content !== null) return content;
+    }
+    return null;
   }
   async resolveThemeFileRaw() {
     const path = themePath(await this.readConfigRaw());
@@ -110,9 +144,13 @@ function walkContent() {
 }
 
 /** Fail loudly if the engine read the repo outside content/ without the pin. */
-function checkPin(manifest, pin) {
+function checkPin(manifest, pin, configRaw) {
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const tree = manifest.tree.filter((e) => !isLive(e.path)).map(({ path, type }) => ({ path, type }));
+  const tree = manifest.tree
+    .filter((e) => !isLive(e.path))
+    .map(({ path, type }) => ({ path: normalizeRepoPath(path), type }))
+    .filter((e) => e.path)
+    .sort(sortByPath);
   const model = manifest.contentModel;
   const reads = {
     ...manifest.structuralFiles,
@@ -122,14 +160,45 @@ function checkPin(manifest, pin) {
   };
   const mapMatches = (name, value) =>
     (pin.readFile(`${name}.yaml`) ?? pin.readFile(`${name}.yml`)) === (value ?? null);
-  const theme = themePath(manifest.configRaw);
+  const theme = themePath(configRaw);
+  const trackedThemeMissingFromFixture =
+    theme &&
+    !isLive(theme) &&
+    pin.tree.some((e) => normalizeRepoPath(e.path) === theme) &&
+    pin.readFile(theme) === null &&
+    manifest.themeFileRaw == null;
+  if (trackedThemeMissingFromFixture) {
+    throw new Error(
+      `[vr-manifest] theme file ${theme} is in the pinned tree but missing from ${repoFixture}. ` +
+      'Refresh the repo fixture with node scripts/vr-manifest.mjs --refresh-repo-fixture.',
+    );
+  }
+  const normalizeReads = (entries) => Object.entries(entries).map(([p, text]) => [normalizeRepoPath(p), text])
+    .filter(([p]) => p);
+  const missingRead = normalizeReads(reads).some(([p, text]) => !isLive(p) && pin.readFile(p) !== text);
+  const emittedNodemapFiles = new Set(
+    Object.keys(manifest.nodemapFiles ?? {}).map(normalizeRepoPath).filter(Boolean),
+  );
+  const emittedNodemapDirs = new Set(
+    Object.keys(manifest.nodemapDirs ?? {}).map(normalizeRepoPath).filter(Boolean),
+  );
+  const missingNodemapFiles = (pin.nodemapKeys ?? []).some((p) =>
+    !isLive(p) && !emittedNodemapFiles.has(p));
+  const missingNodemapDirs = (pin.nodemapDirs ?? []).some((d) =>
+    !isLive(d) && !emittedNodemapDirs.has(d));
   const off = [
     !same(tree, pin.tree) && 'tree',
-    (Object.entries(reads).some(([p, text]) => !isLive(p) && pin.readFile(p) !== text) ||
+    (missingRead ||
       !mapMatches('nodemap', manifest.nodemapRaw) ||
       !mapMatches('structured-node-map', manifest.structuredNodeMapRaw) ||
-      (theme && !isLive(theme) && (pin.readFile(theme) || null) !== (manifest.themeFileRaw ?? null))) && 'file reads',
-    Object.entries(manifest.nodemapDirs ?? {}).some(([d, list]) => !isLive(d) && !same(list, pin.listDir(d))) && 'nodemap directories',
+      missingNodemapFiles ||
+      missingNodemapDirs ||
+      trackedThemeMissingFromFixture ||
+      (theme && !isLive(theme) && (pin.readFile(theme) ?? null) !== (manifest.themeFileRaw ?? null))) && 'file reads',
+    Object.entries(manifest.nodemapDirs ?? {}).some(([d, list]) => {
+      const normalized = normalizeRepoPath(d);
+      return normalized && !isLive(normalized) && !same(list, pin.listDir(normalized));
+    }) && 'nodemap directories',
   ].filter(Boolean);
   if (off.length) {
     throw new Error(
@@ -159,8 +228,8 @@ function pinFromGit() {
   const tree = walked
     .filter(({ path }) => !isLive(path))
     .map(({ path, type }) => ({ path, type: type === 'blob' ? 'blob' : 'tree' }))
-    .sort((a, b) => a.path.localeCompare(b.path));
-  const blobs = new Map(walked.filter((e) => e.type === 'blob').map((e) => [e.path, Number(e.size)]));
+    .sort(sortByPath);
+  const blobs = new Map(entries.filter((e) => e.type === 'blob').map((e) => [normalizeRepoPath(e.path), Number(e.size)]));
   const files = {};
   const dirs = {};
   return {
@@ -168,16 +237,28 @@ function pinFromGit() {
     files,
     dirs,
     readFile(p) {
-      if (!blobs.has(p)) return null;
-      return (files[p] = git('show', `${refreshRef}:${p}`));
+      const normalized = normalizeRepoPath(p);
+      if (!normalized || !blobs.has(normalized)) return null;
+      return (files[normalized] = git('show', `${refreshRef}:${normalized}`));
     },
     listDir(dir) {
+      const normalizedDir = normalizeRepoPath(dir);
+      if (!normalizedDir) return [];
       const listed = entries
-        .filter((e) => e.path.startsWith(`${dir}/`) && !e.path.slice(dir.length + 1).includes('/'))
-        .filter((e) => !e.path.slice(dir.length + 1).startsWith('.'))
-        .map((e) => (e.type === 'blob' ? { path: e.path, type: 'blob', size: Number(e.size) } : { path: e.path, type: 'tree' }))
-        .sort((a, b) => a.path.localeCompare(b.path));
-      return (dirs[dir] = listed);
+        .filter((e) => {
+          const normalized = normalizeRepoPath(e.path);
+          return normalized?.startsWith(`${normalizedDir}/`) &&
+            !normalized.slice(normalizedDir.length + 1).includes('/');
+        })
+        .filter((e) => !normalizeRepoPath(e.path).slice(normalizedDir.length + 1).startsWith('.'))
+        .map((e) => {
+          const normalized = normalizeRepoPath(e.path);
+          return e.type === 'blob'
+            ? { path: normalized, type: 'blob', size: Number(e.size) }
+            : { path: normalized, type: 'tree' };
+        })
+        .sort(sortByPath);
+      return (dirs[normalizedDir] = listed);
     },
   };
 }
@@ -185,14 +266,24 @@ function pinFromGit() {
 function pinFromFixture() {
   const fx = JSON.parse(readFileSync(repoFixture, 'utf-8'));
   return {
-    tree: fx.tree,
-    readFile: (p) => fx.files[p] ?? null,
-    listDir: (dir) => fx.dirs[dir] ?? [],
+    tree: fx.tree.map((e) => ({ ...e, path: normalizeRepoPath(e.path) })).filter((e) => e.path).sort(sortByPath),
+    readFile: (p) => {
+      const normalized = normalizeRepoPath(p);
+      return normalized ? fx.files[normalized] ?? null : null;
+    },
+    listDir: (dir) => {
+      const normalized = normalizeRepoPath(dir);
+      return normalized ? fx.dirs[normalized] ?? [] : [];
+    },
+    nodemapKeys: fx.nodemapKeys ?? [],
+    nodemapDirs: fx.nodemapDirs ?? [],
   };
 }
 
+const twinEnv = { ...process.env, TWIN_PORT: String(port) };
+delete twinEnv.TWIN_SCENARIO;
 const twin = spawn(process.execPath, [resolve(root, 'twins', 'github', 'server.js')], {
-  env: { ...process.env, TWIN_PORT: String(port), TWIN_SCENARIO: '' },
+  env: twinEnv,
   stdio: ['ignore', 'pipe', 'inherit'],
 });
 twin.stdout.pipe(process.stdout);
@@ -223,26 +314,88 @@ function waitForTwin() {
 
 try {
   await waitForTwin();
+  const augmentationEndpoints = [
+    '/repos/anokye-labs/kbexplorer-template/issues?per_page=100',
+    '/repos/anokye-labs/kbexplorer-template/pulls?per_page=100',
+    '/repos/anokye-labs/kbexplorer-template/commits?per_page=100',
+  ];
+  for (const endpoint of augmentationEndpoints) {
+    const response = await fetch(`${base}${endpoint}`);
+    if (!response.ok) {
+      throw new Error(
+        `[vr-manifest] GitHub twin augmentation endpoint ${endpoint} is missing or unhealthy (${response.status}). ` +
+        `Refresh the twin fixtures (for example, run the fixture refresh workflow) before retrying.`,
+      );
+    }
+    const body = await response.json();
+    if (!Array.isArray(body)) throw new Error(`[vr-manifest] ${endpoint} did not return a JSON array`);
+  }
   const augmentFrom = new GitHubApiSource(
     { owner: 'anokye-labs', repo: 'kbexplorer-template', path: 'content', branch: 'main' },
     'full',
     { VITE_GH_API_BASE: base, GITHUB_TOKEN: 'vr-twin' },
   );
-  const configRaw = readFileSync(resolve(root, 'content', 'config.yaml'), 'utf-8');
   const pin = refresh ? pinFromGit() : pinFromFixture();
-  const manifest = await buildManifest(new PinnedSource(root, { contentPath: 'content' }, pin), {
+  const source = new PinnedSource(root, { contentPath: 'content' }, pin);
+  const configRaw = await source.readConfigRaw();
+  const manifest = await buildManifest(source, {
     configRaw,
     augmentFrom,
     // Fixed stamp so two runs produce byte-identical manifests.
     generatedAt: '2026-01-01T00:00:00.000Z',
   });
-  checkPin(manifest, pin);
   if (refresh) {
-    const sorted = (o) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]]));
+    let nodemap;
+    try {
+      nodemap = parseYaml(manifest.nodemapRaw ?? '');
+    } catch {
+      nodemap = null;
+    }
+    const nodemapKeys = new Set();
+    const nodemapDirs = new Set();
+    const globRegex = (pattern) => new RegExp(
+      `^${pattern
+        .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+        .replace(/\*\*/g, '.*')
+        .replace(/\*/g, '[^/]*')
+        .replace(/\?/g, '[^/]')}$`,
+    );
+    for (const entry of nodemap?.nodes ?? []) {
+      for (const p of [entry.file, ...(entry.files ?? [])].filter(Boolean)) {
+        const normalized = normalizeRepoPath(p);
+        if (normalized && !isLive(normalized)) nodemapKeys.add(normalized);
+      }
+      if (entry.glob && entry.each === 'file') {
+        const regex = globRegex(entry.glob);
+        for (const e of pin.tree) {
+          const normalized = normalizeRepoPath(e.path);
+          if (normalized && e.type === 'blob' && !isLive(normalized) && regex.test(normalized)) {
+            nodemapKeys.add(normalized);
+          }
+        }
+      }
+      if (entry.directory) {
+        const normalized = normalizeRepoPath(entry.directory);
+        if (normalized && !isLive(normalized)) nodemapDirs.add(normalized);
+      }
+    }
+    pin.nodemapKeys = [...nodemapKeys].sort(sortByPath);
+    pin.nodemapDirs = [...nodemapDirs].sort(sortByPath);
+  }
+  checkPin(manifest, pin, configRaw);
+  if (refresh) {
+    const sorted = (o) => Object.fromEntries(Object.keys(o).sort(sortByPath).map((k) => [k, o[k]]));
     const commit = git('rev-parse', refreshRef).trim();
     writeFileSync(
       repoFixture,
-      JSON.stringify({ commit, tree: pin.tree, files: sorted(pin.files), dirs: sorted(pin.dirs) }, null, 2) + '\n',
+      JSON.stringify({
+        commit,
+        tree: pin.tree,
+        files: sorted(pin.files),
+        dirs: sorted(pin.dirs),
+        nodemapKeys: pin.nodemapKeys,
+        nodemapDirs: pin.nodemapDirs,
+      }, null, 2) + '\n',
       'utf-8',
     );
     console.log(`[vr-manifest] pinned ${pin.tree.length} tree entries, ${Object.keys(pin.files).length} files from ${commit} -> ${repoFixture}`);

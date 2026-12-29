@@ -35,8 +35,8 @@
  *
  * Boot sequence
  * -------------
- * 1. (unless --skip-build) `kbx manifest` then
- *    `vite build` with VITE_KB_LOCAL=true.
+ * 1. (unless --skip-build) `node scripts/vr-manifest.mjs` then
+ *    `vite build` with VITE_KB_LOCAL=true and VITE_KB_SKIP_REGEN=1.
  * 2. Start vite preview, parse the actual bound port from its stdout.
  * 3. Launch headless chromium, run the checks, print a report.
  *
@@ -95,12 +95,6 @@ function viteBin() {
     : join(repoRoot, 'node_modules', '.bin', 'vite');
 }
 
-function kbxBin() {
-  return process.platform === 'win32'
-    ? join(repoRoot, 'node_modules', '.bin', 'kbx.cmd')
-    : join(repoRoot, 'node_modules', '.bin', 'kbx');
-}
-
 function runCmd(cmd, args, env) {
   return new Promise((res, rej) => {
     const proc = spawn(cmd, args, {
@@ -116,8 +110,8 @@ function runCmd(cmd, args, env) {
 
 async function buildLocalMode() {
   console.log('[audit-visual] Building local-mode bundle…');
-  await runCmd(kbxBin(), ['manifest']);
-  await runCmd(viteBin(), ['build'], { VITE_KB_LOCAL: 'true' });
+  await runCmd(process.execPath, [join(repoRoot, 'scripts', 'vr-manifest.mjs')]);
+  await runCmd(viteBin(), ['build'], { VITE_KB_LOCAL: 'true', VITE_KB_SKIP_REGEN: '1' });
 }
 
 async function pollHttp(url, maxMs = 20000) {

@@ -54,18 +54,16 @@ function parseArgs() {
 async function buildLocalMode() {
   console.log('[capture] Building app in local mode (VITE_KB_LOCAL=true)…');
 
-  // Step 1: kbx manifest
-  const kbxBin = process.platform === 'win32'
-    ? join(repoRoot, 'node_modules', '.bin', 'kbx.cmd')
-    : join(repoRoot, 'node_modules', '.bin', 'kbx');
+  // Step 1: build the manifest from the committed twin fixture pin.
+  const nodeBin = process.execPath;
 
   await new Promise((res, rej) => {
     const proc = spawn(
-      kbxBin,
-      ['manifest'],
-      { cwd: repoRoot, stdio: 'inherit', shell: process.platform === 'win32', env: { ...process.env } },
+      nodeBin,
+      [join(repoRoot, 'scripts', 'vr-manifest.mjs')],
+      { cwd: repoRoot, stdio: 'inherit', shell: false, env: { ...process.env } },
     );
-    proc.on('close', code => code === 0 ? res() : rej(new Error(`kbx manifest exited ${code}`)));
+    proc.on('close', code => code === 0 ? res() : rej(new Error(`vr-manifest exited ${code}`)));
     proc.on('error', rej);
   });
 
@@ -82,7 +80,7 @@ async function buildLocalMode() {
         cwd: repoRoot,
         stdio: 'inherit',
         shell: process.platform === 'win32',
-        env: { ...process.env, VITE_KB_LOCAL: 'true' },
+        env: { ...process.env, VITE_KB_LOCAL: 'true', VITE_KB_SKIP_REGEN: '1' },
       },
     );
     proc.on('close', code => code === 0 ? res() : rej(new Error(`vite build exited ${code}`)));
