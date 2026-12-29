@@ -15,7 +15,8 @@ repo — and the contract a host repository follows when it vendors the template
 
 | Template tag | Status      | Compatible kbexplorer CLI | Notes |
 |--------------|-------------|---------------------------|-------|
-| `v0.4.2`     | **Current** | `>= 0.2.1`                | Registry-only KBX dependency graph; recommended for new installs. |
+| `v0.4.3`     | **Current** | `>= 0.2.1`                | Registry-only KBX dependency graph with dependency fixes; Node.js >= 22.12.0. |
+| `v0.4.2`     | Superseded  | `>= 0.2.1`                | Registry-only KBX dependency graph; dependency fixes are available in v0.4.3. |
 | `v0.4.1`     | Superseded  | —                         | Do not pin: it retained GitHub-hosted package dependencies and has no matching GitHub Release. |
 | `v0.2.0`     | Superseded  | `>= 0.1.0`                | Adds release pinning, CHANGELOG, and this matrix. |
 | `v0.1.0`     | Superseded  | `>= 0.1.0`                | Initial template release. Immutable; not re-pointed. |
@@ -42,14 +43,14 @@ at an **immutable git tag**:
 
   ```bash
   git submodule add https://github.com/anokye-labs/kbexplorer-template.git .kbexplorer
-  git -C .kbexplorer checkout v0.4.2          # pin to an immutable tag
-  git add .kbexplorer && git commit -m "chore: pin kbexplorer-template to v0.4.2"
+  git -C .kbexplorer checkout v0.4.3          # pin to an immutable tag
+  git add .kbexplorer && git commit -m "chore: pin kbexplorer-template to v0.4.3"
   ```
 
 - **CLI bootstrap** — the kbexplorer CLI selects the same template ref at init time:
 
   ```bash
-  npx @anokye-labs/kbexplorer init --ref v0.4.2
+  npx @anokye-labs/kbexplorer init --ref v0.4.3
   ```
 
   > The `init --ref` resolution itself lives in the
@@ -78,8 +79,8 @@ the matrix:
 
 ```bash
 git -C .kbexplorer fetch --tags
-git -C .kbexplorer checkout v0.4.2
-git add .kbexplorer && git commit -m "chore: pin kbexplorer to v0.4.2"
+git -C .kbexplorer checkout v0.4.3
+git add .kbexplorer && git commit -m "chore: pin kbexplorer to v0.4.3"
 ```
 
 After re-pinning, re-run `kbexplorer doctor`; the branch-tracking check reports
@@ -105,12 +106,12 @@ documents:
 
 ```bash
 git checkout main && git pull
-git tag -a v0.4.2 -m "v0.4.2 — registry-only template release"
-git push origin v0.4.2
-gh release create v0.4.2 \
+git tag -a v0.4.3 -m "v0.4.3 — patched dependency release"
+git push origin v0.4.3
+gh release create v0.4.3 \
   --repo anokye-labs/kbexplorer-template \
-  --title "v0.4.2" \
-  --notes-file <(awk '/^## \[0.4.2\]/{capture=1} capture && /^## / && !/^## \[0.4.2\]/{exit} capture{print}' CHANGELOG.md)
+  --title "v0.4.3" \
+  --notes-file <(awk '/^## \[0.4.3\]/{capture=1} capture && /^## / && !/^## \[0.4.3\]/{exit} capture{print}' CHANGELOG.md)
 ```
 
 Because the matrix and CHANGELOG were already updated in the merged PR, the pushed tag

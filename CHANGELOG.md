@@ -12,18 +12,23 @@ template ↔ kbexplorer CLI compatibility matrix and the pinning contract.
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-29
+
 ### Security
 - Updated the dev-only `semver` lockfile entries to 6.3.2 and 7.8.6 for
   [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6).
   On 2026-12-29, both the full and production-only npm audits reported zero
   vulnerabilities for this lockfile.
-- The published v0.4.2 lockfile still contains React Router 7.18.0
+- Updated the v0.4.2 lockfile's React Router 7.18.0
   ([GHSA-x8j4-g9rr-8j87](https://github.com/advisories/GHSA-x8j4-g9rr-8j87))
-  and Zod 4.6.5 ([GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)).
-  Main already locks 7.18.5 and 4.6.7 respectively; exploitability in the
-  showcase has not been verified. A new template release and updated showcase
-  pins are needed to deliver these fixes to hosts pinned to v0.4.2. Publishing
-  and deciding when to update those pins are separate release decisions.
+  and Zod 4.6.5 ([GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5))
+  to 7.18.5 and 4.6.7 respectively. Exploitability in the showcase has not
+  been verified; hosts must update their pins to receive these fixes.
+
+### Changed
+- Updated Mermaid to 12 while preserving the previous classic/dagre rendering
+  defaults, and refreshed other application and development dependencies.
+- Aligned CI with the existing minimum Node.js version of 22.12.0.
 
 ## [0.4.2] - 2026-09-20
 
@@ -134,7 +139,8 @@ establishes reproducible **release pinning** for the template.
 - Initial template release: repo-aware and authored content modes, constellation
   graph, reading view, HUD/minimap, theme switching, and the agent-driven setup skill.
 
-[Unreleased]: https://github.com/anokye-labs/kbexplorer-template/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/anokye-labs/kbexplorer-template/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/anokye-labs/kbexplorer-template/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/anokye-labs/kbexplorer-template/compare/v0.4.1...v0.4.2
 [0.2.0]: https://github.com/anokye-labs/kbexplorer-template/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/anokye-labs/kbexplorer-template/releases/tag/v0.1.0
