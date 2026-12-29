@@ -8,6 +8,8 @@ pathMappings:
     to: public
   - from: packages/template-atlas/canvas.html
     to: canvas.html
+  - from: packages/template-atlas/index.html
+    to: index.html
 
 structuredContent:
   # Repo-relative directory for schema-driven descriptors. Defaults to

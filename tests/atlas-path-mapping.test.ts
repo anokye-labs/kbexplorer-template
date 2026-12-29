@@ -35,6 +35,19 @@ function fixture(config: string | null): RepoManifest {
 afterEach(() => vi.restoreAllMocks());
 
 describe('Atlas relocation mappings', () => {
+  it('counts the relocated index as a root file in the shipped configuration', async () => {
+    const manifest = fixture(readFileSync(new URL('../content/config.yaml', import.meta.url), 'utf8'));
+    manifest.tree.push({ path: 'packages/template-atlas/index.html', type: 'blob' });
+    const withoutIndexMapping = {
+      ...manifest,
+      configRaw: manifest.configRaw!.replace(/ {2}- from: packages\/template-atlas\/index\.html\r?\n {4}to: index\.html\r?\n/, ''),
+    };
+    const before = await buildKnowledgeBaseFromManifest(withoutIndexMapping, buildConfigFromManifest(withoutIndexMapping));
+    const { graph } = await buildKnowledgeBaseFromManifest(manifest, buildConfigFromManifest(manifest));
+    expect(before.graph.nodes.find(node => node.id === 'repo-root')?.rawContent).toContain('1 root files');
+    expect(graph.nodes.find(node => node.id === 'repo-root')?.rawContent).toContain('2 root files');
+  });
+
   it('uses logical file identities while retaining physical paths and excluding the generated copy', async () => {
     const manifest = fixture(configRaw);
     const { graph } = await buildKnowledgeBaseFromManifest(manifest, buildConfigFromManifest(manifest));
