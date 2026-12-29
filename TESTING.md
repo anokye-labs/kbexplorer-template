@@ -268,6 +268,12 @@ manifest. The app is built in local mode (`VITE_KB_LOCAL=true`) and served via
 `vite preview` on port 4173. The capture script (`scripts/capture-review.mjs`)
 boots its own Playwright/Chromium session.
 
+**Property audit (`npm run audit:visual`):** A separate Playwright audit checks
+rendered graph properties. It uses the pinned repository fixture and static
+GitHub twin by default, with `content/` read live. Pass `--worktree` to use the
+current checkout with the static twin, or `--live-github` to opt into live
+GitHub augmentation.
+
 **Where it runs:** Nightly at **05:15 UTC** (`visual-regression.yml` schedule)
 and on-demand via `workflow_dispatch`. Never on the PR gate.
 
