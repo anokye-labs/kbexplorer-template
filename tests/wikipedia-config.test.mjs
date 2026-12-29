@@ -24,6 +24,20 @@ describe('Wikipedia recorder config selection', () => {
     });
   });
 
+  it('skips a directory named config.yaml and a non-directory content path', async () => {
+    tempDirectory = await mkdtemp(join(tmpdir(), 'wikipedia-config-skip-'));
+    contentDirectory = join(tempDirectory, 'content');
+    await mkdir(join(contentDirectory, 'config.yaml'), { recursive: true });
+    await writeFile(join(contentDirectory, 'config.yml'), 'title: content\n');
+    await writeFile(join(tempDirectory, 'config.yaml'), 'title: root\n');
+
+    expect(readWikipediaConfig(contentDirectory)).toEqual({ title: 'content' });
+
+    await rm(contentDirectory, { recursive: true });
+    await writeFile(contentDirectory, '');
+    expect(readWikipediaConfig(contentDirectory)).toEqual({ title: 'root' });
+  });
+
   it('falls back to the repository-root config.yaml after content configs', async () => {
     tempDirectory = await mkdtemp(join(tmpdir(), 'wikipedia-config-root-'));
     contentDirectory = join(tempDirectory, 'content');

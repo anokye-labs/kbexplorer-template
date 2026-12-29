@@ -13,7 +13,7 @@ export function readWikipediaConfig(contentDirectory) {
       raw = readFileSync(path, 'utf8');
       break;
     } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
+      if (!['ENOENT', 'ENOTDIR', 'EISDIR'].includes(error.code)) throw error;
     }
   }
   if (raw === undefined) throw new Error(`No config.yaml or config.yml found for ${contentDirectory}`);
