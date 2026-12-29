@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build, createServer, type ViteDevServer } from 'vite';
-import { hostContentAssetsPlugin, manifestPlugin } from '../packages/template-atlas/vite.config';
+import { hostContentAssetsPlugin, hostPublicAssetsPlugin, manifestPlugin } from '../packages/template-atlas/vite.config';
 
 const directories: string[] = [];
 const servers: ViteDevServer[] = [];
@@ -97,6 +97,241 @@ describe('Atlas host content assets', () => {
     ].join('\n'));
     return { root, contentRoot };
   }
+
+  it('serves and builds host public files over Atlas defaults under a nested base', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(root, 'public', 'assets'), { recursive: true });
+    mkdirSync(join(root, 'app', 'public', 'assets'), { recursive: true });
+    writeFileSync(join(root, 'public', 'assets', 'dynamic.svg'), 'host-public');
+    writeFileSync(join(root, 'public', 'assets', 'host 1.svg'), 'host-encoded');
+    writeFileSync(join(root, 'public', 'provider.mjs'), 'export default 1');
+    writeFileSync(join(root, 'app', 'public', 'assets', 'dynamic.svg'), 'atlas-default');
+    writeFileSync(join(root, 'app', 'public', 'assets', 'name 1.svg'), 'atlas-encoded');
+    writeFileSync(join(root, 'app', 'public', 'favicon.svg'), 'atlas-favicon');
+    writeFileSync(join(root, 'assets', 'dynamic.svg'), 'host-root');
+    writeFileSync(join(contentRoot, 'config.yaml'), 'branding:\n  logo: assets/dynamic.svg\n  favicon: favicon.svg\n');
+    writeFileSync(join(root, 'app', 'index.html'), '<html><head><link rel="icon" href="/favicon.svg"></head></html>');
+    const options = {
+      configFile: false as const,
+      root: join(root, 'app'),
+      base: '/kb/',
+      plugins: [hostContentAssetsPlugin(contentRoot), hostPublicAssetsPlugin(root)],
+      logLevel: 'silent' as const,
+    };
+    const server = await createServer({ ...options, server: { port: 0 } });
+    servers.push(server);
+    await server.listen();
+    const base = server.resolvedUrls!.local[0];
+    expect(await (await fetch(new URL('assets/dynamic.svg', base))).text()).toBe('host-public');
+    expect(await (await fetch(new URL('assets/host%201.svg', base))).text()).toBe('host-encoded');
+    expect(await (await fetch(new URL('provider.mjs', base))).text()).toBe('export default 1');
+    expect(await (await fetch(new URL('favicon.svg', base))).text()).toBe('atlas-favicon');
+    expect(await (await fetch(new URL('assets/name%201.svg', base))).text()).toBe('atlas-encoded');
+    await build({ ...options, build: { outDir: join(root, 'build'), emptyOutDir: true } });
+    expect(readFileSync(join(root, 'build', 'assets', 'dynamic.svg'), 'utf8')).toBe('host-public');
+    expect(readFileSync(join(root, 'build', 'provider.mjs'), 'utf8')).toBe('export default 1');
+    expect(readFileSync(join(root, 'build', 'favicon.svg'), 'utf8')).toBe('atlas-favicon');
+    expect(readFileSync(join(root, 'build', 'index.html'), 'utf8')).toContain('href="/kb/favicon.svg"');
+  });
+
+  it('retains the configured host asset collision error against an Atlas default', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(root, 'app', 'public', 'assets'), { recursive: true });
+    writeFileSync(join(root, 'app', 'public', 'assets', 'logo.svg'), 'atlas-default');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    writeFileSync(join(contentRoot, 'config.yaml'), 'branding:\n  logo: assets/logo.svg\n');
+    const options = {
+      configFile: false as const,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot), hostPublicAssetsPlugin(root)],
+      logLevel: 'silent' as const,
+    };
+    const server = await createServer({ ...options, server: { port: 0 } });
+    servers.push(server);
+    await server.listen();
+    expect(await (await fetch(new URL('assets/logo.svg', server.resolvedUrls!.local[0]))).text()).toBe('<svg></svg>');
+    await expect(build({ ...options, build: { outDir: join(root, 'build') } })).rejects.toThrow(/collides/);
+  });
+
+  it('rejects host public files that collide with generated output', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(root, 'public'));
+    writeFileSync(join(root, 'public', 'index.html'), 'host-public');
+    writeFileSync(join(root, 'app', 'index.html'), '<html>generated</html>');
+    writeFileSync(join(contentRoot, 'config.yaml'), 'title: Fixture');
+    await expect(build({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot), hostPublicAssetsPlugin(root)],
+      build: { outDir: join(root, 'build') },
+      logLevel: 'silent',
+    })).rejects.toThrow(/collid/i);
+  });
+
+  it('rejects a configured asset that names a public directory', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(root, 'public', 'assets', 'logo.svg'), { recursive: true });
+    writeFileSync(join(contentRoot, 'config.yaml'), 'branding:\n  logo: assets/logo.svg\n');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    await expect(build({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot), hostPublicAssetsPlugin(root)],
+      build: { outDir: join(root, 'build') },
+      logLevel: 'silent',
+    })).rejects.toThrow(/asset.*file/i);
+  });
+
+  it('does not expose Atlas fallback children beneath a host public file', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(root, 'public'));
+    mkdirSync(join(root, 'app', 'public', 'taken'), { recursive: true });
+    writeFileSync(join(root, 'public', 'taken'), 'host-file');
+    writeFileSync(join(root, 'app', 'public', 'taken', 'asset.svg'), 'atlas-default');
+    writeFileSync(join(contentRoot, 'config.yaml'), 'title: Fixture');
+    const server = await createServer({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot), hostPublicAssetsPlugin(root)],
+      server: { port: 0 },
+      logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const response = await fetch(new URL('taken/asset.svg', server.resolvedUrls!.local[0]));
+    expect(await response.text()).not.toBe('atlas-default');
+  });
+
+  it('does not expose public-directory symlinks outside the host public directory', async () => {
+    const { root } = contentFixture();
+    const outside = join(root, 'outside');
+    mkdirSync(outside);
+    mkdirSync(join(root, 'public'));
+    writeFileSync(join(outside, 'secret.svg'), 'secret');
+    symlinkSync(outside, join(root, 'public', 'linked'), 'junction');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    const options = {
+      configFile: false as const,
+      root: join(root, 'app'),
+      plugins: [hostPublicAssetsPlugin(root)],
+      logLevel: 'silent' as const,
+    };
+    const server = await createServer({ ...options, server: { port: 0 } });
+    servers.push(server);
+    await server.listen();
+    const response = await fetch(new URL('linked/secret.svg', server.resolvedUrls!.local[0]));
+    expect(response.status).toBe(403);
+    await expect(build({ ...options, build: { outDir: join(root, 'build') } })).rejects.toThrow(/public/i);
+  });
+
+  it('serves in-public symlinks and rejects hidden public paths', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(root, 'public', 'assets'), { recursive: true });
+    writeFileSync(join(root, 'public', 'assets', 'image.svg'), 'public-image');
+    symlinkSync(join(root, 'public', 'assets'), join(root, 'public', 'linked'), 'junction');
+    writeFileSync(join(contentRoot, 'config.yaml'), 'title: Fixture');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    const options = {
+      configFile: false as const,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot), hostPublicAssetsPlugin(root)],
+      logLevel: 'silent' as const,
+    };
+    const server = await createServer({ ...options, server: { port: 0 } });
+    servers.push(server);
+    await server.listen();
+    expect(await (await fetch(new URL('linked/image.svg', server.resolvedUrls!.local[0]))).text()).toBe('public-image');
+    await build({ ...options, build: { outDir: join(root, 'build'), emptyOutDir: true } });
+    expect(readFileSync(join(root, 'build', 'linked', 'image.svg'), 'utf8')).toBe('public-image');
+    mkdirSync(join(root, 'public', '.hidden'));
+    writeFileSync(join(root, 'public', '.hidden', 'secret.svg'), 'private');
+    expect((await fetch(new URL('.hidden/secret.svg', server.resolvedUrls!.local[0]))).status).toBe(403);
+    await expect(build({ ...options, build: { outDir: join(root, 'build') } })).rejects.toThrow(/public/i);
+  });
+
+  it('rejects a host public directory redirected outside the host root', async () => {
+    const { root } = contentFixture();
+    const outside = mkdtempSync(join(tmpdir(), 'atlas-public-outside-'));
+    directories.push(outside);
+    writeFileSync(join(outside, 'secret.svg'), 'secret');
+    symlinkSync(outside, join(root, 'public'), 'junction');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    writeFileSync(join(root, 'content', 'config.yaml'), 'title: Fixture');
+    const options = {
+      configFile: false as const,
+      root: join(root, 'app'),
+      plugins: [hostPublicAssetsPlugin(root), hostContentAssetsPlugin(join(root, 'content'))],
+      logLevel: 'silent' as const,
+    };
+    const server = await createServer({ ...options, server: { port: 0 } });
+    servers.push(server);
+    await server.listen();
+    expect((await fetch(new URL('secret.svg', server.resolvedUrls!.local[0]))).status).toBe(403);
+    await expect(build({ ...options, build: { outDir: join(root, 'build') } })).rejects.toThrow(/public/i);
+  });
+
+  it('rejects an Atlas public directory redirected into other host files', async () => {
+    const { root, contentRoot } = contentFixture();
+    const privateDir = join(root, 'private');
+    mkdirSync(privateDir);
+    writeFileSync(join(privateDir, 'secret.svg'), 'secret');
+    symlinkSync(privateDir, join(root, 'app', 'public'), 'junction');
+    writeFileSync(join(contentRoot, 'config.yaml'), 'title: Fixture');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    const options = {
+      configFile: false as const,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot), hostPublicAssetsPlugin(root)],
+      logLevel: 'silent' as const,
+    };
+    const server = await createServer({ ...options, server: { port: 0 } });
+    servers.push(server);
+    await server.listen();
+    expect((await fetch(new URL('secret.svg', server.resolvedUrls!.local[0]))).status).toBe(403);
+    await expect(build({ ...options, build: { outDir: join(root, 'build') } })).rejects.toThrow(/public/i);
+  });
+
+  it('enforces Vite deny rules for host public files in dev and production', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(root, 'public'));
+    writeFileSync(join(root, 'public', 'private.svg'), 'private');
+    mkdirSync(join(root, 'app', 'public'));
+    writeFileSync(join(root, 'app', 'public', 'private.svg'), 'atlas-private');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    writeFileSync(join(contentRoot, 'config.yaml'), 'title: Fixture');
+    const options = {
+      configFile: false as const,
+      root: join(root, 'app'),
+      plugins: [hostPublicAssetsPlugin(root), hostContentAssetsPlugin(contentRoot)],
+      server: { fs: { deny: ['**/private.svg'] } },
+      logLevel: 'silent' as const,
+    };
+    const server = await createServer({ ...options, server: { ...options.server, port: 0 } });
+    servers.push(server);
+    await server.listen();
+    expect((await fetch(new URL('private.svg', server.resolvedUrls!.local[0]))).status).toBe(403);
+    await expect(build({ ...options, build: { outDir: join(root, 'build') } })).rejects.toThrow(/denied/i);
+  });
+
+  it('enforces Vite deny rules for Atlas public fallback files', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(root, 'app', 'public'));
+    writeFileSync(join(root, 'app', 'public', 'private.svg'), 'private');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    writeFileSync(join(contentRoot, 'config.yaml'), 'title: Fixture');
+    const options = {
+      configFile: false as const,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot), hostPublicAssetsPlugin(root)],
+      server: { fs: { deny: ['**/private.svg'] } },
+      logLevel: 'silent' as const,
+    };
+    const server = await createServer({ ...options, server: { ...options.server, port: 0 } });
+    servers.push(server);
+    await server.listen();
+    expect((await fetch(new URL('private.svg', server.resolvedUrls!.local[0]))).status).toBe(403);
+    await expect(build({ ...options, build: { outDir: join(root, 'build') } })).rejects.toThrow(/denied/i);
+  });
 
   it('serves retained repository content from the existing /content URL', async () => {
     const { root, contentRoot } = contentFixture();

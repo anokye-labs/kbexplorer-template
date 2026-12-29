@@ -65,6 +65,19 @@ providers:
   `config.options`.
 - `cluster` / `name` — surfaced on `config` for your factory to use.
 
+### Publishing provider media
+
+Put files that must be available to a deployed Atlas site in the host's
+`public/` directory. They are served relative to the site's base URL, including
+files selected dynamically by providers. In local mode, node `image` and
+`sprite` paths use that base; remote mode resolves them through the configured
+GitHub source instead. Host public files take precedence over Atlas's public
+defaults at the same path; files elsewhere in the host are not automatically
+published. A host public file that collides with generated build output fails
+the build. Hidden files and Vite-denied paths are rejected, and public-directory
+symlinks must stay within that directory; `public/` itself cannot redirect to
+another location.
+
 ## The render half (lenses)
 
 A provider has two halves. The **data half** above (its `.` entry) depends only

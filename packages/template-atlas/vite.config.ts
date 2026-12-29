@@ -1,6 +1,7 @@
-import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import { execSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
@@ -82,6 +83,168 @@ export function manifestPlugin(
       if (!syncManifest() && command === 'build' && process.env.VITE_KB_LOCAL === 'true') {
         this.error(`[kbexplorer] Local manifest not found: ${manifest}`);
       }
+    },
+  };
+}
+
+export function hostPublicAssetsPlugin(host = resolve(process.env.VITE_KB_HOST_ROOT ?? repoRoot)): Plugin {
+  class PublicAssetError extends Error {}
+  const hostPublic = join(host, 'public');
+  let appPublic: string;
+  let config: ResolvedConfig;
+  let staging: string | undefined;
+
+  function inside(root: string, file: string): boolean {
+    const path = relative(root, file);
+    return path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+  }
+
+  function validate(file: string, root: string): string {
+    const realRoot = realpathSync(root);
+    const realFile = realpathSync(file);
+    const hidden = (path: string) => path.split(sep).some(part => part.startsWith('.'));
+    const publicParent = resolve(root) === resolve(hostPublic) ? host : config.root;
+    if (relative(join(realpathSync(publicParent), 'public'), realRoot) !== '' ||
+        !inside(root, file) || !inside(realRoot, realFile) ||
+        hidden(relative(root, file)) || hidden(relative(realRoot, realFile))) {
+      throw new PublicAssetError(`[kbexplorer] Public asset is outside the permitted public directory: ${file}`);
+    }
+    return realFile;
+  }
+
+  function walk(root: string, visit: (file: string, url: string) => void): void {
+    if (!existsSync(root)) return;
+    const visitDirectory = (dir: string, parents: Set<string>) => {
+      const realDir = realpathSync(dir);
+      if (parents.has(realDir)) throw new Error(`[kbexplorer] Public directory contains a symlink cycle: ${dir}`);
+      const nextParents = new Set(parents).add(realDir);
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        const real = validate(path, root);
+        if (statSync(real).isDirectory()) visitDirectory(path, nextParents);
+        else if (statSync(real).isFile()) visit(path, relative(root, path));
+        else throw new Error(`[kbexplorer] Public asset is not a regular file: ${path}`);
+      }
+    };
+    visitDirectory(root, new Set());
+  }
+
+  return {
+    name: 'kbexplorer-host-public-assets',
+    config(_userConfig, env) {
+      if (env.command === 'build') staging = mkdtempSync(join(tmpdir(), 'atlas-public-'));
+      return { publicDir: staging ?? hostPublic };
+    },
+    configResolved(resolved) {
+      config = resolved;
+      appPublic = join(resolved.root, 'public');
+    },
+    buildStart() {
+      if (config.command !== 'build') return;
+      const environmentConfig = { ...config.environments.client, ...config };
+      const files = new Map<string, string>();
+      const collect = (path: string, url: string) => {
+        if (!isFileLoadingAllowed(environmentConfig, normalizePath(realpathSync(path)))) {
+          throw new Error(`[kbexplorer] Public asset denied by Vite filesystem policy: ${path}`);
+        }
+        files.set(url, path);
+      };
+      walk(appPublic, collect);
+      if (resolve(appPublic) !== resolve(hostPublic)) walk(hostPublic, collect);
+      for (const url of files.keys()) {
+        const parts = url.split(sep);
+        for (let i = 1; i < parts.length; i++) {
+          if (files.has(parts.slice(0, i).join(sep))) {
+            throw new Error(`[kbexplorer] Public file and directory collide: ${url}`);
+          }
+        }
+      }
+      if (!staging) throw new Error('[kbexplorer] Public staging directory is unavailable');
+      rmSync(staging, { recursive: true, force: true });
+      mkdirSync(staging, { recursive: true });
+      for (const [url, path] of files) {
+        const destination = resolve(staging, url);
+        if (!inside(staging, destination)) throw new Error(`[kbexplorer] Public asset is outside the staging directory: ${url}`);
+        mkdirSync(dirname(destination), { recursive: true });
+        copyFileSync(path, destination);
+      }
+    },
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        walk(hostPublic, (_path, url) => {
+          if (bundle[url.split(sep).join('/')]) {
+            throw new Error(`[kbexplorer] Host public asset collides with generated build output: ${url}`);
+          }
+        });
+      },
+    },
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        if (request.method !== 'GET' && request.method !== 'HEAD') return next();
+        const [requestPath, ...queryParts] = (request.url ?? '/').split('?');
+        let encodedPath = requestPath;
+        if (config.base !== '/' && encodedPath.startsWith(config.base)) {
+          encodedPath = `/${encodedPath.slice(config.base.length)}`;
+        }
+        let url: string;
+        try {
+          url = decodeURIComponent(encodedPath);
+        } catch {
+          response.statusCode = 400;
+          response.end('Invalid public path');
+          return;
+        }
+        const requested = resolve(hostPublic, `.${url}`);
+        if (!inside(hostPublic, requested)) {
+          response.statusCode = 403;
+          response.end('Invalid public path');
+          return;
+        }
+        if (existsSync(requested)) {
+          try {
+            const real = validate(requested, hostPublic);
+            if (!isFileLoadingAllowed(server.environments.client.config, normalizePath(real))) {
+              throw new PublicAssetError('Public asset denied by Vite filesystem policy');
+            }
+          } catch (error) {
+            if (!(error instanceof PublicAssetError)) return next(error);
+            response.statusCode = 403;
+            response.end('Public asset is outside the permitted directory');
+            return;
+          }
+          return next();
+        }
+        let parent = dirname(requested);
+        while (parent !== hostPublic && inside(hostPublic, parent)) {
+          if (existsSync(parent) && !statSync(parent).isDirectory()) {
+            response.statusCode = 404;
+            response.end('Public asset not found');
+            return;
+          }
+          parent = dirname(parent);
+        }
+        const fallback = resolve(appPublic, `.${url}`);
+        if (inside(appPublic, fallback) && existsSync(fallback) && statSync(fallback).isFile()) {
+          try {
+            validate(fallback, appPublic);
+          } catch (error) {
+            if (!(error instanceof PublicAssetError)) return next(error);
+            response.statusCode = 403;
+            response.end('Atlas public asset is outside the permitted directory');
+            return;
+          }
+          const query = queryParts.length ? `?${queryParts.join('?')}` : '';
+          request.url = `${config.base}public${encodedPath}${query}`;
+        }
+        next();
+      });
+    },
+    closeBundle: {
+      order: 'post',
+      handler() {
+        if (staging) rmSync(staging, { recursive: true, force: true });
+      },
     },
   };
 }
@@ -348,13 +511,21 @@ export function hostContentAssetsPlugin(
       if (url.split('/').some(part => part.startsWith('.'))) {
         throw new Error(`[kbexplorer] Hidden asset paths are not published: ${reference}`);
       }
+      const publicPath = resolve(hostRoot, 'public', url);
+      if (existsSync(publicPath)) {
+        if (!statSync(publicPath).isFile()) {
+          throw new Error(`[kbexplorer] Public asset is not a file: ${reference}`);
+        }
+        return;
+      }
       const hostPath = fromFile && !clean.startsWith('/')
         ? resolve(dirname(fromFile), clean)
         : resolve(hostRoot, url);
       const fallback = resolve(resolvedContentRoot, url);
       const path = existsSync(hostPath) ? hostPath : fallback;
       if (!existsSync(path)) {
-        if (config.publicDir && existsSync(resolve(config.publicDir, url))) return;
+        if ((config.publicDir && existsSync(resolve(config.publicDir, url))) ||
+            existsSync(resolve(config.root, 'public', url))) return;
         const message = `[kbexplorer] Referenced local asset not found: ${reference}`;
         if (command === 'build') throw new Error(message);
         if (!warnedMissingAssets.has(reference)) {
@@ -608,7 +779,7 @@ export default defineConfig({
   base: process.env.VITE_BASE_PATH ?? '/',
   root: appRoot,
   envDir: process.env.VITE_ENV_DIR ?? repoRoot,
-  plugins: [manifestPlugin(), hostContentAssetsPlugin(undefined, sourceManifest), react()],
+  plugins: [manifestPlugin(), hostContentAssetsPlugin(undefined, sourceManifest), hostPublicAssetsPlugin(), react()],
   build: {
     outDir: buildOutDir,
     emptyOutDir: true,
