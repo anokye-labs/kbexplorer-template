@@ -71,6 +71,13 @@ function themePath(configRaw) {
   return rel.split('\\').join('/');
 }
 
+function contentModelPath(configRaw) {
+  const configured = configRaw ? parseYaml(configRaw)?.structuredContent?.path : undefined;
+  return typeof configured === 'string' && configured.trim()
+    ? normalize(configured.trim())
+    : 'content-model';
+}
+
 /** FileSystemSource whose file list and non-content reads come from a pin. */
 class PinnedSource extends FileSystemSource {
   constructor(rootDir, options, pin, useWorktree = false) {
@@ -134,8 +141,9 @@ function walkContent() {
 }
 
 /** Fail loudly if the engine read the repo outside content/ without the pin. */
-function checkPin(manifest, pin) {
+function checkPin(manifest, pin, selectedModelPath) {
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const within = (path, dir) => path === dir || path.startsWith(`${dir}/`);
   const tree = manifest.tree.filter((e) => !isLive(e.path)).map(({ path, type }) => ({ path, type }));
   const model = manifest.contentModel;
   const reads = [
@@ -159,10 +167,15 @@ function checkPin(manifest, pin) {
   const emittedStructuralKeys = Object.keys(manifest.structuralFiles ?? {}).map(normalize).sort();
   const emittedContentModelKeys = Object.keys(model?.files ?? {})
     .map((p) => normalize(`${model.root}/${p}`))
+    .filter((p) => !isLive(p) && within(p, selectedModelPath))
+    .sort();
+  const expectedContentModelKeys = [...pin.pinnedKeys?.contentModelFiles ?? []]
+    .map(normalize)
+    .filter((p) => !isLive(p) && within(p, selectedModelPath))
     .sort();
   const pinnedStructuralMismatch = pin.pinnedKeys &&
     (!same(emittedStructuralKeys.filter((p) => !isLive(p)), [...pin.pinnedKeys.structuralFiles ?? []].map(normalize).filter((p) => !isLive(p)).sort()) ||
-      !same(emittedContentModelKeys, [...pin.pinnedKeys.contentModelFiles ?? []].map(normalize).sort()));
+      !same(emittedContentModelKeys, expectedContentModelKeys));
   const off = [
     !same(tree, pin.tree) && 'tree',
     (reads.some(([p, text]) => !isLive(p) && pin.readFile(normalize(p)) !== text) ||
@@ -309,10 +322,18 @@ try {
     'full',
     { VITE_GH_API_BASE: base, GITHUB_TOKEN: 'vr-twin' },
   );
-  const pin = refresh ? pinFromGit() : pinFromFixture();
-  const source = new PinnedSource(root, { contentPath: 'content' }, pin, worktreeMode);
+  const pin = worktreeMode ? null : refresh ? pinFromGit() : pinFromFixture();
+  const configSource = new PinnedSource(root, { contentPath: 'content' }, pin, worktreeMode);
+  const configRaw = await configSource.readConfigRaw();
+  const selectedModelPath = contentModelPath(configRaw);
+  const source = new PinnedSource(
+    root,
+    { contentPath: 'content', contentModelPath: selectedModelPath },
+    pin,
+    worktreeMode,
+  );
   const manifest = await buildManifest(source, {
-    configRaw: await source.readConfigRaw(),
+    configRaw,
     augmentFrom,
     // Fixed stamp so two runs produce byte-identical manifests.
     generatedAt: '2026-01-01T00:00:00.000Z',
@@ -324,7 +345,7 @@ try {
         .map(([p]) => normalize(`${manifest.contentModel.root}/${p}`)),
     };
   }
-  if (!worktreeMode) checkPin(manifest, pin);
+  if (!worktreeMode) checkPin(manifest, pin, selectedModelPath);
   if (refresh) {
     const sorted = (o) => Object.fromEntries(
       Object.keys(o).sort((a, b) => a.localeCompare(b, 'en-US')).map((k) => [k, o[k]]),

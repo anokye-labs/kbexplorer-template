@@ -277,8 +277,8 @@ describe('visual regression manifest fixture isolation', () => {
     await writeFile(
       script,
       source.replace(
-        '  if (!worktreeMode) checkPin(manifest, pin);',
-        "  manifest.nodemapFiles['README.md'] = 'wrong nodemap content';\n  if (!worktreeMode) checkPin(manifest, pin);",
+        '  if (!worktreeMode) checkPin(manifest, pin, selectedModelPath);',
+        "  manifest.nodemapFiles['README.md'] = 'wrong nodemap content';\n  if (!worktreeMode) checkPin(manifest, pin, selectedModelPath);",
       ),
     );
     await expect(run()).rejects.toMatchObject({ stderr: expect.stringContaining('file reads differ') });
@@ -288,15 +288,33 @@ describe('visual regression manifest fixture isolation', () => {
     await fixture();
     await writeFile(join(dir, 'local-only.md'), 'current checkout');
     await writeFile(join(dir, 'nodemap.yaml'), 'nodes:\n  - id: local\n    file: local-only.md\n');
-    await mkdir(join(dir, 'content-model'), { recursive: true });
-    await writeFile(join(dir, 'content/config.yaml'), 'structuredContent:\n  path: content-model\n');
-    await writeFile(join(dir, 'content-model/local.yaml'), 'id: local\n');
+    await mkdir(join(dir, 'content/descriptors'), { recursive: true });
+    await writeFile(join(dir, 'content/config.yaml'), 'structuredContent:\n  path: content/descriptors\n');
+    await writeFile(join(dir, 'content/descriptors/local.yaml'), 'id: local\n');
+    await writeFile(join(dir, 'twins/github/fixtures/vr-repo.json'), '{ malformed pin');
     await run({}, ['--worktree']);
     const result = await manifest();
     expect(result.nodemapRaw).toContain('local-only.md');
     expect(result.nodemapFiles['local-only.md']).toBe('current checkout');
+    expect(result.contentModel.root).toBe('content/descriptors');
     expect(Object.values(result.contentModel.files)).toContain('id: local\n');
     expect(result.issues.length).toBeGreaterThan(0);
+  });
+
+  it('checks pinned content-model keys only for the configured model directory', async () => {
+    await fixture({ 'content-model/stale.yaml': 'id: stale\n' });
+    await mkdir(join(dir, 'content/descriptors'), { recursive: true });
+    await writeFile(join(dir, 'content/config.yaml'), 'structuredContent:\n  path: content/descriptors\n');
+    await writeFile(join(dir, 'content/descriptors/current.yaml'), 'id: current\n');
+    const pinPath = join(dir, 'twins/github/fixtures/vr-repo.json');
+    const pin = JSON.parse(await readFile(pinPath, 'utf8'));
+    pin.pinnedKeys = { structuralFiles: [], contentModelFiles: ['content-model/stale.yaml'] };
+    await writeFile(pinPath, JSON.stringify(pin));
+
+    await run();
+    const result = await manifest();
+    expect(result.contentModel.root).toBe('content/descriptors');
+    expect(Object.values(result.contentModel.files)).toContain('id: current\n');
   });
 
   it.each(['nodemapFiles', 'nodemapDirs'])('detects missing pinned %s entries', async (field) => {
@@ -307,8 +325,8 @@ describe('visual regression manifest fixture isolation', () => {
     const script = join(dir, 'scripts/vr-manifest.mjs');
     const source = await readFile(script, 'utf8');
     await writeFile(script, source.replace(
-      '  if (!worktreeMode) checkPin(manifest, pin);',
-      `  delete manifest.${field}[${JSON.stringify(field === 'nodemapFiles' ? 'pinned.txt' : 'pinned-dir')}];\n  if (!worktreeMode) checkPin(manifest, pin);`,
+      '  if (!worktreeMode) checkPin(manifest, pin, selectedModelPath);',
+      `  delete manifest.${field}[${JSON.stringify(field === 'nodemapFiles' ? 'pinned.txt' : 'pinned-dir')}];\n  if (!worktreeMode) checkPin(manifest, pin, selectedModelPath);`,
     ));
     await expect(run()).rejects.toMatchObject({ stderr: expect.stringContaining('nodemap') });
   });
