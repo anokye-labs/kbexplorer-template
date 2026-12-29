@@ -1,5 +1,5 @@
 {
-  "commit": "005a747a9a3dc35d453e4cb98639825b519641fa",
+  "commit": "75688085c28e7801b1a1bf7b9d36167bb5af8214",
   "tree": [
     {
       "path": ".github",
@@ -2134,6 +2134,10 @@
       "type": "blob"
     },
     {
+      "path": "tests/golden/fixtures/github-pages-badge.svg",
+      "type": "blob"
+    },
+    {
       "path": "tests/golden/fixtures/manifest.json",
       "type": "blob"
     },
@@ -3086,6 +3090,7 @@
     "structured-node-map.yaml",
     "TESTING.md",
     "tests/golden/fixtures/build-remote-fixture.mjs",
+    "tests/golden/fixtures/github-pages-badge.svg",
     "tests/golden/fixtures/manifest.json",
     "tests/golden/fixtures/record-wikipedia.mjs",
     "tests/golden/fixtures/remote-api.json",
