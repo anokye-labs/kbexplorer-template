@@ -368,6 +368,50 @@ describe('Atlas host content assets', () => {
     })).rejects.toThrow('assets/missing.svg');
   });
 
+  it('rejects a host asset that would overwrite a generated build file', async () => {
+    const { root, contentRoot } = contentFixture();
+    writeFileSync(join(contentRoot, 'config.yaml'), 'branding:\n  logo: index.html\n');
+    writeFileSync(join(root, 'index.html'), 'host asset');
+    writeFileSync(join(root, 'app', 'index.html'), '<html><body>application</body></html>');
+    await expect(build({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      build: { outDir: join(root, 'build'), emptyOutDir: true },
+      logLevel: 'silent',
+    })).rejects.toThrow(/colli|overwrite|already exists/i);
+  });
+
+  it('rejects different host files mapped to the same asset URL', async () => {
+    const { root, contentRoot } = contentFixture();
+    mkdirSync(join(contentRoot, 'assets'), { recursive: true });
+    writeFileSync(join(contentRoot, 'assets', 'style.css'), 'body{background:url("./logo.svg")}');
+    writeFileSync(join(contentRoot, 'assets', 'logo.svg'), '<svg>other</svg>');
+    writeFileSync(join(contentRoot, 'config.yaml'), 'branding:\n  logo: assets/logo.svg\n  css: assets/style.css\n');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    await expect(build({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      build: { outDir: join(root, 'build'), emptyOutDir: true },
+      logLevel: 'silent',
+    })).rejects.toThrow(/colli|conflict/i);
+  });
+
+  it('does not publish an asset denied by the Vite filesystem policy', async () => {
+    const { root, contentRoot } = contentFixture();
+    writeFileSync(join(contentRoot, 'config.yaml'), 'branding:\n  logo: assets/logo.svg\n');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    await expect(build({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      server: { fs: { deny: ['**/logo.svg'] } },
+      build: { outDir: join(root, 'build'), emptyOutDir: true },
+      logLevel: 'silent',
+    })).rejects.toThrow(/denied|not allowed|filesystem/i);
+  });
+
   it('serves JavaScript theme modules with a JavaScript MIME type', async () => {
     const { root, contentRoot } = contentFixture();
     const server = await createServer({
@@ -444,6 +488,22 @@ describe('Atlas host content assets', () => {
     const output = readFileSync(join(outputDir, 'assets', 'theme.mjs'), 'utf8');
     expect(output).not.toContain('from "@fluentui/react-components"');
     expect(output).toContain('colorNeutralBackground1');
+  });
+
+  it('rejects denied theme dependencies during production bundling', async () => {
+    const { root, contentRoot } = contentFixture();
+    writeFileSync(join(root, 'assets', 'colors.mjs'), 'export default "private";');
+    writeFileSync(join(root, 'assets', 'theme.mjs'),
+      'import colors from "./colors.mjs"; export default colors;');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    await expect(build({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      server: { fs: { deny: ['**/colors.mjs'] } },
+      build: { outDir: join(root, 'build'), emptyOutDir: true },
+      logLevel: 'silent',
+    })).rejects.toThrow(/outside the permitted host files/);
   });
 
   it('rejects theme imports of hidden or external host files', async () => {

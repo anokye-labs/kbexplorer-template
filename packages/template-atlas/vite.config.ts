@@ -271,7 +271,7 @@ export function hostContentAssetsPlugin(contentRoot?: string): Plugin {
       chunks[0].code;
   }
 
-  function publicAssets(): Map<string, string> {
+  function publicAssets(isAllowed?: (path: string) => boolean): Map<string, string> {
     const assets = new Map<string, string>();
     const references = [...configuredAssets()];
     const manifestPath = join(hostRoot, 'src', 'generated', 'repo-manifest.json');
@@ -320,7 +320,6 @@ export function hostContentAssetsPlugin(contentRoot?: string): Plugin {
       if (url.split('/').some(part => part.startsWith('.'))) {
         throw new Error(`[kbexplorer] Hidden asset paths are not published: ${reference}`);
       }
-      if (assets.has(url)) return;
       const hostPath = fromFile && !clean.startsWith('/')
         ? resolve(dirname(fromFile), clean)
         : resolve(hostRoot, url);
@@ -346,6 +345,14 @@ export function hostContentAssetsPlugin(contentRoot?: string): Plugin {
       ) {
         throw new Error(`[kbexplorer] Asset is not a file within the host repository: ${reference}`);
       }
+      if (isAllowed && !isAllowed(realPath)) {
+        throw new Error(`[kbexplorer] Asset denied by Vite filesystem policy: ${reference}`);
+      }
+      const previous = assets.get(url);
+      if (previous && previous !== realPath) {
+        throw new Error(`[kbexplorer] Asset URL collision for ${url}: ${previous} and ${realPath}`);
+      }
+      if (previous) return;
       assets.set(url, realPath);
       if (extname(realPath).toLowerCase() === '.css') {
         const result = analyzeCss({
@@ -504,7 +511,10 @@ export function hostContentAssetsPlugin(contentRoot?: string): Plugin {
     },
     async closeBundle() {
       if (command !== 'build') return;
-      const assets = publicAssets();
+      const environmentConfig = { ...config.environments.client, ...config };
+      const isAllowed = (path: string) =>
+        isFileLoadingAllowed(environmentConfig, normalizePath(path));
+      const assets = publicAssets(isAllowed);
       const realHostRoot = realpathSync(hostRoot);
       for (const [asset, path] of assets) {
         const realPath = realpathSync(path);
@@ -513,9 +523,17 @@ export function hostContentAssetsPlugin(contentRoot?: string): Plugin {
         }
         const destination = resolve(outputDir, asset);
         if (!isInside(outputDir, destination)) this.error(`Configured asset is outside the output directory: ${asset}`);
+        if (existsSync(destination)) this.error(`Configured asset collides with existing build output: ${asset}`);
         mkdirSync(dirname(destination), { recursive: true });
         if (cachedThemeModule === asset && ['.js', '.mjs'].includes(extname(realPath).toLowerCase())) {
-          writeFileSync(destination, await bundleTheme(realPath));
+          writeFileSync(destination, await bundleTheme(realPath, file => {
+            if (isInside(realHostRoot, file)) return isAllowed(file);
+            const server = environmentConfig.server;
+            return isFileLoadingAllowed({
+              ...environmentConfig,
+              server: { ...server, fs: { ...server.fs, allow: [...server.fs.allow, normalizePath(file)] } },
+            }, normalizePath(file));
+          }));
         } else {
           copyFileSync(realPath, destination);
         }
