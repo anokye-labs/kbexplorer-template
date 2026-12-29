@@ -299,6 +299,7 @@ export function renderCanvasDocument(state) {
       const titleEl = document.querySelector('.title');
       const params = new URLSearchParams(window.location.search);
       const artifactId = params.get('artifactId') || root.dataset.artifactId;
+      const capability = params.get('capability');
       const themeCycle = ['dark', 'light', 'sepia', 'ocean'];
       const renderStatuses = ['loading', 'ready', 'empty', 'error'];
       let liveRevision = 0;
@@ -443,7 +444,9 @@ export function renderCanvasDocument(state) {
         contentEl.setAttribute('aria-busy', 'true');
         const revision = liveRevision;
         try {
-          const response = await fetch(\`/api/canvas/\${encodeURIComponent(artifactId)}\`);
+          const response = await fetch(\`/api/canvas/\${encodeURIComponent(artifactId)}\`, {
+            headers: { 'x-kbx-canvas-token': capability },
+          });
           if (!response.ok) {
             throw new Error('Request failed');
           }
@@ -468,7 +471,7 @@ export function renderCanvasDocument(state) {
         try {
           const response = await fetch(\`/api/canvas/\${encodeURIComponent(artifactId)}\`, {
             method: 'POST',
-            headers: { 'content-type': 'application/json' },
+            headers: { 'content-type': 'application/json', 'x-kbx-canvas-token': capability },
             body: JSON.stringify({ action, payload }),
           });
           if (!response.ok) {
@@ -526,7 +529,7 @@ export function renderCanvasDocument(state) {
           return;
         }
 
-        const source = new EventSource(\`/api/canvas/\${encodeURIComponent(artifactId)}/events\`);
+        const source = new EventSource(\`/api/canvas/\${encodeURIComponent(artifactId)}/events?capability=\${encodeURIComponent(capability)}\`);
         window.__kbxCanvasEventSource = source;
 
         source.addEventListener('state', (event) => {

@@ -1,9 +1,20 @@
 import http from 'node:http';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createFoundationState, createDefaultStore, getStateKey, resolveActionRequest } from './contracts.mjs';
 import { renderCanvasDocument } from './renderer.mjs';
 
 export async function createBridge({ stateStore = createDefaultStore(), providerId = 'kbx-canvas-foundation' } = {}) {
   const subscribers = new Map();
+  const capability = randomBytes(32).toString('base64url');
+  const capabilityBytes = Buffer.from(capability);
+  let authority;
+  let closing = false;
+
+  const isAuthorized = (value) => {
+    if (typeof value !== 'string') return false;
+    const bytes = Buffer.from(value);
+    return bytes.length === capabilityBytes.length && timingSafeEqual(bytes, capabilityBytes);
+  };
 
   const sendEvent = (artifactId, eventName, payload) => {
     const listeners = subscribers.get(artifactId) || [];
@@ -22,6 +33,23 @@ export async function createBridge({ stateStore = createDefaultStore(), provider
   const server = http.createServer((req, res) => {
     const requestUrl = new URL(req.url, 'http://127.0.0.1');
     const pathname = requestUrl.pathname;
+    res.setHeader('referrer-policy', 'no-referrer');
+    res.setHeader('cache-control', 'no-store');
+    res.setHeader('x-content-type-options', 'nosniff');
+    const reject = (status, error) => {
+      res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ ok: false, error }));
+    };
+
+    if (closing) {
+      res.setHeader('connection', 'close');
+      reject(503, 'Canvas bridge is shutting down.');
+      return;
+    }
+    if (req.headers.host !== authority) {
+      reject(403, 'Invalid bridge host.');
+      return;
+    }
 
     if (pathname === '/healthz') {
       res.writeHead(200, { 'content-type': 'application/json' });
@@ -30,7 +58,11 @@ export async function createBridge({ stateStore = createDefaultStore(), provider
     }
 
     const canvasMatch = pathname.match(/^\/canvas\/([^/]+)$/);
-    if (canvasMatch) {
+    if (canvasMatch && req.method === 'GET') {
+      if (!isAuthorized(requestUrl.searchParams.get('capability'))) {
+        reject(403, 'Unauthorized canvas request.');
+        return;
+      }
       const artifactId = decodeURIComponent(canvasMatch[1]);
       const state = stateStore.get(getStateKey(artifactId)) ?? createFoundationState({ artifactId, title: 'KBX Canvas' });
       const html = renderCanvasDocument(state);
@@ -40,6 +72,20 @@ export async function createBridge({ stateStore = createDefaultStore(), provider
     }
 
     const apiMatch = pathname.match(/^\/api\/canvas\/([^/]+)$/);
+    if (apiMatch && (req.method === 'GET' || req.method === 'POST')) {
+      if (!isAuthorized(req.headers['x-kbx-canvas-token'])) {
+        reject(403, 'Unauthorized canvas request.');
+        return;
+      }
+      if (req.method === 'POST' && req.headers.origin !== `http://${authority}`) {
+        reject(403, 'Invalid canvas request origin.');
+        return;
+      }
+      if (req.method === 'POST' && req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
+        reject(415, 'Canvas updates require application/json.');
+        return;
+      }
+    }
     if (apiMatch && req.method === 'GET') {
       const artifactId = decodeURIComponent(apiMatch[1]);
       const state = stateStore.get(getStateKey(artifactId)) ?? createFoundationState({ artifactId, title: 'KBX Canvas' });
@@ -99,11 +145,15 @@ export async function createBridge({ stateStore = createDefaultStore(), provider
     }
 
     const eventMatch = pathname.match(/^\/api\/canvas\/([^/]+)\/events$/);
-    if (eventMatch) {
+    if (eventMatch && req.method === 'GET') {
+      if (!isAuthorized(requestUrl.searchParams.get('capability'))) {
+        reject(403, 'Unauthorized canvas request.');
+        return;
+      }
       const artifactId = getStateKey(decodeURIComponent(eventMatch[1]));
       res.writeHead(200, {
         'content-type': 'text/event-stream; charset=utf-8',
-        'cache-control': 'no-cache, no-transform',
+        'cache-control': 'no-store, no-transform',
         connection: 'keep-alive',
       });
       res.write('retry: 1000\n\n');
@@ -128,13 +178,16 @@ export async function createBridge({ stateStore = createDefaultStore(), provider
 
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
+  authority = `127.0.0.1:${address.port}`;
 
   return {
     port: address.port,
+    capability,
     server,
     stateStore,
     publishState,
     close: () => new Promise((resolve, reject) => {
+      closing = true;
       for (const listeners of subscribers.values()) {
         for (const writer of listeners) {
           try {

@@ -1,6 +1,43 @@
 import { expect, test } from '@playwright/test';
+import { createServer } from 'node:http';
 import { createBridge } from '../.github/extensions/kbx-canvas-foundation/src/http-server.mjs';
 import { createFoundationState } from '../.github/extensions/kbx-canvas-foundation/src/contracts.mjs';
+
+test('a cross-origin browser form cannot mutate canvas state', async ({ page }) => {
+  const stateStore = new Map();
+  const original = createFoundationState({ artifactId: 'attack-demo', title: 'Unchanged' });
+  stateStore.set('attack-demo', original);
+  const bridge = await createBridge({ stateStore });
+  const attacker = createServer((_req, res) => res.end('<!doctype html><title>Other origin</title>'));
+  await new Promise<void>(resolve => attacker.listen(0, '127.0.0.1', resolve));
+  const address = attacker.address();
+  if (!address || typeof address === 'string') throw new Error('Attacker test server did not start');
+  try {
+    await page.goto(`http://127.0.0.1:${address.port}`);
+    const url = `http://127.0.0.1:${bridge.port}/api/canvas/attack-demo`;
+    const responsePromise = page.waitForResponse(response => response.url() === url && response.request().method() === 'POST');
+    await page.evaluate((target) => {
+      const frame = document.createElement('iframe');
+      frame.name = 'target';
+      document.body.append(frame);
+      const form = document.createElement('form');
+      form.method = 'POST';
+      form.enctype = 'text/plain';
+      form.action = target;
+      form.target = frame.name;
+      const input = document.createElement('input');
+      input.name = '{"action":"set_state","payload":{"title":"Changed"}}';
+      form.append(input);
+      document.body.append(form);
+      form.submit();
+    }, url);
+    expect((await responsePromise).status()).toBe(403);
+    expect(stateStore.get('attack-demo')).toEqual(original);
+  } finally {
+    await bridge.close();
+    await new Promise<void>((resolve, reject) => attacker.close(error => error ? reject(error) : resolve()));
+  }
+});
 
 test('generic canvas shell renders and toggles theme', async ({ page }) => {
   const stateStore = new Map();
@@ -14,7 +51,7 @@ test('generic canvas shell renders and toggles theme', async ({ page }) => {
     links: [{ id: 'li-1', label: 'Template 4 variant', href: 'https://example.com/template-4' }],
   }));
 
-  await page.goto(`http://127.0.0.1:${bridge.port}/canvas/ui-demo?artifactId=ui-demo`);
+  await page.goto(`http://127.0.0.1:${bridge.port}/canvas/ui-demo?artifactId=ui-demo&capability=${bridge.capability}`);
   await expect(page.getByRole('heading', { name: 'UI demo canvas' })).toBeVisible();
   const darkBackground = await page.locator('body').evaluate(
     element => getComputedStyle(element).getPropertyValue('--bg').trim(),
@@ -53,7 +90,7 @@ test('renders status transitions and applies live state updates', async ({ page 
   });
   stateStore.set('status-demo', initialState);
 
-  await page.goto(`http://127.0.0.1:${bridge.port}/canvas/status-demo?artifactId=status-demo`);
+  await page.goto(`http://127.0.0.1:${bridge.port}/canvas/status-demo?artifactId=status-demo&capability=${bridge.capability}`);
   await expect(page.getByRole('status').filter({ hasText: 'No entries yet.' })).toBeVisible();
 
   bridge.publishState('status-demo', {
@@ -100,7 +137,7 @@ test('a delayed initial snapshot cannot overwrite a newer live update', async ({
     await route.fulfill({ json: initialState });
   });
 
-  await page.goto(`http://127.0.0.1:${bridge.port}/canvas/race-demo?artifactId=race-demo`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`http://127.0.0.1:${bridge.port}/canvas/race-demo?artifactId=race-demo&capability=${bridge.capability}`, { waitUntil: 'domcontentloaded' });
   await snapshotStarted;
   const updatedState = {
     ...initialState,

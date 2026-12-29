@@ -55,7 +55,7 @@ export function createCanvasProvider({
           instanceArtifacts.set(request.instanceId, artifactId);
         }
         return {
-          url: `http://127.0.0.1:${bridge.port}/canvas/${encodeURIComponent(artifactId)}?artifactId=${encodeURIComponent(artifactId)}&instanceId=${encodeURIComponent(request.instanceId || 'default')}`,
+          url: `http://127.0.0.1:${bridge.port}/canvas/${encodeURIComponent(artifactId)}?artifactId=${encodeURIComponent(artifactId)}&instanceId=${encodeURIComponent(request.instanceId || 'default')}&capability=${encodeURIComponent(bridge.capability)}`,
           title: current.title,
           status: current.status,
         };
@@ -68,7 +68,7 @@ export function createCanvasProvider({
       }
 
       return {
-        url: `http://127.0.0.1:${bridge.port}/canvas/${encodeURIComponent(artifactId)}?artifactId=${encodeURIComponent(artifactId)}&instanceId=${encodeURIComponent(request.instanceId || 'default')}`,
+        url: `http://127.0.0.1:${bridge.port}/canvas/${encodeURIComponent(artifactId)}?artifactId=${encodeURIComponent(artifactId)}&instanceId=${encodeURIComponent(request.instanceId || 'default')}&capability=${encodeURIComponent(bridge.capability)}`,
         title: durable.title,
         status: durable.status,
       };

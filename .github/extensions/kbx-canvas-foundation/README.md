@@ -18,6 +18,8 @@ The versioned state contract is keyed by `artifactId`; panel `instanceId` values
 
 `status` selects the loading, ready, empty, or error presentation, and the optional `message` supplies accessible status text. Complete state snapshots from the bridge and its SSE stream replace the rendered view, so reconnects and repeated snapshots are safe to apply.
 
+The loopback bridge issues a new random capability on each extension start. The host-provided canvas URL carries it, and the renderer uses it for state requests and the event stream. Treat that URL as a secret; responses disable caching and referrers. Mutations also require the exact loopback Host and Origin plus `application/json`, so browser-simple cross-origin requests cannot update state. SDK actions remain in-process and do not use the HTTP endpoint. Direct HTTP clients must supply the capability in `x-kbx-canvas-token` and send the bridge's exact origin on POST.
+
 The renderer uses semantic CSS custom properties for its built-in theme palettes, native buttons and links for keyboard operation, visible focus indicators, live status announcements, and a narrow-viewport layout. Keep future renderer variants on this shared state/bridge contract rather than coupling them to Issue DAG or engine modules.
 
 The Copilot host injects `@microsoft/copilot-sdk/extension` into extension processes.

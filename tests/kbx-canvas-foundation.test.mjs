@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { request } from 'node:http';
 
 import {
   applyAction,
@@ -309,6 +310,86 @@ describe('kbx canvas foundation', () => {
     }
   });
 
+  it('rejects unauthorized and cross-origin bridge mutations without changing persisted state', async () => {
+    const workspacePath = mkdtempSync(join(tmpdir(), 'kbx-bridge-boundary-'));
+    const stateStore = createPersistentStore();
+    let bridge;
+    try {
+      await stateStore.initialize({ sessionId: 'boundary', workspacePath });
+      const original = createFoundationState({ artifactId: 'boundary', title: 'Saved' });
+      stateStore.set('boundary', original);
+      const directory = join(workspacePath, 'files', 'kbx-canvas-foundation');
+      const filename = join(directory, readdirSync(directory).find(name => name.endsWith('.json')));
+      const saved = readFileSync(filename, 'utf8');
+      bridge = await createBridge({ stateStore });
+      const origin = `http://127.0.0.1:${bridge.port}`;
+      const url = `${origin}/api/canvas/boundary`;
+      const headers = {
+        origin,
+        'content-type': 'application/json',
+        'x-kbx-canvas-token': bridge.capability,
+      };
+      const body = JSON.stringify({ action: 'set_state', payload: { title: 'Changed' } });
+
+      for (const [changes, status] of [
+        [{ 'x-kbx-canvas-token': undefined }, 403],
+        [{ 'x-kbx-canvas-token': 'wrong' }, 403],
+        [{ origin: undefined }, 403],
+        [{ origin: 'null' }, 403],
+        [{ origin: 'https://attacker.example' }, 403],
+        [{ 'content-type': undefined }, 415],
+        [{ 'content-type': 'text/plain' }, 415],
+        [{ 'content-type': 'application/x-www-form-urlencoded' }, 415],
+      ]) {
+        const requestHeaders = { ...headers, ...changes };
+        for (const key of Object.keys(requestHeaders)) {
+          if (requestHeaders[key] === undefined) delete requestHeaders[key];
+        }
+        const response = await fetch(url, { method: 'POST', headers: requestHeaders, body });
+        expect(response.status, JSON.stringify(changes)).toBe(status);
+        expect(stateStore.get('boundary')).toEqual(original);
+        expect(readFileSync(filename, 'utf8')).toBe(saved);
+      }
+
+      const wrongHostStatus = await new Promise((resolve, reject) => {
+        const req = request(url, {
+          method: 'POST',
+          headers: { ...headers, host: `attacker.example:${bridge.port}` },
+        }, (res) => {
+          res.resume();
+          res.on('end', () => resolve(res.statusCode));
+        });
+        req.on('error', reject);
+        req.end(body);
+      });
+      expect(wrongHostStatus).toBe(403);
+      expect(stateStore.get('boundary')).toEqual(original);
+      expect(readFileSync(filename, 'utf8')).toBe(saved);
+
+      expect((await fetch(`${origin}/canvas/boundary`)).status).toBe(403);
+      expect((await fetch(url)).status).toBe(403);
+      expect((await fetch(`${url}/events`)).status).toBe(403);
+      const canvas = await fetch(`${origin}/canvas/boundary?capability=${bridge.capability}`);
+      expect(canvas.status).toBe(200);
+      expect(canvas.headers.get('referrer-policy')).toBe('no-referrer');
+      expect(canvas.headers.get('cache-control')).toBe('no-store');
+      const response = await fetch(url, { method: 'POST', headers, body });
+      expect(response.status).toBe(200);
+      const restored = createPersistentStore();
+      await restored.initialize({ sessionId: 'boundary', workspacePath });
+      expect(restored.get('boundary').title).toBe('Changed');
+      const oldCapability = bridge.capability;
+      await bridge.close();
+      bridge = await createBridge({ stateStore: restored });
+      const newUrl = `http://127.0.0.1:${bridge.port}/api/canvas/boundary`;
+      expect((await fetch(newUrl, { headers: { 'x-kbx-canvas-token': oldCapability } })).status).toBe(403);
+      expect((await fetch(newUrl, { headers: { 'x-kbx-canvas-token': bridge.capability } })).status).toBe(200);
+    } finally {
+      if (bridge) await bridge.close();
+      rmSync(workspacePath, { recursive: true, force: true });
+    }
+  });
+
   it('serves canvas HTML and rejects malformed POST state updates through the validated boundary', async () => {
     const stateStore = new Map();
     const bridge = await createBridge({ stateStore, providerId: 'kbx-canvas-foundation' });
@@ -320,21 +401,23 @@ describe('kbx canvas foundation', () => {
       links: [{ id: 'l-1', label: 'Example link', href: 'https://example.com' }],
     }));
 
-    const pageResponse = await fetch(`http://127.0.0.1:${bridge.port}/canvas/demo-canvas?artifactId=demo-canvas`);
+    const origin = `http://127.0.0.1:${bridge.port}`;
+    const headers = { origin, 'content-type': 'application/json', 'x-kbx-canvas-token': bridge.capability };
+    const pageResponse = await fetch(`${origin}/canvas/demo-canvas?artifactId=demo-canvas&capability=${bridge.capability}`);
     const pageText = await pageResponse.text();
     expect(pageResponse.status).toBe(200);
     expect(pageText).toContain('Demo canvas');
 
     const invalidUpdateResponse = await fetch(`http://127.0.0.1:${bridge.port}/api/canvas/demo-canvas`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers,
       body: JSON.stringify({ action: 'append_item', payload: { status: 'done' } }),
     });
     expect(invalidUpdateResponse.status).toBe(400);
 
     const validUpdateResponse = await fetch(`http://127.0.0.1:${bridge.port}/api/canvas/demo-canvas`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers,
       body: JSON.stringify({
         action: 'append_item',
         payload: { title: 'Recorded task', status: 'done', description: 'Added through the generic API' },
@@ -356,7 +439,11 @@ describe('kbx canvas foundation', () => {
     try {
       const response = await fetch(`http://127.0.0.1:${bridge.port}/api/canvas/save-failure`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          origin: `http://127.0.0.1:${bridge.port}`,
+          'content-type': 'application/json',
+          'x-kbx-canvas-token': bridge.capability,
+        },
         body: JSON.stringify({ action: 'set_state', payload: { title: 'Not saved' } }),
       });
       expect(response.status).toBe(500);
