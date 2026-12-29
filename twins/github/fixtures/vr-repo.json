@@ -1,5 +1,5 @@
 {
-  "commit": "75688085c28e7801b1a1bf7b9d36167bb5af8214",
+  "commit": "aba74b8e1a77b76cd0f6e1c0b436e1a29c290d5b",
   "tree": [
     {
       "path": ".github",
@@ -1206,6 +1206,10 @@
       "type": "blob"
     },
     {
+      "path": "scripts/validate-wikipedia-fixture.mjs",
+      "type": "blob"
+    },
+    {
       "path": "scripts/verify-visual.mjs",
       "type": "blob"
     },
@@ -2206,6 +2210,10 @@
       "type": "blob"
     },
     {
+      "path": "tests/validate-wikipedia-fixture.test.mjs",
+      "type": "blob"
+    },
+    {
       "path": "tests/vr-manifest.test.mjs",
       "type": "blob"
     },
@@ -2904,6 +2912,7 @@
     "scripts/review-surfaces.json",
     "scripts/run-vite-build.mjs",
     "scripts/smoke-real-repos.mjs",
+    "scripts/validate-wikipedia-fixture.mjs",
     "scripts/verify-visual.mjs",
     "scripts/vr-manifest.mjs",
     "src/api/__tests__/github.test.ts",
@@ -3108,6 +3117,7 @@
     "tests/golden/serialize.ts",
     "tests/golden/wikipedia-mock.ts",
     "tests/kbx-canvas-foundation.test.mjs",
+    "tests/validate-wikipedia-fixture.test.mjs",
     "tests/vr-manifest.test.mjs",
     "tests/workspace-boundary.test.ts",
     "tsconfig.app.json",
