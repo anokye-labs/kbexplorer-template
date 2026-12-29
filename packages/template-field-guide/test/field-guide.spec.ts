@@ -1,13 +1,36 @@
 import { expect, test } from '@playwright/test';
 
-test('standalone app describes its unconnected state', async ({ page }) => {
+test('loads the guide through the browser Engine and navigates fixture-backed chapters', async ({ page }) => {
+  const apiRequest = page.waitForRequest(request =>
+    request.url().startsWith('http://127.0.0.1:3456/repos/anokye-labs/kbexplorer-template/'),
+  );
+  const liveGitHubRequests: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).hostname === 'api.github.com') {
+      liveGitHubRequests.push(request.url());
+    }
+  });
+
   await page.goto('/');
-  await expect(page.getByRole('status')).toContainText('not connected');
+  await apiRequest;
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByLabel('Find a topic')).toBeVisible({ timeout: 30000 });
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#main-content$/);
+
+  const firstChapter = page.locator('.chapter-card').first();
+  await expect(firstChapter).toBeVisible();
+  const chapterTitle = await firstChapter.locator('h2').textContent();
+  await page.getByRole('button', { name: /^Explore / }).first().click();
+  await expect(page.getByRole('heading', { level: 1, name: chapterTitle! })).toBeFocused();
+  const firstTopic = page.locator('.path-list button').first();
+  await expect(firstTopic).toBeVisible();
+  const topicTitle = (await firstTopic.textContent())?.replace(/\s*→\s*$/, '').trim();
+  await firstTopic.click();
+  await expect(page.getByRole('heading', { level: 1, name: topicTitle! })).toBeFocused();
+  expect(liveGitHubRequests).toEqual([]);
 });
 
 test('guided path, related branch and return preserve context', async ({ page }) => {

@@ -7,10 +7,12 @@ import { PRESENTATION_BOUNDARY_POLICY } from '../packages/template-contracts/src
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CONTRACTS_ROOT = join(REPO_ROOT, 'packages', 'template-contracts', 'src');
+const FIELD_GUIDE_ROOT = join(REPO_ROOT, 'packages', 'template-field-guide');
+const ENGINE_BROWSER_ENTRY = '@anokye-labs/kbexplorer-engine/browser';
 const TEMPLATE_ROOTS = [
   join(REPO_ROOT, 'packages', 'template-atlas'),
   join(REPO_ROOT, 'packages', 'template-brief'),
-  join(REPO_ROOT, 'packages', 'template-field-guide'),
+  FIELD_GUIDE_ROOT,
 ];
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
 
@@ -108,7 +110,9 @@ const templatePackageNameFromRoot = (templateRoot: string): string =>
 const isForbiddenTemplateImport = (templateRoot: string, fromFile: string, specifier: string): boolean => {
   if (specifier === 'src/engine' || specifier.startsWith('src/engine/')) return true;
   if (specifier.includes('/src/engine/')) return true;
-  if (specifier.startsWith('@anokye-labs/kbexplorer-engine/')) return true;
+  if (specifier.startsWith('@anokye-labs/kbexplorer-engine/')) {
+    return templateRoot !== FIELD_GUIDE_ROOT || specifier !== ENGINE_BROWSER_ENTRY;
+  }
 
   if (
     specifier.startsWith('@anokye-labs/kbexplorer-template-') &&
@@ -174,6 +178,15 @@ describe('template workspace dependency boundaries', () => {
       ),
     ).toBe(true);
     expect(isForbiddenTemplateImport(atlasRoot, atlasSourceFile, './template')).toBe(false);
+    expect(isForbiddenTemplateImport(FIELD_GUIDE_ROOT, join(FIELD_GUIDE_ROOT, 'src', 'engine.ts'), ENGINE_BROWSER_ENTRY)).toBe(false);
+    expect(
+      isForbiddenTemplateImport(
+        FIELD_GUIDE_ROOT,
+        join(FIELD_GUIDE_ROOT, 'src', 'engine.ts'),
+        '@anokye-labs/kbexplorer-engine/sources',
+      ),
+    ).toBe(true);
+    expect(isForbiddenTemplateImport(atlasRoot, atlasSourceFile, ENGINE_BROWSER_ENTRY)).toBe(true);
   });
 
   for (const templateRoot of TEMPLATE_ROOTS) {

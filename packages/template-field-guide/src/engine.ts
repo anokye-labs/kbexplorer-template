@@ -1,0 +1,33 @@
+import type { EngineEnv } from '@anokye-labs/kbexplorer-engine/browser';
+import type { KBConfig, KBGraph } from '@anokye-labs/kbexplorer-core';
+
+function createConfig(defaultConfig: KBConfig): KBConfig {
+  const contentPath = import.meta.env.VITE_KB_PATH;
+  return {
+    ...defaultConfig,
+    source: {
+      ...defaultConfig.source,
+      owner: import.meta.env.VITE_KB_OWNER?.trim() || defaultConfig.source.owner,
+      repo: import.meta.env.VITE_KB_REPO?.trim() || defaultConfig.source.repo,
+      branch: import.meta.env.VITE_KB_BRANCH?.trim() || defaultConfig.source.branch,
+      ...(contentPath === undefined
+        ? {}
+        : { path: contentPath.trim() || undefined }),
+    },
+  };
+}
+
+function createEngineEnv(): EngineEnv {
+  const apiBase = import.meta.env.VITE_GH_API_BASE?.trim();
+  return apiBase ? { VITE_GH_API_BASE: apiBase } : {};
+}
+
+export async function loadGuideGraph(): Promise<KBGraph> {
+  const { DEFAULT_CONFIG, GitHubApiSource, loadKnowledgeBase } =
+    await import('@anokye-labs/kbexplorer-engine/browser');
+  const config = createConfig(DEFAULT_CONFIG);
+  const env = createEngineEnv();
+  const source = new GitHubApiSource(config.source, 'standard', env);
+  const { graph } = await loadKnowledgeBase(source, config, env);
+  return graph;
+}
