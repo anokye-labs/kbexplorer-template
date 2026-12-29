@@ -1,9 +1,9 @@
 import http from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { createFoundationState, createDefaultStore, getStateKey, resolveActionRequest } from './contracts.mjs';
+import { createFoundationState, createDefaultStore, getStateKey, resolveActionRequest, validateVariantState } from './contracts.mjs';
 import { renderCanvasDocument } from './renderer.mjs';
 
-export async function createBridge({ stateStore = createDefaultStore(), providerId = 'kbx-canvas-foundation' } = {}) {
+export async function createBridge({ stateStore = createDefaultStore(), providerId = 'kbx-canvas-foundation', rendererSource, validateState } = {}) {
   const subscribers = new Map();
   const capability = randomBytes(32).toString('base64url');
   const capabilityBytes = Buffer.from(capability);
@@ -42,7 +42,10 @@ export async function createBridge({ stateStore = createDefaultStore(), provider
     };
     const readState = (artifactId) => {
       try {
-        return stateStore.get(artifactId) ?? createFoundationState({ artifactId, title: 'KBX Canvas' });
+        const state = stateStore.get(artifactId) ?? createFoundationState({ artifactId, title: 'KBX Canvas' });
+        const errors = validateVariantState(validateState, state);
+        if (errors.length) throw new Error(`Invalid variant state: ${errors.join('; ')}`);
+        return state;
       } catch (error) {
         reject(500, error.message);
         return null;
@@ -65,6 +68,16 @@ export async function createBridge({ stateStore = createDefaultStore(), provider
       return;
     }
 
+    if (pathname === '/variant-renderer.mjs' && req.method === 'GET' && rendererSource !== undefined) {
+      if (!isAuthorized(requestUrl.searchParams.get('capability'))) {
+        reject(403, 'Unauthorized canvas request.');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' });
+      res.end(rendererSource);
+      return;
+    }
+
     const canvasMatch = pathname.match(/^\/canvas\/([^/]+)$/);
     if (canvasMatch && req.method === 'GET') {
       if (!isAuthorized(requestUrl.searchParams.get('capability'))) {
@@ -74,7 +87,7 @@ export async function createBridge({ stateStore = createDefaultStore(), provider
       const artifactId = decodeURIComponent(canvasMatch[1]);
       const state = readState(getStateKey(artifactId));
       if (!state) return;
-      const html = renderCanvasDocument(state);
+      const html = renderCanvasDocument(state, { variant: rendererSource !== undefined });
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(html);
       return;
@@ -135,6 +148,7 @@ export async function createBridge({ stateStore = createDefaultStore(), provider
             action: actionName,
             payload,
             defaultTitle: 'KBX Canvas',
+            validateState,
           });
 
           if (!result.ok) {
