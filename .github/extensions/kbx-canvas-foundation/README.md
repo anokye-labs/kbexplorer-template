@@ -34,26 +34,87 @@ extension SDK and its `1.0.14` package does not export `@github/copilot-sdk/canv
 This extension requires a host that provides the canvas extension API; running its
 entry point with plain Node and the repository's npm dependencies is not supported.
 
-## Authoring a derived variant
+## Reusable authoring contract
 
-1. Reuse the existing `artifactId`-based contract and keep durable data separate from panel `instanceId`.
-2. Create a new variant provider that extends the generic action schema rather than importing engine internals.
-3. Swap the renderer or presenter shell for the variant-specific graph, but keep the shared state model and SSE bridge.
-4. Ensure every action is validated against JSON schema before mutating durable state.
-5. Keep the variant generic enough to survive reloads, remounts, and multiple panel instances without data loss.
+The foundation owns artifact lifecycle and the generic canvas shell; a derived
+variant owns its domain model and presentation. Keep these boundaries when
+adding a variant:
+
+| Foundation contract (reuse) | Variant contract (define separately) |
+|---|---|
+| `artifactId` is the durable identity; panel `instanceId` is transient routing state. | Domain entities, relationships, and their meaning. |
+| Per-session persistence, schema/version checks, revisions, and rehydration. | Variant-specific fields, migration rules, and validation. |
+| Schema-validated provider actions and state publication to the bridge. | Actions and controls that operate on the variant's domain model. |
+| Loopback bridge, SSE updates, theme/status handling, and accessible shell. | The graph layout, edge rendering, filters, and other domain presentation. |
+
+The current generic state has `items` (`id`, `title`, `description`, `status`,
+`url`), `links` (`id`, `label`, `href`), and an open `metadata` object. It does
+**not** define DAG edges or issue semantics. A graph variant must define and
+validate its own versioned relationship data, persisted under the same durable
+artifact identity; it must not make the foundation's item or action contract
+issue-aware.
+
+### Extension map and authoring sequence
+
+| File | Reuse or extend |
+|---|---|
+| `extension.mjs` | Entry point and host canvas registration. |
+| `src/contracts.mjs` | Shared normalization, state version/revision, and generic action schemas. Put domain validation in the variant contract, not here. |
+| `src/provider.mjs` | Provider lifecycle and action dispatch. Add variant actions in the variant provider and validate before mutation. |
+| `src/store.mjs` | Session-scoped durable storage and rehydration. Keep artifact identity and corruption/error behavior intact. |
+| `src/http-server.mjs` | Loopback bridge, state reads, and SSE publication. Reuse rather than create a parallel refresh channel. |
+| `src/renderer.mjs` | Shared accessible shell and generic item/link presentation. A variant may supply its own domain view without changing persistence semantics. |
+| `fixtures/` and tests | Seed durable examples and prove contract, reload, action, and rendering behavior. |
+
+For a new variant:
+
+1. Keep the foundation independent; put domain-specific provider, schema, and
+   renderer behavior in the variant.
+2. Define stable domain IDs, relationship direction, status meanings, metadata,
+   and URL behavior. Version any variant-specific persisted relationship data.
+3. Validate variant actions and state before writing. Retain the same
+   `artifactId`; never use a panel `instanceId` as a record key.
+4. Publish successful changes through the shared bridge so open panels receive
+   live updates, and verify state rehydrates after reload.
+5. Add focused contract and browser coverage for multiple panel instances,
+   invalid input, persistence, links, keyboard access, and responsive layout.
+
+Do not reach into the foundation's private `src/` files through relative imports
+from another extension. If a separate extension cannot consume a shared seam
+through its supported module boundary, establish that boundary explicitly
+instead of coupling the variant to implementation details.
 
 ## Future DAG variant work item
 
-Title: `Template 4 DAG variant: replace the coordinator issue DAG canvas`
+**Title:** `Template 4 DAG variant: replace the coordinator issue DAG canvas`
+
+This is a future implementation and migration task. The current foundation is
+not the DAG replacement, and this documentation does not claim that migration
+has happened.
 
 Acceptance criteria:
-- The variant reads and writes a durable artifact state keyed by stable item identifiers.
-- `prerequisite -> dependent` edges are rendered clearly and update in real time via SSE or equivalent live refresh.
-- Items expose `blocked`, `active`, and `done` states, with explicit URLs and metadata.
-- The variant rehydrates the same durable state after reload without creating a second artifact or losing edges.
-- The historical Issue DAG remains available as a reference while the new variant matches its migration semantics.
-- The variant surfaces explicit safe links, keyboard focusability, and responsive layout without pixel sizing.
-- The provider contract remains generic and decoupled from the current session DAC / issue DAG shell.
+
+- The new variant uses stable item IDs and a versioned, durable relationship
+  model keyed to the existing `artifactId`; it persists prerequisite-to-dependent
+  edges without changing the generic foundation contract.
+- Each edge has an unambiguous `prerequisite -> dependent` direction, is rendered
+  clearly, and appears in open panels after SSE or equivalent live refresh.
+- Items preserve the `blocked`, `active`, and `done` states, explicit safe URLs,
+  and the metadata needed by the current Issue DAG workflow.
+- On reload, the same artifact rehydrates with every item, edge, status, URL,
+  and metadata value intact; opening another panel does not create a duplicate
+  artifact.
+- Before cutover, migration-parity checks compare the legacy and new DAG by
+  stable item IDs, directed edge pairs, statuses, URLs, and required metadata.
+  The checks report missing, extra, or changed records; they must pass on a
+  representative fixture and the live migration input.
+- Keep the historical Issue DAG available as a comparison/reference until
+  parity is verified; do not disable or remove it as part of the migration
+  implementation.
+- The variant supports keyboard focus and operation, safe explicit links, and
+  responsive layout without pixel-based sizing.
+- Domain behavior remains in the variant; the foundation stays reusable and
+  decoupled from the coordinator's session/DAG shell and engine internals.
 
 ## Validation path
 
