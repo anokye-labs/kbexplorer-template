@@ -167,6 +167,24 @@ test('initial chapters become interactive within the 5-second budget', async ({ 
   expect(Date.now() - startedAt, 'first chapter should be visible after loading the configured graph').toBeLessThan(5000);
 });
 
+test('long unbroken chapter and topic titles stay within mobile containers', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto('/test/fixture.html?state=long');
+  const fits = async () => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+    for (const element of await page.locator('h1, .primary').all()) {
+      expect(await element.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+  };
+  await fits();
+  await page.getByRole('button', { name: /^Explore / }).click();
+  await fits();
+  await page.getByRole('button', { name: 'First topic' }).click();
+  await fits();
+  await page.locator('.next-card .primary').click();
+  await fits();
+});
+
 for (const width of [375, 900, 1280]) {
   test(`guide remains usable without horizontal overflow at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });

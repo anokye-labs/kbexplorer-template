@@ -87,8 +87,8 @@ input { width: min(100%, 30rem); margin-top: 0.5rem; padding: 0.7rem; border: 1p
   border-radius: 0.5rem;
   box-shadow: 0 0.5rem 1.5rem rgb(28 54 43 / 6%);
 }
-.chapter-card h2, .chapter-card p, .path-list button, .related-list button { overflow-wrap: anywhere; }
-.primary { padding: 0.7rem 1rem; border: 1px solid #124f42; border-radius: 0.35rem; background: #124f42; color: #fff; font-weight: 700; }
+h1, .primary, .eyebrow, .chapter-card h2, .chapter-card p, .path-list button, .related-list button { overflow-wrap: anywhere; }
+.primary { max-width: 100%; padding: 0.7rem 1rem; border: 1px solid #124f42; border-radius: 0.35rem; background: #124f42; color: #fff; font-weight: 700; }
 .primary, .path-list button, .related-list button { transition: background-color 140ms ease, color 140ms ease, transform 140ms ease; }
 .primary:hover { background: #0d392f; }
 .path-list button:hover, .related-list button:hover { color: #fff; background: #124f42; transform: translateY(-0.08rem); }

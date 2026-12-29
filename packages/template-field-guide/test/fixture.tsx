@@ -20,6 +20,13 @@ const graph: KBGraph = {
   ],
   related: { intro: ['concept'] },
 };
+const longTitle = 'VeryLongUnbrokenTopicIdentifier'.repeat(4);
+const longGraph: KBGraph = {
+  nodes: [topic('first', 'First topic', 'long'), topic('long', longTitle, 'long')],
+  edges: [],
+  clusters: [{ id: 'long', name: longTitle, color: '#124f42' }],
+  related: {},
+};
 
 export function Fixture() {
   const [scenario, setScenario] = useState(new URLSearchParams(location.search).get('state') ?? 'ready');
@@ -35,7 +42,7 @@ export function Fixture() {
     return <App state={{ status: 'error', message: 'Could not load the guide.' }} onRetry={retry} />;
   }
   if (scenario === 'loading') return <App state={{ status: 'loading' }} />;
-  return <App state={{ status: 'ready', graph, ...(scenario === 'empty' ? { chapters: [] } : {}) }} onRetry={retry} />;
+  return <App state={{ status: 'ready', graph: scenario === 'long' ? longGraph : graph, ...(scenario === 'empty' ? { chapters: [] } : {}) }} onRetry={retry} />;
 }
 
 createRoot(document.getElementById('root')!).render(<Fixture />);
