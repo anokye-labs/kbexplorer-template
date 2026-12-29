@@ -664,7 +664,8 @@ describe('Atlas host content assets', () => {
     expect(readFileSync(join(root, 'build', 'assets', 'readme.png'), 'utf8')).toBe('readme-image');
   });
 
-  it('discovers current authored media in development when a manifest is stale', async () => {
+  it.each(['true', 'false'])('discovers current authored media with a stale manifest in development (local=%s)', async (localMode) => {
+    process.env.VITE_KB_LOCAL = localMode;
     const { root, contentRoot } = contentFixture();
     mkdirSync(join(root, 'src', 'generated'), { recursive: true });
     writeFileSync(join(root, 'src', 'generated', 'repo-manifest.json'), JSON.stringify({ authoredContent: {} }));
@@ -688,7 +689,8 @@ describe('Atlas host content assets', () => {
     }).toBe('readme-new');
   });
 
-  it('serves authored media in development without a generated manifest', async () => {
+  it.each(['true', 'false'])('serves authored media in development without a generated manifest (local=%s)', async (localMode) => {
+    process.env.VITE_KB_LOCAL = localMode;
     const { root, contentRoot } = contentFixture();
     writeFileSync(join(contentRoot, 'guide.md'), '---\nid: guide\ntitle: Guide\nimage: assets/hero.png\n---\nGuide');
     writeFileSync(join(root, 'assets', 'hero.png'), 'hero');
