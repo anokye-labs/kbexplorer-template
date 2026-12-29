@@ -4,18 +4,22 @@ import {
   getStateKey,
   normalizeInput,
   resolveActionRequest,
+  validateVariantState,
 } from './contracts.mjs';
 
 export function createCanvasProvider({
   id = 'kbx-canvas-foundation',
   bridge,
   stateStore,
+  displayName = 'KBX Canvas Foundation',
+  description = 'Reusable canvas shell for KBX graphs and future DAG variants.',
+  validateState,
 }) {
   const instanceArtifacts = new Map();
   const provider = {
     id,
-    displayName: 'KBX Canvas Foundation',
-    description: 'Reusable canvas shell for KBX graphs and future DAG variants.',
+    displayName,
+    description,
     inputSchema: {
       ...getActionInputSchema('set_state'),
       required: [],
@@ -51,6 +55,7 @@ export function createCanvasProvider({
       const current = stateStore.get(artifactId);
 
       if (current) {
+        assertValid(current);
         if (request.instanceId) {
           instanceArtifacts.set(request.instanceId, artifactId);
         }
@@ -62,6 +67,7 @@ export function createCanvasProvider({
       }
 
       const durable = createFoundationState({ ...input, artifactId });
+      assertValid(durable);
       stateStore.set(artifactId, durable);
       if (request.instanceId) {
         instanceArtifacts.set(request.instanceId, artifactId);
@@ -83,6 +89,7 @@ export function createCanvasProvider({
         action: actionName,
         payload,
         defaultTitle: 'KBX Canvas',
+        validateState,
       });
 
       if (!result.ok) {
@@ -126,4 +133,9 @@ export function createCanvasProvider({
   provider.onClose = provider.close;
 
   return provider;
+
+  function assertValid(state) {
+    const errors = validateVariantState(validateState, state);
+    if (errors.length) throw new Error(`Invalid variant state: ${errors.join('; ')}`);
+  }
 }
