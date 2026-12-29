@@ -576,6 +576,30 @@ describe('Atlas host content assets', () => {
     expect(output).toContain('colorNeutralBackground1');
   });
 
+  it('bundles dependencies installed under a hidden vendored template directory', async () => {
+    const { root, contentRoot } = contentFixture();
+    const dependencies = join(root, '.kbx', 'node_modules');
+    mkdirSync(join(dependencies, 'theme-dependency'), { recursive: true });
+    writeFileSync(join(dependencies, 'theme-dependency', 'index.mjs'), 'export default "vendored-theme";');
+    writeFileSync(join(root, 'assets', 'theme.mjs'),
+      'import value from "../.kbx/node_modules/theme-dependency/index.mjs"; export default value;');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    await build({
+      configFile: false, root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot, undefined, dependencies)],
+      build: { outDir: join(root, 'build'), emptyOutDir: true }, logLevel: 'silent',
+    });
+    expect(readFileSync(join(root, 'build', 'assets', 'theme.mjs'), 'utf8')).toContain('vendored-theme');
+    writeFileSync(join(dependencies, 'theme-dependency', '.private.mjs'), 'export default "private";');
+    writeFileSync(join(root, 'assets', 'theme.mjs'),
+      'import value from "../.kbx/node_modules/theme-dependency/.private.mjs"; export default value;');
+    await expect(build({
+      configFile: false, root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot, undefined, dependencies)],
+      build: { outDir: join(root, 'build'), emptyOutDir: true }, logLevel: 'silent',
+    })).rejects.toThrow(/outside the permitted host files/);
+  });
+
   it('rejects denied theme dependencies during production bundling', async () => {
     const { root, contentRoot } = contentFixture();
     writeFileSync(join(root, 'assets', 'colors.mjs'), 'export default "private";');

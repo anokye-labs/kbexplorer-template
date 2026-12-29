@@ -85,7 +85,11 @@ export function manifestPlugin(
   };
 }
 
-export function hostContentAssetsPlugin(contentRoot?: string, manifestPath?: string): Plugin {
+export function hostContentAssetsPlugin(
+  contentRoot?: string,
+  manifestPath?: string,
+  dependencyRoot = resolve(repoRoot, 'node_modules'),
+): Plugin {
   let command: 'build' | 'serve';
   const hostRoot = contentRoot
     ? dirname(resolve(contentRoot))
@@ -154,7 +158,6 @@ export function hostContentAssetsPlugin(contentRoot?: string, manifestPath?: str
   }
 
   async function bundleTheme(path: string, mayLoad?: (file: string) => boolean): Promise<string> {
-    const dependencyRoot = resolve(repoRoot, 'node_modules');
     const hostRealRoot = realpathSync(hostRoot);
     const dependencyRealRoot = existsSync(dependencyRoot) ? realpathSync(dependencyRoot) : dependencyRoot;
     function verifyFile(file: string): string {
@@ -164,7 +167,10 @@ export function hostContentAssetsPlugin(contentRoot?: string, manifestPath?: str
       const inDependencies = isInside(dependencyRealRoot, realFile);
       const hidden = (root: string, target: string) =>
         isInside(root, target) && relative(root, target).split(sep).some(part => part.startsWith('.'));
-      if ((!inHost && !inDependencies) || hidden(hostRoot, file) || hidden(hostRealRoot, realFile) ||
+      const hiddenFile = inDependencies
+        ? hidden(dependencyRoot, file) || hidden(dependencyRealRoot, realFile)
+        : hidden(hostRoot, file) || hidden(hostRealRoot, realFile);
+      if ((!inHost && !inDependencies) || hiddenFile ||
           (mayLoad && !mayLoad(realFile)) || !statSync(realFile).isFile()) {
         throw new Error(`[kbexplorer] Theme dependency is outside the permitted host files: ${file}`);
       }
