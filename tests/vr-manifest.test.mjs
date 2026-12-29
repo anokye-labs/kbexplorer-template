@@ -284,8 +284,14 @@ describe('visual regression manifest fixture isolation', () => {
 
     await run();
     expect((await manifest()).nodemapDirs['.']).toEqual([
+      { path: './content', type: 'tree' },
       { path: './nodemap.yaml', type: 'blob', size: Buffer.byteLength(nodemap) },
       { path: './pinned.txt', type: 'blob', size: Buffer.byteLength('pinned') },
+    ]);
+    await rm(join(dir, 'content'), { recursive: true, force: true });
+    await run();
+    expect((await manifest()).nodemapDirs['.'].map((entry) => entry.path)).toEqual([
+      './nodemap.yaml', './pinned.txt',
     ]);
   });
 

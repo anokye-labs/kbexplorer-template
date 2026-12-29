@@ -27,4 +27,13 @@ describe('visual audit manifest source', () => {
       'anokye-labs/kbexplorer-template',
     ]);
   });
+
+  it.each([
+    ['--live-github', '--fixture-manifest'],
+    ['--fixture-manifest', '--live-github'],
+    ['--worktree', '--live-github'],
+    ['--live-github', '--worktree'],
+  ])('rejects conflicting manifest sources: %s %s', (...args) => {
+    expect(() => parseAuditArgs(args)).toThrow('conflicting manifest source');
+  });
 });

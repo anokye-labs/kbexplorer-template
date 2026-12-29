@@ -1,6 +1,9 @@
 import { join } from 'node:path';
 
 export function parseAuditArgs(argv) {
+  const sourceFlags = new Set(argv.filter((arg) =>
+    arg === '--fixture-manifest' || arg === '--worktree' || arg === '--live-github'));
+  if (sourceFlags.size > 1) throw new Error('conflicting manifest source flags');
   const opts = {
     skipBuild: false,
     baseUrl: null,

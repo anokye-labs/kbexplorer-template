@@ -143,9 +143,13 @@ class PinnedSource extends FileSystemSource {
   async listNodemapDir(dir) {
     const path = normalize(dir);
     if (isLive(path) && hasSymlinkComponent(path)) return [];
-    const entries = this.useWorktree || isLive(path)
+    let entries = this.useWorktree || isLive(path)
       ? await super.listNodemapDir(path)
       : this.pin.listDir(path);
+    if (!this.useWorktree && path === '') {
+      entries = entries.filter((entry) => normalize(entry.path) !== 'content');
+      if (walkContent().length) entries.push({ path: 'content', type: 'tree' });
+    }
     return entries
       .map((entry) => ({ ...entry, path: `${dir.replace(/\/$/, '')}/${posix.basename(entry.path)}` }))
       .sort(comparePaths);
@@ -203,10 +207,16 @@ function checkPin(manifest, pin, selectedModelPath) {
     const keys = (paths) => [...new Set(paths.filter((p) => !isLive(p)).map(normalize))].sort();
     return same(keys(Object.keys(entries ?? {})), keys(expected));
   };
-  const listMatches = (dir, list) => same(
-    list.map((entry) => ({ ...entry, path: normalize(entry.path) })),
-    pin.listDir(normalize(dir)),
-  );
+  const listMatches = (dir, list) => {
+    const rootList = normalize(dir) === '';
+    const pinnedOnly = (entries) => rootList
+      ? entries.filter((entry) => normalize(entry.path) !== 'content')
+      : entries;
+    return same(
+      pinnedOnly(list).map((entry) => ({ ...entry, path: normalize(entry.path) })),
+      pinnedOnly(pin.listDir(normalize(dir))),
+    );
+  };
   const emittedStructuralKeys = Object.keys(manifest.structuralFiles ?? {}).map(normalize).sort();
   const emittedContentModelKeys = Object.keys(model?.files ?? {})
     .map((p) => normalize(`${model.root}/${p}`))
