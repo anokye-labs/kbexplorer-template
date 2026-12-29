@@ -277,7 +277,7 @@ and on-demand via `workflow_dispatch`. Never on the PR gate.
 npm run capture:review          # build + capture all surfaces
 npm run verify:visual           # diff captures vs review/baselines/
 
-# Skip the build if packages/template-atlas/dist/ is current:
+# Skip the build if the repository-root dist/ is current:
 npm run capture:review -- --skip-build
 npm run verify:visual
 

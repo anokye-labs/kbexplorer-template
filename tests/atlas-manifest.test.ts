@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build, createServer, type ViteDevServer } from 'vite';
-import { manifestPlugin } from '../packages/template-atlas/vite.config';
+import { hostContentAssetsPlugin, manifestPlugin } from '../packages/template-atlas/vite.config';
 
 const directories: string[] = [];
 const servers: ViteDevServer[] = [];
@@ -64,5 +64,52 @@ describe('Atlas manifest synchronization', () => {
       plugins: [manifestPlugin(source, destination)],
       logLevel: 'silent',
     })).rejects.toThrow(/manifest/i);
+  });
+});
+
+describe('Atlas host content assets', () => {
+  function contentFixture() {
+    const { root } = fixture();
+    const contentRoot = join(root, 'content');
+    mkdirSync(join(contentRoot, 'themes'), { recursive: true });
+    writeFileSync(join(contentRoot, 'themes', 'extra.yaml'), 'themes: []');
+    return { root, contentRoot };
+  }
+
+  it('serves retained repository content from the existing /content URL', async () => {
+    const { root, contentRoot } = contentFixture();
+
+    const server = await createServer({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      server: { port: 0 },
+      logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+
+    const baseUrl = server.resolvedUrls?.local?.[0];
+    expect(baseUrl).toBeDefined();
+    const response = await fetch(new URL('content/themes/extra.yaml', baseUrl));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('application/yaml');
+    await expect(response.text()).resolves.toBe('themes: []');
+  });
+
+  it('includes retained repository content in the production output', async () => {
+    const { root, contentRoot } = contentFixture();
+    const outputDir = join(root, 'build');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+
+    await build({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot, outputDir)],
+      build: { outDir: outputDir, emptyOutDir: true },
+      logLevel: 'silent',
+    });
+
+    expect(readFileSync(join(outputDir, 'content', 'themes', 'extra.yaml'), 'utf8')).toBe('themes: []');
   });
 });

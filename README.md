@@ -101,7 +101,7 @@ The [build scripts](build-scripts) run TypeScript type-checking (`tsc -b`) befor
 npm run build
 ```
 
-Output is written to `packages/template-atlas/dist/`.
+The repository-root build writes the CLI-compatible app bundle to `dist/`. Building the Atlas workspace directly writes to `packages/template-atlas/dist/`.
 
 ### Lint
 

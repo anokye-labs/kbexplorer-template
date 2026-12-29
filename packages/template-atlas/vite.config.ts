@@ -1,12 +1,28 @@
-import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, createReadStream, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { realpath, stat } from 'node:fs/promises';
 import { execSync } from 'node:child_process';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
 const appRoot = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(appRoot, '../..');
+const buildOutDir = resolve(process.cwd()) === appRoot ? join(appRoot, 'dist') : join(repoRoot, 'dist');
+
+const CONTENT_TYPES: Record<string, string> = {
+  '.css': 'text/css; charset=utf-8',
+  '.gif': 'image/gif',
+  '.jpeg': 'image/jpeg',
+  '.jpg': 'image/jpeg',
+  '.json': 'application/json; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
+  '.yaml': 'application/yaml; charset=utf-8',
+  '.yml': 'application/yaml; charset=utf-8',
+};
 
 function kbxBin(): string {
   return process.platform === 'win32'
@@ -60,13 +76,116 @@ export function manifestPlugin(
   };
 }
 
+export function hostContentAssetsPlugin(
+  contentRoot = join(repoRoot, 'content'),
+  outputDir = buildOutDir,
+): Plugin {
+  let command: 'build' | 'serve';
+  const resolvedContentRoot = resolve(contentRoot);
+
+  return {
+    name: 'kbexplorer-host-content-assets',
+    configResolved(config) {
+      command = config.command;
+    },
+    configureServer(server) {
+      server.middlewares.use('/content', (request, response, next) => {
+        if (request.method !== 'GET' && request.method !== 'HEAD') {
+          next();
+          return;
+        }
+
+        let requestPath: string;
+        try {
+          requestPath = decodeURIComponent((request.url ?? '/').split('?')[0] ?? '/');
+        } catch {
+          response.statusCode = 400;
+          response.end('Invalid content path');
+          return;
+        }
+
+        const filePath = resolve(resolvedContentRoot, `.${requestPath}`);
+        const relativePath = relative(resolvedContentRoot, filePath);
+        if (
+          relativePath === '..' ||
+          relativePath.startsWith(`..${sep}`) ||
+          isAbsolute(relativePath)
+        ) {
+          response.statusCode = 403;
+          response.end('Content path is outside the configured directory');
+          return;
+        }
+
+        void (async () => {
+          try {
+            const [realContentRoot, realFilePath] = await Promise.all([
+              realpath(resolvedContentRoot),
+              realpath(filePath),
+            ]);
+            const realRelativePath = relative(realContentRoot, realFilePath);
+            if (
+              realRelativePath === '..' ||
+              realRelativePath.startsWith(`..${sep}`) ||
+              isAbsolute(realRelativePath)
+            ) {
+              response.statusCode = 403;
+              response.end('Content path is outside the configured directory');
+              return;
+            }
+
+            const file = await stat(realFilePath);
+            if (!file.isFile()) {
+              next();
+              return;
+            }
+
+            response.statusCode = 200;
+            response.setHeader(
+              'Content-Type',
+              CONTENT_TYPES[extname(realFilePath).toLowerCase()] ?? 'application/octet-stream',
+            );
+            response.setHeader('Content-Length', file.size);
+            if (request.method === 'HEAD') {
+              response.end();
+              return;
+            }
+
+            createReadStream(realFilePath)
+              .on('error', error => {
+                if (response.headersSent) response.destroy(error);
+                else next(error);
+              })
+              .pipe(response);
+          } catch (error) {
+            if (
+              error &&
+              typeof error === 'object' &&
+              'code' in error &&
+              (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+            ) {
+              next();
+              return;
+            }
+            next(error);
+          }
+        })();
+      });
+    },
+    closeBundle() {
+      if (command === 'build' && existsSync(resolvedContentRoot)) {
+        cpSync(resolvedContentRoot, join(outputDir, 'content'), { recursive: true });
+      }
+    },
+  };
+}
+
 export default defineConfig({
   base: process.env.VITE_BASE_PATH ?? '/',
   root: appRoot,
   envDir: process.env.VITE_ENV_DIR ?? repoRoot,
-  plugins: [manifestPlugin(), react()],
+  plugins: [manifestPlugin(), hostContentAssetsPlugin(), react()],
   build: {
-    outDir: 'dist',
+    outDir: buildOutDir,
     emptyOutDir: true,
     rollupOptions: {
       input: {

@@ -158,7 +158,7 @@ jobs:
 
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: packages/template-atlas/dist
+          path: dist
 
   deploy:
     needs: build
