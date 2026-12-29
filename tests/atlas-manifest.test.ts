@@ -356,6 +356,27 @@ describe('Atlas host content assets', () => {
     expect(readFileSync(join(outputDir, 'assets', 'hero.png'), 'utf8')).toBe('hero');
   });
 
+  it('serves authored media in development without a generated manifest', async () => {
+    const { root, contentRoot } = contentFixture();
+    writeFileSync(join(contentRoot, 'guide.md'), '---\nid: guide\ntitle: Guide\nimage: assets/hero.png\n---\nGuide');
+    writeFileSync(join(root, 'assets', 'hero.png'), 'hero');
+    const server = await createServer({
+      configFile: false, root: join(root, 'app'), plugins: [hostContentAssetsPlugin(contentRoot)],
+      server: { port: 0 }, logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const response = await fetch(new URL('assets/hero.png', server.resolvedUrls!.local[0]));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('hero');
+    writeFileSync(join(root, 'assets', 'updated.png'), 'updated');
+    writeFileSync(join(contentRoot, 'guide.md'), '---\nid: guide\ntitle: Guide\nimage: assets/updated.png\n---\nGuide');
+    await expect.poll(async () => {
+      const updated = await fetch(new URL('assets/updated.png', server.resolvedUrls!.local[0]));
+      return updated.status === 200 ? updated.text() : '';
+    }).toBe('updated');
+  });
+
   it('publishes inline images rendered from authored Markdown', async () => {
     const { root, contentRoot } = contentFixture();
     mkdirSync(join(root, 'src', 'generated'), { recursive: true });

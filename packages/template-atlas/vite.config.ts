@@ -8,6 +8,7 @@ import { build as viteBuild, defineConfig, isFileLoadingAllowed, normalizePath, 
 import react from '@vitejs/plugin-react';
 import { parse as parseYaml } from 'yaml';
 import { parseMarkdownFile } from '@anokye-labs/kbexplorer-engine';
+import { FileSystemSource } from '@anokye-labs/kbexplorer-engine/sources';
 import { transform as analyzeCss } from 'lightningcss';
 import sanitizeHtml from 'sanitize-html';
 import { parseSrcset } from 'srcset';
@@ -102,6 +103,7 @@ export function hostContentAssetsPlugin(
   let cachedThemeModule: string | undefined;
   let manifestRevision = '';
   let nodeAssetReferences: string[] = [];
+  let localAssetReferences: Promise<string[]> | undefined;
   const warnedMissingAssets = new Set<string>();
   let explicitFsAllow: string[] = [];
   let lastDiscoveryError = '';
@@ -280,7 +282,29 @@ export function hostContentAssetsPlugin(
       chunks[0].code;
   }
 
-  function publicAssets(isAllowed?: (path: string) => boolean): Map<string, string> {
+  function collectNodeAssets(content: Record<string, string>): string[] {
+    const references: string[] = [];
+    for (const [path, raw] of Object.entries(content)) {
+      const node = parseMarkdownFile(path, raw);
+      if (node.image) references.push(node.image);
+      if (node.sprite) references.push(node.sprite);
+      if (node.content) {
+        const collectMedia = (tagName: string, attribs: Record<string, string>) => {
+          if (attribs.src) references.push(attribs.src);
+          if (attribs.srcset) references.push(...parseSrcset(attribs.srcset).map(candidate => candidate.url));
+          return { tagName, attribs };
+        };
+        sanitizeHtml(node.content, {
+          allowedTags: ['img', 'source'],
+          allowedAttributes: false,
+          transformTags: { img: collectMedia, source: collectMedia },
+        });
+      }
+    }
+    return references;
+  }
+
+  async function publicAssets(isAllowed?: (path: string) => boolean): Promise<Map<string, string>> {
     const assets = new Map<string, string>();
     const references = [...configuredAssets()];
     const source = manifestPath ?? join(hostRoot, 'src', 'generated', 'repo-manifest.json');
@@ -291,30 +315,25 @@ export function hostContentAssetsPlugin(
         const manifest = JSON.parse(readFileSync(source, 'utf8')) as {
           authoredContent?: Record<string, string>;
         };
-        nodeAssetReferences = [];
-        for (const [path, raw] of Object.entries(manifest.authoredContent ?? {})) {
-          const node = parseMarkdownFile(path, raw);
-          if (node.image) nodeAssetReferences.push(node.image);
-          if (node.sprite) nodeAssetReferences.push(node.sprite);
-          if (node.content) {
-            const collectMedia = (tagName: string, attribs: Record<string, string>) => {
-              if (attribs.src) nodeAssetReferences.push(attribs.src);
-              if (attribs.srcset) nodeAssetReferences.push(...parseSrcset(attribs.srcset).map(candidate => candidate.url));
-              return { tagName, attribs };
-            };
-            sanitizeHtml(node.content, {
-              allowedTags: ['img', 'source'],
-              allowedAttributes: false,
-              transformTags: { img: collectMedia, source: collectMedia },
-            });
-          }
-        }
+        nodeAssetReferences = collectNodeAssets(manifest.authoredContent ?? {});
         manifestRevision = revision;
       }
       references.push(...nodeAssetReferences);
     } else {
       manifestRevision = '';
       nodeAssetReferences = [];
+      if (command === 'serve') {
+        const pending = localAssetReferences ??= new FileSystemSource(hostRoot, {
+          contentPath: relative(hostRoot, resolvedContentRoot).split(sep).join('/'),
+          includeFileTree: false,
+        }).getRepoData().then(data => collectNodeAssets(data.authoredContent));
+        try {
+          references.push(...await pending);
+        } catch (error) {
+          if (localAssetReferences === pending) localAssetReferences = undefined;
+          throw error;
+        }
+      }
     }
 
     function add(reference: string, fromUrl = '', fromFile?: string): void {
@@ -407,143 +426,149 @@ export function hostContentAssetsPlugin(
       }
     },
     configureServer(server) {
+      server.watcher.add(resolvedContentRoot);
+      server.watcher.on('all', (_event, path) => {
+        if (isInside(resolvedContentRoot, resolve(path))) localAssetReferences = undefined;
+      });
       server.middlewares.use((request, response, next) => {
-        if (request.method !== 'GET' && request.method !== 'HEAD') {
-          next();
-          return;
-        }
-
-        let requestPath: string;
-        try {
-          requestPath = decodeURIComponent((request.url ?? '/').split('?')[0] ?? '/');
-        } catch {
-          response.statusCode = 400;
-          response.end('Invalid content path');
-          return;
-        }
-        if (config.base !== '/' && requestPath.startsWith(config.base)) {
-          requestPath = `/${requestPath.slice(config.base.length)}`;
-        }
-
-        let assets: Map<string, string>;
-        let discoveryFailed = false;
-        try {
-          assets = publicAssets();
-          lastDiscoveryError = '';
-        } catch (error) {
-          const message = `[kbexplorer] Asset discovery failed: ${String(error)}`;
-          if (message !== lastDiscoveryError) config.logger.warn(message);
-          lastDiscoveryError = message;
-          assets = new Map();
-          discoveryFailed = true;
-        }
-
-        if (requestPath.startsWith('/@fs/')) {
-          const fsPath = requestPath.slice('/@fs'.length);
-          const requestedPath = resolve(process.platform === 'win32' && /^\/[a-z]:/i.test(fsPath) ? fsPath.slice(1) : fsPath);
-          if (existsSync(requestedPath)) {
-            const realPath = realpathSync(requestedPath);
-            const realHost = realpathSync(hostRoot);
-            const realApp = realpathSync(config.root);
-            const explicit = explicitFsAllow.some(path => isInside(path, requestedPath) && isInside(path, realPath));
-            const appFile = isInside(realApp, realPath);
-            const knownModule = server.environments.client.moduleGraph.getModulesByFile(normalizePath(realPath))?.size;
-            const hostPath = isInside(hostRoot, requestedPath) || isInside(realHost, realPath);
-            const permittedHostFile = isInside(realHost, realPath) &&
-              (appFile || knownModule || [...assets.values()].includes(realPath));
-            if (hostPath && !explicit && !permittedHostFile) {
-              response.statusCode = 403;
-              response.end('Host file is not a published asset');
-              return;
-            }
-          }
-          next();
-          return;
-        }
-
-        if (discoveryFailed) {
-          const appPath = resolve(config.root, `.${requestPath}`);
-          if (requestPath === '/' || requestPath.startsWith('/@vite/') ||
-              requestPath.startsWith('/@id/') || requestPath === '/@react-refresh' ||
-              (isInside(config.root, appPath) && existsSync(appPath) &&
-               isInside(realpathSync(config.root), realpathSync(appPath)))) {
-            next();
-          } else {
-            response.statusCode = 403;
-            response.end('Asset discovery failed');
-          }
-          return;
-        }
-
-        const filePath = resolve(hostRoot, `.${requestPath}`);
-        if (!isInside(hostRoot, filePath)) {
-          response.statusCode = 403;
-          response.end('Content path is outside the configured directory');
-          return;
-        }
-        const asset = assets.get(relative(hostRoot, filePath).split(sep).join('/'));
-        if (!asset) {
-          next();
-          return;
-        }
-
         void (async () => {
-          try {
-            const [realContentRoot, realFilePath] = await Promise.all([
-              realpath(hostRoot),
-              realpath(asset),
-            ]);
-            if (!isInside(realContentRoot, realFilePath) ||
-                !isFileLoadingAllowed(server.environments.client.config, normalizePath(realFilePath))) {
-              response.statusCode = 403;
-              response.end('Content path is outside the configured directory');
-              return;
-            }
-
-            const file = await stat(realFilePath);
-            if (!file.isFile()) {
-              next();
-              return;
-            }
-
-            response.statusCode = 200;
-            if (cachedThemeModule === relative(hostRoot, filePath).split(sep).join('/') &&
-                ['.js', '.mjs'].includes(extname(realFilePath).toLowerCase())) {
-              const bundled = await bundleTheme(realFilePath, file =>
-                isFileLoadingAllowed(server.environments.client.config, normalizePath(file)));
-              response.setHeader('Content-Type', 'text/javascript; charset=utf-8');
-              response.end(request.method === 'HEAD' ? undefined : bundled);
-              return;
-            }
-            response.setHeader(
-              'Content-Type',
-              CONTENT_TYPES[extname(realFilePath).toLowerCase()] ?? 'application/octet-stream',
-            );
-            response.setHeader('Content-Length', file.size);
-            if (request.method === 'HEAD') {
-              response.end();
-              return;
-            }
-
-            createReadStream(realFilePath)
-              .on('error', error => {
-                if (response.headersSent) response.destroy(error);
-                else next(error);
-              })
-              .pipe(response);
-          } catch (error) {
-            if (
-              error &&
-              typeof error === 'object' &&
-              'code' in error &&
-              (error.code === 'ENOENT' || error.code === 'ENOTDIR')
-            ) {
-              next();
-              return;
-            }
-            next(error);
+          if (request.method !== 'GET' && request.method !== 'HEAD') {
+            next();
+            return;
           }
-        })();
+
+          let requestPath: string;
+          try {
+            requestPath = decodeURIComponent((request.url ?? '/').split('?')[0] ?? '/');
+          } catch {
+            response.statusCode = 400;
+            response.end('Invalid content path');
+            return;
+          }
+          if (config.base !== '/' && requestPath.startsWith(config.base)) {
+            requestPath = `/${requestPath.slice(config.base.length)}`;
+          }
+
+          let assets: Map<string, string>;
+          let discoveryFailed = false;
+          try {
+            assets = await publicAssets();
+            lastDiscoveryError = '';
+          } catch (error) {
+            const message = `[kbexplorer] Asset discovery failed: ${String(error)}`;
+            if (message !== lastDiscoveryError) config.logger.warn(message);
+            lastDiscoveryError = message;
+            assets = new Map();
+            discoveryFailed = true;
+          }
+
+          if (requestPath.startsWith('/@fs/')) {
+            const fsPath = requestPath.slice('/@fs'.length);
+            const requestedPath = resolve(process.platform === 'win32' && /^\/[a-z]:/i.test(fsPath) ? fsPath.slice(1) : fsPath);
+            if (existsSync(requestedPath)) {
+              const realPath = realpathSync(requestedPath);
+              const realHost = realpathSync(hostRoot);
+              const realApp = realpathSync(config.root);
+              const explicit = explicitFsAllow.some(path => isInside(path, requestedPath) && isInside(path, realPath));
+              const appFile = isInside(realApp, realPath);
+              const knownModule = server.environments.client.moduleGraph.getModulesByFile(normalizePath(realPath))?.size;
+              const hostPath = isInside(hostRoot, requestedPath) || isInside(realHost, realPath);
+              const permittedHostFile = isInside(realHost, realPath) &&
+                (appFile || knownModule || [...assets.values()].includes(realPath));
+              if (hostPath && !explicit && !permittedHostFile) {
+                response.statusCode = 403;
+                response.end('Host file is not a published asset');
+                return;
+              }
+            }
+            next();
+            return;
+          }
+
+          if (discoveryFailed) {
+            const appPath = resolve(config.root, `.${requestPath}`);
+            if (requestPath === '/' || requestPath.startsWith('/@vite/') ||
+                requestPath.startsWith('/@id/') || requestPath === '/@react-refresh' ||
+                (isInside(config.root, appPath) && existsSync(appPath) &&
+                 isInside(realpathSync(config.root), realpathSync(appPath)))) {
+              next();
+            } else {
+              response.statusCode = 403;
+              response.end('Asset discovery failed');
+            }
+            return;
+          }
+
+          const filePath = resolve(hostRoot, `.${requestPath}`);
+          if (!isInside(hostRoot, filePath)) {
+            response.statusCode = 403;
+            response.end('Content path is outside the configured directory');
+            return;
+          }
+          const asset = assets.get(relative(hostRoot, filePath).split(sep).join('/'));
+          if (!asset) {
+            next();
+            return;
+          }
+
+          void (async () => {
+            try {
+              const [realContentRoot, realFilePath] = await Promise.all([
+                realpath(hostRoot),
+                realpath(asset),
+              ]);
+              if (!isInside(realContentRoot, realFilePath) ||
+                  !isFileLoadingAllowed(server.environments.client.config, normalizePath(realFilePath))) {
+                response.statusCode = 403;
+                response.end('Content path is outside the configured directory');
+                return;
+              }
+
+              const file = await stat(realFilePath);
+              if (!file.isFile()) {
+                next();
+                return;
+              }
+
+              response.statusCode = 200;
+              if (cachedThemeModule === relative(hostRoot, filePath).split(sep).join('/') &&
+                  ['.js', '.mjs'].includes(extname(realFilePath).toLowerCase())) {
+                const bundled = await bundleTheme(realFilePath, file =>
+                  isFileLoadingAllowed(server.environments.client.config, normalizePath(file)));
+                response.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+                response.end(request.method === 'HEAD' ? undefined : bundled);
+                return;
+              }
+              response.setHeader(
+                'Content-Type',
+                CONTENT_TYPES[extname(realFilePath).toLowerCase()] ?? 'application/octet-stream',
+              );
+              response.setHeader('Content-Length', file.size);
+              if (request.method === 'HEAD') {
+                response.end();
+                return;
+              }
+
+              createReadStream(realFilePath)
+                .on('error', error => {
+                  if (response.headersSent) response.destroy(error);
+                  else next(error);
+                })
+                .pipe(response);
+            } catch (error) {
+              if (
+                error &&
+                typeof error === 'object' &&
+                'code' in error &&
+                (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+              ) {
+                next();
+                return;
+              }
+              next(error);
+            }
+          })();
+        })().catch(next);
       });
     },
     async closeBundle() {
@@ -551,7 +576,7 @@ export function hostContentAssetsPlugin(
       const environmentConfig = { ...config.environments.client, ...config };
       const isAllowed = (path: string) =>
         isFileLoadingAllowed(environmentConfig, normalizePath(path));
-      const assets = publicAssets(isAllowed);
+      const assets = await publicAssets(isAllowed);
       const realHostRoot = realpathSync(hostRoot);
       for (const [asset, path] of assets) {
         const realPath = realpathSync(path);
