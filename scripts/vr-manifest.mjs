@@ -33,7 +33,7 @@
 
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildManifest, FileSystemSource, GitHubApiSource } from '@anokye-labs/kbexplorer-engine/sources';
 import { parse as parseYaml } from 'yaml';
@@ -48,7 +48,9 @@ const refresh = Boolean(refreshArg);
 const refreshRef = refreshArg?.split('=')[1] || 'HEAD';
 
 // content/ is the knowledge base under test; everything else is pinned.
-const isLive = (p) => p === 'content' || p.startsWith('content/');
+const normalize = (p) => posix.normalize(p.replaceAll('\\', '/')).replace(/\/$/, '');
+const isLive = (p) => normalize(p) === 'content' || normalize(p).startsWith('content/');
+const comparePaths = (a, b) => a.path.localeCompare(b.path, 'en-US');
 
 function themePath(configRaw) {
   let path;
@@ -70,7 +72,7 @@ class PinnedSource extends FileSystemSource {
     this.pin = pin;
   }
   async walk() {
-    return [...this.pin.tree.map((e) => ({ ...e })), ...walkContent()].sort((a, b) => a.path.localeCompare(b.path));
+    return [...this.pin.tree.map((e) => ({ ...e })), ...walkContent()].sort(comparePaths);
   }
   async read(p) {
     const text = await this.readSafe(p);
@@ -78,14 +80,22 @@ class PinnedSource extends FileSystemSource {
     return text;
   }
   async readSafe(p) {
-    return isLive(p) ? super.readSafe(p) : this.pin.readFile(p);
+    const path = normalize(p);
+    return isLive(path) ? super.readSafe(path) : this.pin.readFile(path);
   }
   async listNodemapDir(dir) {
-    return isLive(dir) ? super.listNodemapDir(dir) : this.pin.listDir(dir);
+    const path = normalize(dir);
+    const entries = isLive(path) ? await super.listNodemapDir(path) : this.pin.listDir(path);
+    return entries.map((entry) => ({ ...entry, path: `${dir.replace(/\/$/, '')}/${posix.basename(entry.path)}` }));
   }
   async resolveThemeFileRaw() {
     const path = themePath(await this.readConfigRaw());
-    return path ? this.readSafe(path) : null;
+    if (!path) return null;
+    const text = await this.readSafe(path);
+    if (!isLive(path) && text === null && this.pin.tree.some((entry) => entry.path === path && entry.type === 'blob')) {
+      throw new Error(`[vr-manifest] theme ${path} was not captured; run --refresh-repo-fixture`);
+    }
+    return text;
   }
 }
 
@@ -123,18 +133,29 @@ function checkPin(manifest, pin) {
   const mapMatches = (name, value) =>
     (pin.readFile(`${name}.yaml`) ?? pin.readFile(`${name}.yml`)) === (value ?? null);
   const theme = themePath(manifest.configRaw);
+  const keysMatch = (entries, expected) => {
+    if (!expected) return false;
+    const keys = (paths) => [...new Set(paths.filter((p) => !isLive(p)).map(normalize))].sort();
+    return same(keys(Object.keys(entries ?? {})), keys(expected));
+  };
+  const listMatches = (dir, list) => same(
+    list.map((entry) => ({ ...entry, path: normalize(entry.path) })),
+    pin.listDir(normalize(dir)),
+  );
   const off = [
     !same(tree, pin.tree) && 'tree',
-    (Object.entries(reads).some(([p, text]) => !isLive(p) && pin.readFile(p) !== text) ||
+    (Object.entries(reads).some(([p, text]) => !isLive(p) && pin.readFile(normalize(p)) !== text) ||
       !mapMatches('nodemap', manifest.nodemapRaw) ||
       !mapMatches('structured-node-map', manifest.structuredNodeMapRaw) ||
       (theme && !isLive(theme) && (pin.readFile(theme) || null) !== (manifest.themeFileRaw ?? null))) && 'file reads',
-    Object.entries(manifest.nodemapDirs ?? {}).some(([d, list]) => !isLive(d) && !same(list, pin.listDir(d))) && 'nodemap directories',
+    ((!refresh && (!keysMatch(manifest.nodemapFiles, pin.nodemapKeys?.files) ||
+      !keysMatch(manifest.nodemapDirs, pin.nodemapKeys?.dirs))) ||
+      Object.entries(manifest.nodemapDirs ?? {}).some(([d, list]) => !isLive(d) && !listMatches(d, list))) && 'nodemap entries',
   ].filter(Boolean);
   if (off.length) {
     throw new Error(
       `[vr-manifest] the repo pin was bypassed: ${off.join(', ')} differ from ${repoFixture}. ` +
-        'The engine may have renamed a FileSystemSource method PinnedSource overrides.',
+        'The engine may have renamed a FileSystemSource method PinnedSource overrides, or the fixture may need --refresh-repo-fixture.',
     );
   }
 }
@@ -159,8 +180,8 @@ function pinFromGit() {
   const tree = walked
     .filter(({ path }) => !isLive(path))
     .map(({ path, type }) => ({ path, type: type === 'blob' ? 'blob' : 'tree' }))
-    .sort((a, b) => a.path.localeCompare(b.path));
-  const blobs = new Map(walked.filter((e) => e.type === 'blob').map((e) => [e.path, Number(e.size)]));
+    .sort(comparePaths);
+  const blobs = new Map(entries.filter((e) => e.type === 'blob').map((e) => [e.path, Number(e.size)]));
   const files = {};
   const dirs = {};
   return {
@@ -176,7 +197,7 @@ function pinFromGit() {
         .filter((e) => e.path.startsWith(`${dir}/`) && !e.path.slice(dir.length + 1).includes('/'))
         .filter((e) => !e.path.slice(dir.length + 1).startsWith('.'))
         .map((e) => (e.type === 'blob' ? { path: e.path, type: 'blob', size: Number(e.size) } : { path: e.path, type: 'tree' }))
-        .sort((a, b) => a.path.localeCompare(b.path));
+        .sort(comparePaths);
       return (dirs[dir] = listed);
     },
   };
@@ -186,6 +207,7 @@ function pinFromFixture() {
   const fx = JSON.parse(readFileSync(repoFixture, 'utf-8'));
   return {
     tree: fx.tree,
+    nodemapKeys: fx.nodemapKeys,
     readFile: (p) => fx.files[p] ?? null,
     listDir: (dir) => fx.dirs[dir] ?? [],
   };
@@ -223,15 +245,24 @@ function waitForTwin() {
 
 try {
   await waitForTwin();
+  for (const endpoint of ['', '/issues', '/pulls', '/commits', '/branches', '/releases']) {
+    const url = `${base}/repos/anokye-labs/kbexplorer-template${endpoint}`;
+    const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    if (!response.ok) throw new Error(`[vr-manifest] twin endpoint ${endpoint || '/repo'} returned ${response.status}`);
+    const data = await response.json();
+    if (endpoint ? !Array.isArray(data) : !data || typeof data !== 'object' || Array.isArray(data)) {
+      throw new Error(`[vr-manifest] invalid twin response from ${endpoint || '/repo'}`);
+    }
+  }
   const augmentFrom = new GitHubApiSource(
     { owner: 'anokye-labs', repo: 'kbexplorer-template', path: 'content', branch: 'main' },
     'full',
     { VITE_GH_API_BASE: base, GITHUB_TOKEN: 'vr-twin' },
   );
-  const configRaw = readFileSync(resolve(root, 'content', 'config.yaml'), 'utf-8');
   const pin = refresh ? pinFromGit() : pinFromFixture();
-  const manifest = await buildManifest(new PinnedSource(root, { contentPath: 'content' }, pin), {
-    configRaw,
+  const source = new PinnedSource(root, { contentPath: 'content' }, pin);
+  const manifest = await buildManifest(source, {
+    configRaw: await source.readConfigRaw(),
     augmentFrom,
     // Fixed stamp so two runs produce byte-identical manifests.
     generatedAt: '2026-01-01T00:00:00.000Z',
@@ -242,7 +273,13 @@ try {
     const commit = git('rev-parse', refreshRef).trim();
     writeFileSync(
       repoFixture,
-      JSON.stringify({ commit, tree: pin.tree, files: sorted(pin.files), dirs: sorted(pin.dirs) }, null, 2) + '\n',
+      JSON.stringify({
+        commit, tree: pin.tree, files: sorted(pin.files), dirs: sorted(pin.dirs),
+        nodemapKeys: {
+          files: Object.keys(manifest.nodemapFiles ?? {}).filter((p) => !isLive(p)),
+          dirs: Object.keys(manifest.nodemapDirs ?? {}).filter((p) => !isLive(p)),
+        },
+      }, null, 2) + '\n',
       'utf-8',
     );
     console.log(`[vr-manifest] pinned ${pin.tree.length} tree entries, ${Object.keys(pin.files).length} files from ${commit} -> ${repoFixture}`);

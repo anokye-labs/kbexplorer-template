@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { parse as parseYaml } from 'yaml';
 
 const exec = promisify(execFile);
 const root = resolve(import.meta.dirname, '..');
@@ -32,8 +33,15 @@ async function manifest() {
 }
 
 async function fixture(files = {}) {
-  const tree = Object.keys(files).sort().map((path) => ({ path, type: 'blob' }));
-  await writeFile(join(dir, 'twins/github/fixtures/vr-repo.json'), JSON.stringify({ tree, files, dirs: {} }));
+  const tree = Object.keys(files).sort((a, b) => a.localeCompare(b, 'en-US')).map((path) => ({ path, type: 'blob' }));
+  const nodes = parseYaml(files['nodemap.yaml'] ?? files['nodemap.yml'] ?? '{}')?.nodes ?? [];
+  const isPinned = (p) => p && !p.replace(/^\.\//, '').startsWith('content/');
+  const nodemapKeys = {
+    files: nodes.flatMap((node) => [node.file, ...(node.files ?? [])])
+      .filter((p) => isPinned(p) && Object.hasOwn(files, p.replace(/^\.\//, ''))),
+    dirs: nodes.map((node) => node.directory).filter(isPinned),
+  };
+  await writeFile(join(dir, 'twins/github/fixtures/vr-repo.json'), JSON.stringify({ tree, files, dirs: {}, nodemapKeys }));
 }
 
 describe('visual regression manifest fixture isolation', () => {
@@ -47,7 +55,7 @@ describe('visual regression manifest fixture isolation', () => {
     await cp(join(root, 'twins/github/fixtures'), join(dir, 'twins/github/fixtures'), { recursive: true });
     await cp(join(root, 'twins/github/scenarios'), join(dir, 'twins/github/scenarios'), { recursive: true });
     await writeFile(join(dir, 'package.json'), '{"type":"module"}');
-    await symlink(join(root, 'node_modules'), join(dir, 'node_modules'), 'dir');
+    await symlink(join(root, 'node_modules'), join(dir, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
     await writeFile(join(dir, 'content/config.yaml'), '{}');
     await fixture();
   });
@@ -126,6 +134,7 @@ describe('visual regression manifest fixture isolation', () => {
       await exec('git', ['add', 'nodemap.yml', 'structured-node-map.yml'], { cwd: dir });
     }
     await exec('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+      '-c', 'commit.gpgsign=false', '-c', `core.hooksPath=${join(dir, 'empty-hooks')}`,
       'commit', '-q', '--allow-empty', '-m', 'fixture'], { cwd: dir });
     await run({}, ['--refresh-repo-fixture']);
     const result = await manifest();
@@ -142,5 +151,84 @@ describe('visual regression manifest fixture isolation', () => {
     server = await listen();
     await expect(run()).rejects.toMatchObject({ stderr: expect.stringContaining('EADDRINUSE') });
     await expect(readFile(join(dir, 'src/generated/repo-manifest.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('uses the same fixture ordering under a different host locale', async () => {
+    await fixture({ 'CHANGELOG.md': 'changes', 'cat.md': 'cat' });
+    await run({ LANG: 'cs_CZ.UTF-8', LC_ALL: 'cs_CZ.UTF-8' });
+  });
+
+  it('normalizes nodemap paths while preserving the original keys', async () => {
+    await fixture({
+      'nodemap.yaml': 'nodes:\n  - id: guide\n    file: ./content/guides/new.md\n  - id: pinned\n    file: ./pinned.txt\n  - id: guides\n    directory: ./content/guides\n',
+      'pinned.txt': 'pinned',
+    });
+    await writeFile(join(dir, 'content/guides/new.md'), 'new guide');
+    await run();
+    const result = await manifest();
+    expect(result.nodemapFiles['./content/guides/new.md']).toBe('new guide');
+    expect(result.nodemapFiles['./pinned.txt']).toBe('pinned');
+    expect(result.nodemapDirs['./content/guides'][0].path).toBe('./content/guides/new.md');
+  });
+
+  it('fails when a tracked external theme has not been captured', async () => {
+    await fixture();
+    await writeFile(join(dir, 'twins/github/fixtures/vr-repo.json'), JSON.stringify({
+      tree: [{ path: 'theme.yaml', type: 'blob' }], files: {}, dirs: {}, nodemapKeys: { files: [], dirs: [] },
+    }));
+    await writeFile(join(dir, 'content/config.yaml'), 'theme:\n  themesFile: theme.yaml\n');
+    await expect(run()).rejects.toMatchObject({ stderr: expect.stringContaining('--refresh-repo-fixture') });
+  });
+
+  it.each(['nodemapFiles', 'nodemapDirs'])('detects missing pinned %s entries', async (field) => {
+    await fixture({
+      'nodemap.yaml': 'nodes:\n  - id: file\n    file: pinned.txt\n  - id: dir\n    directory: pinned-dir\n',
+      'pinned.txt': 'pinned',
+    });
+    const script = join(dir, 'scripts/vr-manifest.mjs');
+    const source = await readFile(script, 'utf8');
+    await writeFile(script, source.replace('  checkPin(manifest, pin);', `  delete manifest.${field}[${JSON.stringify(field === 'nodemapFiles' ? 'pinned.txt' : 'pinned-dir')}];\n  checkPin(manifest, pin);`));
+    await expect(run()).rejects.toMatchObject({ stderr: expect.stringContaining('nodemap') });
+  });
+
+  it('refreshes explicit tracked dotfiles excluded from the walk', async () => {
+    await exec('git', ['init', '-q'], { cwd: dir });
+    await writeFile(join(dir, '.gitignore'), 'ignored\n');
+    await writeFile(join(dir, 'nodemap.yaml'), 'nodes:\n  - id: ignored\n    file: .gitignore\n');
+    await exec('git', ['add', '-f', '.gitignore', 'nodemap.yaml'], { cwd: dir });
+    await exec('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+      '-c', 'commit.gpgsign=false', '-c', `core.hooksPath=${join(dir, 'empty-hooks')}`,
+      'commit', '-q', '-m', 'fixture'], { cwd: dir });
+    await run({}, ['--refresh-repo-fixture']);
+    expect((await manifest()).nodemapFiles['.gitignore']).toBe('ignored\n');
+    expect((await manifest()).tree.some((e) => e.path === '.gitignore')).toBe(false);
+    await run();
+    expect((await manifest()).nodemapFiles['.gitignore']).toBe('ignored\n');
+  });
+
+  it('loads config.yml when config.yaml is absent', async () => {
+    await rm(join(dir, 'content/config.yaml'));
+    await writeFile(join(dir, 'content/config.yml'), 'theme:\n  themesFile: content/theme.yml\n');
+    await writeFile(join(dir, 'content/theme.yml'), 'live theme');
+    await run();
+    const result = await manifest();
+    expect(result.configRaw).toContain('content/theme.yml');
+    expect(result.themeFileRaw).toBe('live theme');
+  });
+
+  it.each(['issues', 'pulls', 'commits', 'branches', 'releases', 'repo'])(
+    'rejects a missing %s augmentation fixture', async (name) => {
+      await rm(join(dir, `twins/github/fixtures/${name}.json`));
+      await expect(run()).rejects.toMatchObject({ stderr: expect.stringContaining(name) });
+      await expect(readFile(join(dir, 'src/generated/repo-manifest.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+    },
+  );
+
+  it('accepts empty augmentation lists', async () => {
+    for (const name of ['issues', 'pulls', 'commits', 'branches', 'releases']) {
+      await writeFile(join(dir, `twins/github/fixtures/${name}.json`), '[]');
+    }
+    await run();
+    expect((await manifest()).issues).toEqual([]);
   });
 });
