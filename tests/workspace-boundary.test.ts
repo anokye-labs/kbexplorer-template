@@ -108,7 +108,18 @@ const templatePackageNameFromRoot = (templateRoot: string): string =>
 const isForbiddenTemplateImport = (templateRoot: string, fromFile: string, specifier: string): boolean => {
   if (specifier === 'src/engine' || specifier.startsWith('src/engine/')) return true;
   if (specifier.includes('/src/engine/')) return true;
-  if (specifier.startsWith('@anokye-labs/kbexplorer-engine/src/')) return true;
+  if (
+    specifier === '@anokye-labs/kbexplorer-engine' ||
+    specifier.startsWith('@anokye-labs/kbexplorer-engine/')
+  ) {
+    // Atlas adapters still consume these published Engine entry points.
+    if (templateRoot === TEMPLATE_ROOTS[0] && [
+      '@anokye-labs/kbexplorer-engine',
+      '@anokye-labs/kbexplorer-engine/sources',
+      '@anokye-labs/kbexplorer-engine/store',
+    ].includes(specifier)) return false;
+    return !PRESENTATION_BOUNDARY_POLICY.allowedEngineEntryPoints.some(entryPoint => entryPoint === specifier);
+  }
 
   if (
     specifier.startsWith('@anokye-labs/kbexplorer-template-') &&
@@ -204,7 +215,32 @@ describe('template workspace dependency boundaries', () => {
         '@anokye-labs/kbexplorer-engine/sources',
       ),
     ).toBe(false);
+    expect(isForbiddenTemplateImport(atlasRoot, atlasSourceFile, '@anokye-labs/kbexplorer-engine')).toBe(false);
+    expect(isForbiddenTemplateImport(atlasRoot, atlasSourceFile, '@anokye-labs/kbexplorer-engine/store')).toBe(false);
     expect(isForbiddenTemplateImport(atlasRoot, atlasSourceFile, './template')).toBe(false);
+    expect(
+      isForbiddenTemplateImport(
+        atlasRoot,
+        atlasSourceFile,
+        '@anokye-labs/kbexplorer-engine/browser',
+      ),
+    ).toBe(false);
+    expect(
+      isForbiddenTemplateImport(
+        atlasRoot,
+        atlasSourceFile,
+        '@anokye-labs/kbexplorer-engine/internal',
+      ),
+    ).toBe(true);
+    for (const templateRoot of TEMPLATE_ROOTS.slice(1)) {
+      for (const entryPoint of [
+        '@anokye-labs/kbexplorer-engine',
+        '@anokye-labs/kbexplorer-engine/sources',
+        '@anokye-labs/kbexplorer-engine/store',
+      ]) {
+        expect(isForbiddenTemplateImport(templateRoot, join(templateRoot, 'src', 'App.tsx'), entryPoint)).toBe(true);
+      }
+    }
   });
 
   for (const templateRoot of TEMPLATE_ROOTS) {
