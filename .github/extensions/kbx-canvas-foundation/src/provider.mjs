@@ -27,8 +27,13 @@ export function createCanvasProvider({
     actions: [
       {
         name: 'set_state',
-        description: 'Replace the durable state for a canvas artifact.',
+        description: 'Merge supplied fields into the durable state; metadata keys are merged.',
         inputSchema: { ...getActionInputSchema('set_state'), required: [] },
+      },
+      {
+        name: 'replace_state',
+        description: 'Replace the durable state; omitted fields use defaults, including empty metadata.',
+        inputSchema: { ...getActionInputSchema('replace_state'), required: [] },
       },
       {
         name: 'append_item',

@@ -2,9 +2,49 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createCanvasFoundation } from '../.github/extensions/kbx-canvas-foundation/index.mjs';
 import { createSampleVariant } from './fixtures/canvas-variant/variant.mjs';
 
 describe('public canvas variant contract', () => {
+  it('validates replacement and duplicate identities on the complete normalized variant state', async () => {
+    const workspacePath = mkdtempSync(join(tmpdir(), 'canvas-identities-'));
+    const variant = await createCanvasFoundation({
+      id: 'unique-items', rendererPath: fileURLToPath(new URL('./fixtures/canvas-variant/renderer.mjs', import.meta.url)),
+      validateState(state) {
+        const ids = state.items.map(item => item.id);
+        return state.metadata.required === true && new Set(ids).size === ids.length
+          ? [] : ['required metadata and unique item ids are required'];
+      },
+    });
+    try {
+      await variant.provider.open({
+        session: { sessionId: 'session', workspacePath }, instanceId: 'one',
+        input: { artifactId: 'graph', items: [{ id: 'a', title: 'A' }], metadata: { required: true, extra: 1 } },
+      });
+      for (const [action, payload] of [
+        ['append_item', { id: ' a ', title: 'Duplicate' }],
+        ['replace_state', { items: [{ id: 'a' }, { id: ' a ' }], metadata: { required: true } }],
+        ['replace_state', { title: 'Missing required variant data' }],
+      ]) {
+        const result = await variant.provider.invoke({ artifactId: 'graph', action, payload });
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('required metadata and unique item ids');
+      }
+      const merged = await variant.provider.invoke({ artifactId: 'graph', action: 'set_state', payload: { title: 'Merged' } });
+      expect(merged.ok).toBe(true);
+      expect(merged.state.metadata).toEqual({ required: true, extra: 1 });
+      const replaced = await variant.provider.invoke({
+        artifactId: 'graph', action: 'replace_state', payload: { metadata: { required: true } },
+      });
+      expect(replaced.ok).toBe(true);
+      expect(replaced.state).toMatchObject({ items: [], metadata: { required: true }, revision: 2 });
+    } finally {
+      await variant.close();
+      rmSync(workspacePath, { recursive: true, force: true });
+    }
+  });
+
   it('validates independent domain data and preserves it across actions, panels and rehydration', async () => {
     const workspacePath = mkdtempSync(join(tmpdir(), 'canvas-variant-'));
     const session = { sessionId: 'session', workspacePath };
