@@ -102,6 +102,19 @@ describe('github.ts re-exports the engine GitHub client', () => {
 
 // ── localStorageCacheStore adapter behavior (template-side, STEP B) ───
 describe('localStorageCacheStore', () => {
+  it('invalidates version 41 cached data after the Engine upgrade', async () => {
+    mockStorage.set('kbe:version', '41');
+    mockStorage.set('kbe:graph', 'stale');
+    mockStorage.set('unrelated', 'preserved');
+    vi.resetModules();
+
+    await import('../github');
+
+    expect(mockStorage.get('kbe:graph')).toBeUndefined();
+    expect(mockStorage.get('kbe:version')).toBe('42');
+    expect(mockStorage.get('unrelated')).toBe('preserved');
+  });
+
   it('returns a previously set value', () => {
     github.localStorageCacheStore.set('test-key', { hello: 'world' });
     expect(github.localStorageCacheStore.get('test-key')).toEqual({ hello: 'world' });

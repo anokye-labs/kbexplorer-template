@@ -1,10 +1,11 @@
-import { copyFileSync, cpSync, createReadStream, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import { execSync } from 'node:child_process';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { parse as parseYaml } from 'yaml';
 
 const appRoot = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(appRoot, '../..');
@@ -15,8 +16,10 @@ const CONTENT_TYPES: Record<string, string> = {
   '.gif': 'image/gif',
   '.jpeg': 'image/jpeg',
   '.jpg': 'image/jpeg',
+  '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.webp': 'image/webp',
@@ -78,18 +81,58 @@ export function manifestPlugin(
 
 export function hostContentAssetsPlugin(
   contentRoot = join(repoRoot, 'content'),
-  outputDir = buildOutDir,
 ): Plugin {
   let command: 'build' | 'serve';
   const resolvedContentRoot = resolve(contentRoot);
+  const hostRoot = dirname(resolvedContentRoot);
+  let outputDir: string;
+  let cachedConfigRaw: string | undefined;
+  let cachedAssets = new Set<string>();
+
+  function isInside(root: string, path: string): boolean {
+    const rel = relative(root, path);
+    return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+  }
+
+  function configuredAssets(): Set<string> {
+    const configPath = [
+      join(resolvedContentRoot, 'config.yaml'),
+      join(resolvedContentRoot, 'config.yml'),
+      join(hostRoot, 'config.yaml'),
+    ].find(existsSync);
+    if (!configPath) {
+      cachedConfigRaw = undefined;
+      cachedAssets = new Set();
+      return cachedAssets;
+    }
+    const raw = readFileSync(configPath, 'utf8');
+    if (raw === cachedConfigRaw) return cachedAssets;
+    const config = parseYaml(raw) as {
+      branding?: { logo?: unknown; favicon?: unknown; css?: unknown };
+      theme?: { themesFile?: unknown; moduleUrl?: unknown };
+    } | null;
+    const paths = [
+      config?.branding?.logo, config?.branding?.favicon, config?.branding?.css,
+      config?.theme?.themesFile, config?.theme?.moduleUrl,
+    ];
+    cachedAssets = new Set(paths.flatMap(path => {
+      if (typeof path !== 'string' || /^(?:[a-z][a-z\d+.-]*:|[\\/])/i.test(path) || path.includes('\\')) return [];
+      const clean = path.split(/[?#]/, 1)[0];
+      const resolved = resolve(hostRoot, clean);
+      return clean && isInside(hostRoot, resolved) ? [relative(hostRoot, resolved).split(sep).join('/')] : [];
+    }));
+    cachedConfigRaw = raw;
+    return cachedAssets;
+  }
 
   return {
     name: 'kbexplorer-host-content-assets',
     configResolved(config) {
       command = config.command;
+      outputDir = resolve(config.root, config.build.outDir);
     },
     configureServer(server) {
-      server.middlewares.use('/content', (request, response, next) => {
+      server.middlewares.use((request, response, next) => {
         if (request.method !== 'GET' && request.method !== 'HEAD') {
           next();
           return;
@@ -104,30 +147,26 @@ export function hostContentAssetsPlugin(
           return;
         }
 
-        const filePath = resolve(resolvedContentRoot, `.${requestPath}`);
-        const relativePath = relative(resolvedContentRoot, filePath);
-        if (
-          relativePath === '..' ||
-          relativePath.startsWith(`..${sep}`) ||
-          isAbsolute(relativePath)
-        ) {
+        const isContent = requestPath === '/content' || requestPath.startsWith('/content/');
+        const root = isContent ? resolvedContentRoot : hostRoot;
+        const filePath = resolve(root, `.${isContent ? requestPath.slice('/content'.length) : requestPath}`);
+        if (!isInside(root, filePath)) {
           response.statusCode = 403;
           response.end('Content path is outside the configured directory');
+          return;
+        }
+        if (!isContent && !configuredAssets().has(relative(hostRoot, filePath).split(sep).join('/'))) {
+          next();
           return;
         }
 
         void (async () => {
           try {
             const [realContentRoot, realFilePath] = await Promise.all([
-              realpath(resolvedContentRoot),
+              realpath(root),
               realpath(filePath),
             ]);
-            const realRelativePath = relative(realContentRoot, realFilePath);
-            if (
-              realRelativePath === '..' ||
-              realRelativePath.startsWith(`..${sep}`) ||
-              isAbsolute(realRelativePath)
-            ) {
+            if (!isInside(realContentRoot, realFilePath)) {
               response.statusCode = 403;
               response.end('Content path is outside the configured directory');
               return;
@@ -173,7 +212,32 @@ export function hostContentAssetsPlugin(
     },
     closeBundle() {
       if (command === 'build' && existsSync(resolvedContentRoot)) {
-        cpSync(resolvedContentRoot, join(outputDir, 'content'), { recursive: true });
+        const realContentRoot = realpathSync(resolvedContentRoot);
+        cpSync(resolvedContentRoot, join(outputDir, 'content'), {
+          recursive: true,
+          dereference: true,
+          filter: source => {
+            if (!isInside(realContentRoot, realpathSync(source))) {
+              this.error(`Asset is outside the host content directory: ${source}`);
+            }
+            return true;
+          },
+        });
+      }
+      if (command !== 'build') return;
+      const realHostRoot = realpathSync(hostRoot);
+      for (const asset of configuredAssets()) {
+        if (asset.startsWith('content/')) continue;
+        const path = resolve(hostRoot, asset);
+        if (!existsSync(path)) continue;
+        const realPath = realpathSync(path);
+        if (!isInside(realHostRoot, realPath) || !statSync(realPath).isFile()) {
+          this.error(`Configured asset is not a file within the host repository: ${asset}`);
+        }
+        const destination = resolve(outputDir, asset);
+        if (!isInside(outputDir, destination)) this.error(`Configured asset is outside the output directory: ${asset}`);
+        mkdirSync(dirname(destination), { recursive: true });
+        copyFileSync(realPath, destination);
       }
     },
   };

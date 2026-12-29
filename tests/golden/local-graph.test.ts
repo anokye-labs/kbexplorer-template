@@ -65,4 +65,21 @@ describe('golden: local-mode KBGraph', () => {
     ]);
     expect(serializeGraph(a.graph)).toBe(serializeGraph(b.graph));
   });
+
+  it('links structural files to the repository from an augmented manifest', async () => {
+    const manifest = loadManifestFixture();
+    manifest.structuralFiles = {
+      '.github/workflows/check.yml': 'name: Check\non: push\njobs: {}\n',
+      '.github/dependabot.yml': 'version: 2\nupdates: []\n',
+    };
+    const { graph } = await buildKnowledgeBaseFromManifest(manifest, buildConfigFromManifest(manifest));
+
+    expect(graph.nodes.some(node => node.id === 'repo-meta')).toBe(true);
+    for (const id of ['gh-workflow-check-yml', 'gh-dependabot-dependabot-yml']) {
+      const node = graph.nodes.find(candidate => candidate.id === id);
+      expect(node?.connections).toEqual(expect.arrayContaining([
+        expect.objectContaining({ to: 'repo-meta', relation: 'structural' }),
+      ]));
+    }
+  });
 });
