@@ -184,6 +184,12 @@ export function applyAction(state, action, payload = {}) {
     case 'set_state': {
       return mergeState(next, payload);
     }
+    case 'replace_state': {
+      return {
+        ...createFoundationState({ ...payload, artifactId: next.artifactId }),
+        revision: nextRevision(next),
+      };
+    }
     case 'append_item': {
       return {
         ...next,
@@ -256,6 +262,7 @@ export function resolveActionRequest({ stateStore, artifactId, action, payload =
 export function getActionInputSchema(actionName) {
   switch (actionName) {
     case 'set_state':
+    case 'replace_state':
       return {
         type: 'object',
         properties: {
@@ -318,7 +325,7 @@ export function createActionSchema() {
     properties: {
       action: {
         type: 'string',
-        enum: ['set_state', 'append_item', 'set_theme', 'append_link'],
+        enum: ['set_state', 'replace_state', 'append_item', 'set_theme', 'append_link'],
       },
       payload: {
         type: 'object',

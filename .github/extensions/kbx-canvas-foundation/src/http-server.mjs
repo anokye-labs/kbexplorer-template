@@ -120,6 +120,7 @@ export async function createBridge({ stateStore = createDefaultStore(), provider
     if (apiMatch && req.method === 'POST') {
       const artifactId = decodeURIComponent(apiMatch[1]);
       let body = '';
+      req.setEncoding('utf8');
       req.on('data', (chunk) => {
         body += chunk;
       });

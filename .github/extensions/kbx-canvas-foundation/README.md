@@ -83,7 +83,8 @@ The current state contract is deliberately small:
 - `metadata` is an open object at the foundation boundary; the foundation does
   not define or validate domain-specific keys inside it. A variant must own and
   validate its metadata schema.
-- The provider offers `set_state`, `append_item`, `set_theme`, and `append_link`.
+- The provider offers `set_state`, `replace_state`, `append_item`, `set_theme`,
+  and `append_link`.
   The foundation defines no edge or issue semantics. Domain data is updated
   with `set_state` and a validated namespaced `metadata` object.
 
@@ -96,7 +97,18 @@ issue-aware. The current generic normalization and mutation path rebuilds this
 fixed top-level shape and drops unknown top-level fields. Keep variant data in a
 namespaced object under `metadata` and validate/version it in the variant.
 Metadata updates merge top-level keys; replace the entire namespaced value when
-changing domain data.
+changing domain data. `set_state` preserves omitted fields and shallow-merges
+metadata; an explicitly supplied status without a message clears the message.
+Use `replace_state` to replace the entire payload, including removing metadata
+keys: omitted fields take their normal defaults. Artifact identity is retained
+and revision advances in both cases. Both actions validate the complete
+resulting variant state before saving or publishing; a replacement must include
+any metadata required by the variant.
+
+The generic foundation permits duplicate item and link IDs for compatibility and
+does not interpret relationship identity. Variants requiring unique IDs or
+unique edges must enforce those invariants in `validateState` after
+normalization; rejected updates leave the durable state unchanged.
 
 For a new variant:
 
