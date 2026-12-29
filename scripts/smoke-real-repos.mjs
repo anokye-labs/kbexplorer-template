@@ -118,6 +118,13 @@ const API_HOST = 'api.github.com';
 const MAX_FETCH_ATTEMPTS = 4;            // 1 try + 3 retries
 const RETRY_BASE_DELAY_MS = 400;
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+// A call that hangs fails after this long and names its URL, instead of
+// sitting silent until the job's timeout-minutes cancels the run.
+const FETCH_TIMEOUT_MS = 30_000;
+// Honour Retry-After up to this many seconds. A host asking for longer gets
+// its response back unretried (non-GitHub hosts are soft failures already).
+const MAX_RETRY_AFTER_S = 30;
+const HEARTBEAT_MS = 30_000;
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '';
@@ -127,18 +134,21 @@ const logPath = process.env.SMOKE_LOG || resolve(root, 'cross-real-repo-smoke.js
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Per-repo transport-level health, reset before each repo's load. */
-function freshStats() {
-  return { requests: 0, retries: 0, rateLimited: 0, serverErrors: 0, networkErrors: 0, hosts: {} };
+export function freshStats() {
+  return { requests: 0, retries: 0, rateLimited: 0, serverErrors: 0, networkErrors: 0, hosts: {}, apiTimedOut: null };
 }
 let stats = freshStats();
 
-/** Is this a secondary/abuse rate-limit response (403/429 asking us to wait)? */
-function isSecondaryRateLimit(res) {
+/** Is this a secondary/abuse rate-limit response? */
+function isSecondaryRateLimit(res, body) {
   if (res.status === 429) return true;
-  // GitHub signals a secondary/abuse limit with a 403 carrying a Retry-After
-  // hint. (We deliberately don't body-sniff: that needs res.clone() + async and
-  // the status/Retry-After signal is sufficient for a bounded retry.)
   if (res.status === 403 && res.headers.get('Retry-After')) return true;
+  if (res.status === 403 && body) {
+    try {
+      const { message } = JSON.parse(new TextDecoder().decode(body));
+      return typeof message === 'string' && /secondary rate limit|abuse detection/i.test(message);
+    } catch { /* not a GitHub JSON error */ }
+  }
   return false;
 }
 /** Is this a primary rate-limit exhaustion (403 with remaining=0)? */
@@ -146,8 +156,14 @@ function isPrimaryRateLimit(res) {
   return res.status === 403 && res.headers.get('X-RateLimit-Remaining') === '0';
 }
 
-const realFetch = globalThis.fetch;
-globalThis.fetch = async (input, init = {}) => {
+// In-flight calls, so a long wait shows up in the log with its URL.
+const inflight = new Map();
+let fetchSeq = 0;
+
+export function createSmokeFetch(realFetch, getStats, options = {}) {
+  const { timeoutMs = FETCH_TIMEOUT_MS, maxAttempts = MAX_FETCH_ATTEMPTS, inflight: pending = inflight } = options;
+  return async (input, init = {}) => {
+  const stats = getStats();
   const url = typeof input === 'string' ? input : (input?.url ?? String(input));
   let host = '';
   try { host = new URL(url).host; } catch { /* opaque */ }
@@ -161,38 +177,68 @@ globalThis.fetch = async (input, init = {}) => {
   if (host) stats.hosts[host] = (stats.hosts[host] || 0) + 1;
 
   let lastErr;
-  for (let attempt = 1; attempt <= MAX_FETCH_ATTEMPTS; attempt++) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    // Recheck after backoff too: a concurrent request may have timed out.
+    if (host === API_HOST && stats.apiTimedOut) {
+      stats.networkErrors++;
+      console.log(`  ! skipped, api.github.com already timed out for this target: ${url}`);
+      throw new Error(`skipped after earlier api.github.com timeout (${stats.apiTimedOut}): ${url}`);
+    }
+
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+    const id = ++fetchSeq;
+    pending.set(id, [url, Date.now()]);
     try {
-      const res = await realFetch(url, { ...init, headers });
-      const retryable = RETRYABLE_STATUS.has(res.status) || isSecondaryRateLimit(res);
-      if (retryable && attempt < MAX_FETCH_ATTEMPTS) {
-        stats.retries++;
+      const res = await realFetch(url, { ...init, headers, signal });
+      // Fetch resolves at headers; keep the attempt timeout active through the
+      // body, including responses that would otherwise be retried.
+      const body = await res.clone().arrayBuffer();
+      const retryable = RETRYABLE_STATUS.has(res.status) || isSecondaryRateLimit(res, body);
+      if (retryable && attempt < maxAttempts) {
         const retryAfter = Number(res.headers.get('Retry-After'));
-        await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : RETRY_BASE_DELAY_MS * attempt);
-        continue;
+        if (Number.isFinite(retryAfter) && retryAfter > MAX_RETRY_AFTER_S) {
+          console.log(`  ! ${res.status} Retry-After ${retryAfter}s > ${MAX_RETRY_AFTER_S}s, not retrying: ${url}`);
+        } else {
+          stats.retries++;
+          await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : RETRY_BASE_DELAY_MS * attempt);
+          continue;
+        }
       }
       // Record unrecoverable transport-health problems (404/304 are normal and
       // ignored). Scope health to api.github.com ONLY: a third-party provider
       // host (e.g. en.wikipedia.org via the template's WikipediaProvider) having
       // a hiccup must NOT red the GitHub-path smoke.
       if (host === API_HOST) {
-        if (isPrimaryRateLimit(res)) stats.rateLimited++;
+        if (isPrimaryRateLimit(res) || isSecondaryRateLimit(res, body)) stats.rateLimited++;
         else if (res.status >= 500) stats.serverErrors++;
       }
       return res;
     } catch (err) {
+      if (timeout.aborted) {
+        // Fail fast: a hung call is not retried.
+        console.log(`  ! fetch timed out after ${timeoutMs / 1000}s: ${url}`);
+        if (host === API_HOST) {
+          stats.networkErrors++;
+          stats.apiTimedOut ??= url;
+        }
+        throw new Error(`fetch timed out after ${timeoutMs / 1000}s: ${url}`, { cause: err });
+      }
       lastErr = err;
-      if (attempt < MAX_FETCH_ATTEMPTS) {
+      if (attempt < maxAttempts) {
         stats.retries++;
         await sleep(RETRY_BASE_DELAY_MS * attempt);
         continue;
       }
       if (host === API_HOST) stats.networkErrors++;
       throw err;
+    } finally {
+      pending.delete(id);
     }
   }
   throw lastErr;
-};
+  };
+}
 
 // ── Invariant checks ───────────────────────────────────────────────────────
 /** A loopback / mock host is the tell-tale of a GitHub *twin*, not the real API. */
@@ -200,7 +246,7 @@ function isLoopbackHost(host) {
   return /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[?::1\]?)(:|$)/i.test(host);
 }
 
-function checkRepo(graph, getHubNodeId, expect, repoStats) {
+export function checkRepo(graph, getHubNodeId, expect, repoStats) {
   const ids = new Set(graph.nodes.map((n) => n.id));
   const issueNodes = graph.nodes.filter((n) => n.source?.type === 'issue').length;
   const releaseNodes = graph.nodes.filter((n) => n.source?.type === 'release').length;
@@ -238,6 +284,13 @@ function checkRepo(graph, getHubNodeId, expect, repoStats) {
 
 // ── Main ───────────────────────────────────────────────────────────────────
 async function main() {
+  setInterval(() => {
+    if (inflight.size === 0) return;
+    const now = Date.now();
+    const calls = [...inflight.values()].map(([u, t]) => `${Math.round((now - t) / 1000)}s ${u}`);
+    console.log(`  … waiting on ${inflight.size} call(s): ${calls.slice(0, 5).join(' | ')}`);
+  }, HEARTBEAT_MS).unref();
+  globalThis.fetch = createSmokeFetch(globalThis.fetch, () => stats);
   const argRepo = (() => {
     const i = process.argv.indexOf('--repo');
     return i >= 0 ? process.argv[i + 1] : (process.env.SMOKE_REPO || '');
@@ -274,7 +327,7 @@ async function main() {
   const results = [];
   try {
     const { loadRemoteKnowledgeBase } = await server.ssrLoadModule('/src/engine/remote-loader.ts');
-    const { getHubNodeId } = await server.ssrLoadModule('/src/engine/graph.ts');
+    const { getHubNodeId } = await import('@anokye-labs/kbexplorer-engine');
 
     for (const r of repos) {
       const slug = `${r.owner}/${r.repo}`;
@@ -333,7 +386,9 @@ async function main() {
   console.log('✓ All target repositories produced a sane KBGraph over the live GitHub API.');
 }
 
-main().catch((err) => {
-  console.error('Fatal:', err?.stack || err);
-  process.exit(1);
-});
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error('Fatal:', err?.stack || err);
+    process.exit(1);
+  });
+}
