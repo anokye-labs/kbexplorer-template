@@ -40,6 +40,14 @@ export async function createBridge({ stateStore = createDefaultStore(), provider
       res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: false, error }));
     };
+    const readState = (artifactId) => {
+      try {
+        return stateStore.get(artifactId) ?? createFoundationState({ artifactId, title: 'KBX Canvas' });
+      } catch (error) {
+        reject(500, error.message);
+        return null;
+      }
+    };
 
     if (closing) {
       res.setHeader('connection', 'close');
@@ -64,7 +72,8 @@ export async function createBridge({ stateStore = createDefaultStore(), provider
         return;
       }
       const artifactId = decodeURIComponent(canvasMatch[1]);
-      const state = stateStore.get(getStateKey(artifactId)) ?? createFoundationState({ artifactId, title: 'KBX Canvas' });
+      const state = readState(getStateKey(artifactId));
+      if (!state) return;
       const html = renderCanvasDocument(state);
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(html);
@@ -88,7 +97,8 @@ export async function createBridge({ stateStore = createDefaultStore(), provider
     }
     if (apiMatch && req.method === 'GET') {
       const artifactId = decodeURIComponent(apiMatch[1]);
-      const state = stateStore.get(getStateKey(artifactId)) ?? createFoundationState({ artifactId, title: 'KBX Canvas' });
+      const state = readState(getStateKey(artifactId));
+      if (!state) return;
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(state));
       return;
@@ -151,6 +161,8 @@ export async function createBridge({ stateStore = createDefaultStore(), provider
         return;
       }
       const artifactId = getStateKey(decodeURIComponent(eventMatch[1]));
+      const state = readState(artifactId);
+      if (!state) return;
       res.writeHead(200, {
         'content-type': 'text/event-stream; charset=utf-8',
         'cache-control': 'no-store, no-transform',
@@ -162,7 +174,6 @@ export async function createBridge({ stateStore = createDefaultStore(), provider
       listeners.push(res);
       subscribers.set(artifactId, listeners);
 
-      const state = stateStore.get(artifactId) ?? createFoundationState({ artifactId, title: 'KBX Canvas' });
       res.write(`event: state\ndata: ${JSON.stringify(state)}\n\n`);
 
       req.on('close', () => {

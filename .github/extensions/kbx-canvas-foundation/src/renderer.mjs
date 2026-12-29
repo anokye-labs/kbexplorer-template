@@ -265,12 +265,12 @@ export function renderCanvasDocument(state) {
         </div>
       </header>
 
-      <div id="content" class="card content" aria-busy="true">
+      <div id="content" class="card content">
         <div id="loading" class="status" role="status" aria-live="polite">Loading canvas…</div>
         <div id="error" class="status" data-severity="error" role="alert" aria-live="assertive" hidden>Unable to load this canvas.</div>
         <div id="empty" class="placeholder" role="status" aria-live="polite" hidden>No items are currently available for this KBX canvas.</div>
 
-        <div id="shell" class="section" hidden>
+        <div id="shell" class="section" aria-busy="true" hidden>
           <div id="stateBadge" class="status" data-severity="${status === 'error' ? 'error' : 'success'}" role="status" aria-live="polite">${escapeHtml(status)}</div>
           <div class="section">
             <h2>Items</h2>
@@ -286,7 +286,6 @@ export function renderCanvasDocument(state) {
 
     <script type="module">
       const root = document.body;
-      const contentEl = document.getElementById('content');
       const loadingEl = document.getElementById('loading');
       const errorEl = document.getElementById('error');
       const emptyEl = document.getElementById('empty');
@@ -302,7 +301,8 @@ export function renderCanvasDocument(state) {
       const capability = params.get('capability');
       const themeCycle = ['dark', 'light', 'sepia', 'ocean'];
       const renderStatuses = ['loading', 'ready', 'empty', 'error'];
-      let liveRevision = 0;
+      let renderedRevision = -1;
+      let renderCount = 0;
 
       function isSafeHref(value) {
         if (typeof value !== 'string' || value.trim().length === 0) {
@@ -327,6 +327,14 @@ export function renderCanvasDocument(state) {
           showError('Canvas state is missing its artifact identity.');
           return;
         }
+        const revision = state.revision ?? 0;
+        if (!Number.isSafeInteger(revision) || revision < 0) {
+          showError('Canvas state has an invalid revision.');
+          return;
+        }
+        if (revision < renderedRevision) return;
+        renderedRevision = revision;
+        renderCount += 1;
 
         itemListEl.replaceChildren();
         linkListEl.replaceChildren();
@@ -339,7 +347,7 @@ export function renderCanvasDocument(state) {
         root.dataset.theme = theme;
         document.title = state.title || 'KBX canvas';
         titleEl.textContent = state.title || 'KBX Canvas';
-        contentEl.setAttribute('aria-busy', status === 'loading' ? 'true' : 'false');
+        shellEl.setAttribute('aria-busy', status === 'loading' ? 'true' : 'false');
         loadingEl.textContent = message || 'Loading canvas…';
         errorEl.textContent = message || 'Unable to load this canvas.';
         emptyEl.textContent = message || 'No items are currently available for this KBX canvas.';
@@ -347,7 +355,7 @@ export function renderCanvasDocument(state) {
         errorEl.hidden = status !== 'error';
         emptyEl.hidden = status !== 'empty' && !(status === 'ready' && items.length === 0);
         shellEl.hidden = status !== 'ready' && status !== 'empty';
-        stateBadge.textContent = status;
+        stateBadge.textContent = status === 'ready' && message ? message : status;
         stateBadge.dataset.severity = status === 'error' ? 'error' : status === 'ready' ? 'success' : '';
 
         if (status === 'loading' || status === 'error') {
@@ -426,7 +434,7 @@ export function renderCanvasDocument(state) {
           shellEl.hidden = true;
           emptyEl.hidden = true;
         }
-        contentEl.setAttribute('aria-busy', 'false');
+        shellEl.setAttribute('aria-busy', 'false');
       }
 
       function handleError() {
@@ -441,8 +449,8 @@ export function renderCanvasDocument(state) {
 
         loadingEl.hidden = false;
         errorEl.hidden = true;
-        contentEl.setAttribute('aria-busy', 'true');
-        const revision = liveRevision;
+        shellEl.setAttribute('aria-busy', 'true');
+        const startingRenderCount = renderCount;
         try {
           const response = await fetch(\`/api/canvas/\${encodeURIComponent(artifactId)}\`, {
             headers: { 'x-kbx-canvas-token': capability },
@@ -451,11 +459,9 @@ export function renderCanvasDocument(state) {
             throw new Error('Request failed');
           }
           const state = await response.json();
-          if (revision === liveRevision) {
-            renderState(state);
-          }
+          renderState(state);
         } catch {
-          if (revision === liveRevision) {
+          if (startingRenderCount === renderCount) {
             handleError();
           }
         }
@@ -467,7 +473,6 @@ export function renderCanvasDocument(state) {
           return;
         }
 
-        const revision = liveRevision;
         try {
           const response = await fetch(\`/api/canvas/\${encodeURIComponent(artifactId)}\`, {
             method: 'POST',
@@ -478,19 +483,23 @@ export function renderCanvasDocument(state) {
             throw new Error('Canvas update failed.');
           }
           const state = await response.json();
-          if (revision === liveRevision) {
-            renderState(state);
-          }
+          renderState(state);
         } catch {
           showError('Unable to update this canvas. Please try again.', true);
         }
       }
 
       themeToggle.addEventListener('click', async () => {
+        if (themeToggle.disabled) return;
+        themeToggle.disabled = true;
         const current = root.dataset.theme || 'dark';
         const index = themeCycle.indexOf(current);
         const next = themeCycle[(index + 1) % themeCycle.length];
-        await sendAction('set_theme', { theme: next });
+        try {
+          await sendAction('set_theme', { theme: next });
+        } finally {
+          themeToggle.disabled = false;
+        }
       });
 
       addItemButton.addEventListener('click', async () => {
@@ -535,7 +544,6 @@ export function renderCanvasDocument(state) {
         source.addEventListener('state', (event) => {
           try {
             const message = JSON.parse(event.data);
-            liveRevision += 1;
             renderState(message);
           } catch {
             showError('Received an invalid live canvas update.');

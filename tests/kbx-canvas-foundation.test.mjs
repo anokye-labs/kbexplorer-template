@@ -72,6 +72,30 @@ describe('kbx canvas foundation', () => {
     expect(updated.items[1].title).toBe('y');
   });
 
+  it('moves an empty artifact to ready when its first item is appended', () => {
+    const initial = createFoundationState({ artifactId: 'empty', status: 'empty', message: 'No entries yet.' });
+    const updated = applyAction(initial, 'append_item', { title: 'First item' });
+    expect(updated.status).toBe('ready');
+    expect(updated.message).toBe('');
+    expect(updated.items).toHaveLength(1);
+  });
+
+  it('advances revisions for every mutation and rejects unsafe revision values', () => {
+    let state = createFoundationState({ artifactId: 'revision' });
+    for (const [action, payload] of [
+      ['append_item', { title: 'Item' }],
+      ['set_theme', { theme: 'light' }],
+      ['append_link', { href: 'https://example.com' }],
+      ['set_state', { title: 'Updated' }],
+    ]) {
+      const previousRevision = state.revision;
+      state = applyAction(state, action, payload);
+      expect(state.revision).toBe(previousRevision + 1);
+    }
+    expect(() => applyAction({ ...state, revision: Number.MAX_SAFE_INTEGER }, 'set_theme', { theme: 'dark' }))
+      .toThrow('revision');
+  });
+
   it('prefers request artifact IDs before falling back to the default durable state', async () => {
     const stateStore = new Map();
     const provider = createCanvasProvider({
@@ -193,6 +217,80 @@ describe('kbx canvas foundation', () => {
       const reopened = createCanvasProvider({ bridge, stateStore: createPersistentStore() });
       await expect(reopened.open({ instanceId: 'two', session, input: { artifactId: 'artifact' } }))
         .rejects.toThrow('Invalid persisted canvas state');
+    } finally {
+      rmSync(workspacePath, { recursive: true, force: true });
+    }
+  });
+
+  it('isolates a corrupt artifact while preserving and rehydrating other artifacts', async () => {
+    const workspacePath = mkdtempSync(join(tmpdir(), 'kbx-foundation-'));
+    try {
+      const session = { sessionId: 'session-one', workspacePath };
+      const bridge = { port: 3000 };
+      const firstStore = createPersistentStore();
+      const first = createCanvasProvider({ bridge, stateStore: firstStore });
+      await first.open({ instanceId: 'broken', session, input: { artifactId: 'broken', title: 'Broken' } });
+      const directory = join(workspacePath, 'files', 'kbx-canvas-foundation');
+      const filename = join(directory, readdirSync(directory).find(name => name.endsWith('.json')));
+      await first.open({ instanceId: 'valid', session, input: { artifactId: 'valid', title: 'Still available' } });
+      const corrupt = '{"truncated":';
+      writeFileSync(filename, corrupt);
+
+      const reopenedStore = createPersistentStore();
+      const reopened = createCanvasProvider({ bridge, stateStore: reopenedStore });
+      const valid = await reopened.open({ instanceId: 'valid-again', session, input: { artifactId: 'valid' } });
+      expect(valid.title).toBe('Still available');
+      await expect(reopened.open({ instanceId: 'broken-again', session, input: { artifactId: 'broken' } }))
+        .rejects.toThrow('Invalid persisted canvas state');
+      expect(() => reopenedStore.set('broken', createFoundationState({ artifactId: 'broken' })))
+        .toThrow('Invalid persisted canvas state');
+      expect(readFileSync(filename, 'utf8')).toBe(corrupt);
+      const server = await createBridge({ stateStore: reopenedStore });
+      try {
+        const origin = `http://127.0.0.1:${server.port}`;
+        const headers = { origin, 'content-type': 'application/json', 'x-kbx-canvas-token': server.capability };
+        expect((await fetch(`${origin}/api/canvas/valid`, { headers })).status).toBe(200);
+        for (const path of [
+          `/canvas/broken?capability=${server.capability}`,
+          '/api/canvas/broken',
+          `/api/canvas/broken/events?capability=${server.capability}`,
+        ]) {
+          const response = await fetch(`${origin}${path}`, { headers });
+          expect(response.status).toBe(500);
+          expect((await response.json()).error).toContain('Invalid persisted canvas state');
+        }
+        const response = await fetch(`${origin}/api/canvas/broken`, {
+          method: 'POST', headers, body: JSON.stringify({ action: 'set_state', payload: { title: 'Overwrite' } }),
+        });
+        expect(response.status).toBe(500);
+        expect(readFileSync(filename, 'utf8')).toBe(corrupt);
+      } finally {
+        await server.close();
+      }
+    } finally {
+      rmSync(workspacePath, { recursive: true, force: true });
+    }
+  });
+
+  it('rehydrates version-2 artifacts without a revision and persists the next revision', async () => {
+    const workspacePath = mkdtempSync(join(tmpdir(), 'kbx-foundation-'));
+    try {
+      const session = { sessionId: 'session-one', workspacePath };
+      const firstStore = createPersistentStore();
+      await firstStore.initialize(session);
+      firstStore.set('legacy', createFoundationState({ artifactId: 'legacy' }));
+      const directory = join(workspacePath, 'files', 'kbx-canvas-foundation');
+      const filename = join(directory, readdirSync(directory).find(name => name.endsWith('.json')));
+      const oldState = JSON.parse(readFileSync(filename, 'utf8'));
+      delete oldState.revision;
+      writeFileSync(filename, JSON.stringify(oldState));
+      const restored = createPersistentStore();
+      await restored.initialize(session);
+      expect(restored.get('legacy').revision).toBe(0);
+      restored.set('legacy', applyAction(restored.get('legacy'), 'set_theme', { theme: 'light' }));
+      const again = createPersistentStore();
+      await again.initialize(session);
+      expect(again.get('legacy')).toMatchObject({ revision: 1, theme: 'light' });
     } finally {
       rmSync(workspacePath, { recursive: true, force: true });
     }

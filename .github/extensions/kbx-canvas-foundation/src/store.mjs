@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { CANVAS_VERSION, getActionInputSchema, getStateKey, validateAgainstSchema } from './contracts.mjs';
 
@@ -30,26 +30,6 @@ export function createPersistentStore() {
         }
         const nextDirectory = join(workspacePath, 'files', 'kbx-canvas-foundation');
         mkdirSync(nextDirectory, { recursive: true });
-        const loaded = new Map();
-        for (const filename of readdirSync(nextDirectory)) {
-          if (!filename.endsWith('.json')) continue;
-          const state = JSON.parse(readFileSync(join(nextDirectory, filename), 'utf8'));
-          const schema = {
-            ...getActionInputSchema('set_state'),
-            required: ['artifactId', 'title', 'theme', 'status', 'message', 'items', 'links', 'metadata'],
-          };
-          const validation = validateAgainstSchema(schema, state);
-          if (!validation.valid || state.version !== CANVAS_VERSION || state.kind !== 'kbx.canvas.foundation'
-              || typeof state.updatedAt !== 'string'
-              || typeof state.artifactId !== 'string' || getStateKey(state.artifactId) !== state.artifactId
-              || filename !== stateFilename(state.artifactId)) {
-            throw new Error(`Invalid persisted canvas state: ${filename}`);
-          }
-          loaded.set(state.artifactId, state);
-        }
-        for (const [key, state] of loaded) {
-          Map.prototype.set.call(states, key, state);
-        }
         directory = nextDirectory;
       })().catch((error) => {
         initialization = undefined;
@@ -60,6 +40,40 @@ export function createPersistentStore() {
     await initialization;
   };
 
+  states.get = (key) => {
+    if (!directory) throw new Error('Canvas state store has not been initialized.');
+    if (Map.prototype.has.call(states, key)) return Map.prototype.get.call(states, key);
+    const filename = stateFilename(key);
+    let content;
+    try {
+      content = readFileSync(join(directory, filename), 'utf8');
+    } catch (error) {
+      if (error.code === 'ENOENT') return undefined;
+      throw new Error(`Cannot read persisted canvas state: ${filename}`, { cause: error });
+    }
+    let state;
+    try {
+      state = JSON.parse(content);
+    } catch (error) {
+      throw new Error(`Invalid persisted canvas state: ${filename}`, { cause: error });
+    }
+    const schema = {
+      ...getActionInputSchema('set_state'),
+      required: ['artifactId', 'title', 'theme', 'status', 'message', 'items', 'links', 'metadata'],
+    };
+    const validation = validateAgainstSchema(schema, state);
+    if (!validation.valid || state.version !== CANVAS_VERSION || state.kind !== 'kbx.canvas.foundation'
+        || typeof state.updatedAt !== 'string'
+        || typeof state.artifactId !== 'string' || getStateKey(state.artifactId) !== state.artifactId
+        || state.artifactId !== key
+        || (state.revision !== undefined && (!Number.isSafeInteger(state.revision) || state.revision < 0))) {
+      throw new Error(`Invalid persisted canvas state: ${filename}`);
+    }
+    state.revision ??= 0;
+    Map.prototype.set.call(states, key, state);
+    return state;
+  };
+
   states.set = (key, state) => {
     if (!directory) {
       throw new Error('Canvas state store has not been initialized.');
@@ -67,6 +81,7 @@ export function createPersistentStore() {
     if (key !== state.artifactId) {
       throw new Error('Canvas state identity does not match its store key.');
     }
+    states.get(key);
     const target = join(directory, stateFilename(key));
     const temporary = join(directory, `.pending-${randomUUID()}`);
     const content = JSON.stringify(state);

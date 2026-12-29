@@ -95,13 +95,16 @@ test('renders status transitions and applies live state updates', async ({ page 
 
   bridge.publishState('status-demo', {
     ...initialState,
+    revision: 1,
     status: 'loading',
     message: 'Refreshing entries.',
   });
   await expect(page.getByRole('status').filter({ hasText: 'Refreshing entries.' })).toBeVisible();
+  expect(await page.locator('#loading').evaluate(element => element.closest('[aria-busy="true"]'))).toBeNull();
 
   bridge.publishState('status-demo', {
     ...initialState,
+    revision: 2,
     status: 'error',
     message: 'Entries could not be refreshed.',
   });
@@ -109,14 +112,129 @@ test('renders status transitions and applies live state updates', async ({ page 
 
   bridge.publishState('status-demo', {
     ...initialState,
+    revision: 3,
     title: 'Updated status canvas',
     status: 'ready',
+    message: 'Changes saved',
     items: [{ id: 'live-item', title: 'Live update received', status: 'active' }],
   });
   await expect(page.getByText('Live update received')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Updated status canvas' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Changes saved' })).toBeVisible();
 
   await bridge.close();
+});
+
+test('adding the first item clears the empty status across reload', async ({ page }) => {
+  const stateStore = new Map();
+  const bridge = await createBridge({ stateStore });
+  stateStore.set('empty-demo', createFoundationState({
+    artifactId: 'empty-demo', status: 'empty', message: 'No entries yet.',
+  }));
+  try {
+    await page.goto(`http://127.0.0.1:${bridge.port}/canvas/empty-demo?artifactId=empty-demo&capability=${bridge.capability}`);
+    await expect(page.locator('#empty')).toHaveText('No entries yet.');
+    await expect(page.locator('#empty')).toBeVisible();
+    await page.getByRole('button', { name: 'Add sample item' }).click();
+    await expect(page.getByText('Follow-up action')).toBeVisible();
+    await expect(page.locator('#empty')).toBeHidden();
+    await expect(page.locator('#stateBadge')).toHaveText('ready');
+    await page.reload();
+    await expect(page.getByText('Follow-up action')).toBeVisible();
+    await expect(page.locator('#empty')).toBeHidden();
+    expect(stateStore.get('empty-demo').status).toBe('ready');
+  } finally {
+    await bridge.close();
+  }
+});
+
+test('serializes theme toggles while a save is pending', async ({ page }) => {
+  const stateStore = new Map();
+  const bridge = await createBridge({ stateStore });
+  stateStore.set('theme-demo', createFoundationState({ artifactId: 'theme-demo', theme: 'dark' }));
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  let requested!: () => void;
+  const started = new Promise<void>(resolve => { requested = resolve; });
+  let posts = 0;
+  try {
+    await page.route('**/api/canvas/theme-demo', async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      posts += 1;
+      if (posts === 1) {
+        const response = await route.fetch();
+        requested();
+        await delayed;
+        return route.fulfill({ response });
+      }
+      return route.continue();
+    });
+    await page.goto(`http://127.0.0.1:${bridge.port}/canvas/theme-demo?artifactId=theme-demo&capability=${bridge.capability}`);
+    const toggle = page.getByRole('button', { name: 'Toggle theme' });
+    await toggle.click();
+    await started;
+    await expect(toggle).toBeDisabled();
+    await toggle.evaluate(element => (element as HTMLButtonElement).click());
+    expect(posts).toBe(1);
+    release();
+    await expect(toggle).toBeEnabled();
+    await expect(page.locator('body')).toHaveAttribute('data-theme', 'light');
+    await toggle.click();
+    await expect(page.locator('body')).toHaveAttribute('data-theme', 'sepia');
+    expect(stateStore.get('theme-demo').theme).toBe('sepia');
+  } finally {
+    release();
+    await bridge.close();
+  }
+});
+
+test('older GET and POST snapshots cannot overwrite newer action responses without SSE', async ({ page }) => {
+  const stateStore = new Map();
+  const bridge = await createBridge({ stateStore });
+  const initial = createFoundationState({ artifactId: 'offline-demo', items: [{ id: 'initial', title: 'Initial' }] });
+  stateStore.set('offline-demo', initial);
+  let releaseGet!: () => void;
+  let releasePost!: () => void;
+  const delayedGet = new Promise<void>(resolve => { releaseGet = resolve; });
+  const delayedPost = new Promise<void>(resolve => { releasePost = resolve; });
+  let getRequested!: () => void;
+  let postRequested!: () => void;
+  const getStarted = new Promise<void>(resolve => { getRequested = resolve; });
+  const postStarted = new Promise<void>(resolve => { postRequested = resolve; });
+  let posts = 0;
+  try {
+    await page.route('**/api/canvas/offline-demo/events?*', route => route.abort());
+    await page.route('**/api/canvas/offline-demo', async route => {
+      if (route.request().method() === 'GET') {
+        getRequested();
+        await delayedGet;
+        return route.fulfill({ json: initial });
+      }
+      posts += 1;
+      if (posts === 1) {
+        const response = await route.fetch();
+        postRequested();
+        await delayedPost;
+        return route.fulfill({ response });
+      }
+      return route.continue();
+    });
+    await page.goto(`http://127.0.0.1:${bridge.port}/canvas/offline-demo?artifactId=offline-demo&capability=${bridge.capability}`, { waitUntil: 'domcontentloaded' });
+    await getStarted;
+    await page.getByRole('button', { name: 'Add sample item' }).click();
+    await postStarted;
+    await page.getByRole('button', { name: 'Add sample item' }).click();
+    await expect(page.getByText('Follow-up action')).toHaveCount(2);
+    releasePost();
+    releaseGet();
+    await expect.poll(() => page.evaluate(() => performance.getEntriesByType('resource')
+      .filter(entry => entry.name.endsWith('/api/canvas/offline-demo')).length)).toBeGreaterThanOrEqual(3);
+    await expect(page.getByText('Follow-up action')).toHaveCount(2);
+  } finally {
+    releasePost();
+    releaseGet();
+    await bridge.close();
+  }
 });
 
 test('a delayed initial snapshot cannot overwrite a newer live update', async ({ page }) => {
@@ -141,6 +259,7 @@ test('a delayed initial snapshot cannot overwrite a newer live update', async ({
   await snapshotStarted;
   const updatedState = {
     ...initialState,
+    revision: 1,
     items: [{ id: 'new', title: 'New live snapshot', status: 'active' }],
   };
   stateStore.set('race-demo', updatedState);

@@ -81,6 +81,7 @@ export function createFoundationState(input = {}) {
     items: normalized.items,
     links: normalized.links,
     metadata: normalized.metadata,
+    revision: 0,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -91,6 +92,14 @@ export function getStateKey(artifactId) {
 
 export function createDefaultStore() {
   return new Map();
+}
+
+function nextRevision(state) {
+  const revision = state.revision ?? 0;
+  if (!Number.isSafeInteger(revision) || revision < 0 || revision >= Number.MAX_SAFE_INTEGER) {
+    throw new Error('Invalid canvas state revision.');
+  }
+  return revision + 1;
 }
 
 export function mergeState(current, incoming = {}) {
@@ -107,6 +116,7 @@ export function mergeState(current, incoming = {}) {
 
   return {
     ...next,
+    revision: nextRevision(current),
     updatedAt: new Date().toISOString(),
   };
 }
@@ -178,6 +188,9 @@ export function applyAction(state, action, payload = {}) {
       return {
         ...next,
         items: [...(next.items ?? []), normalizeItem(payload)],
+        status: next.status === 'empty' ? 'ready' : next.status,
+        message: next.status === 'empty' ? '' : next.message,
+        revision: nextRevision(next),
         updatedAt: new Date().toISOString(),
       };
     }
@@ -185,6 +198,7 @@ export function applyAction(state, action, payload = {}) {
       return {
         ...next,
         theme: normalizeTheme(payload.theme ?? payload),
+        revision: nextRevision(next),
         updatedAt: new Date().toISOString(),
       };
     }
@@ -192,6 +206,7 @@ export function applyAction(state, action, payload = {}) {
       return {
         ...next,
         links: [...(next.links ?? []), normalizeLink(payload)],
+        revision: nextRevision(next),
         updatedAt: new Date().toISOString(),
       };
     }
