@@ -4,10 +4,9 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
-    "types": ["vite/client"],
+    "types": ["vite/client", "node"],
     "strict": true,
     "skipLibCheck": true,
-    "types": ["node"],
     "paths": {
       "@anokye-labs/kbexplorer-template-contracts": ["../template-contracts/src/index.ts"]
     },
