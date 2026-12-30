@@ -732,6 +732,35 @@ describe('Atlas host content assets', () => {
     expect(() => readFileSync(join(outputDir, 'assets', 'private.txt'))).toThrow();
   });
 
+  it('serves other providers\' repository media in development without publishing it', async () => {
+    const { root, contentRoot } = contentFixture();
+    writeFileSync(join(root, 'assets', 'provider.png'), 'provider');
+    writeFileSync(join(root, 'assets', 'withheld.png'), 'withheld');
+    writeFileSync(join(root, 'assets', '.hidden.png'), 'hidden');
+    writeFileSync(join(contentRoot, 'private.md'),
+      '---\nid: private\naccess:\n  visibility: private\nimage: assets/withheld.png\n---\nPrivate');
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    const options = {
+      configFile: false as const, root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot)], logLevel: 'silent' as const,
+    };
+    const server = await createServer({ ...options, server: { port: 0, fs: { deny: ['**/denied.png'] } } });
+    writeFileSync(join(root, 'assets', 'denied.png'), 'denied');
+    servers.push(server);
+    await server.listen();
+    const read = async (path: string) => {
+      const response = await fetch(new URL(path, server.resolvedUrls!.local[0]), { headers: { accept: 'image/png' } });
+      return response.ok ? response.text() : response.status;
+    };
+    expect(await read('assets/provider.png')).toBe('provider');
+    expect(await read('assets/withheld.png')).toBe(404);
+    expect(await read('assets/.hidden.png')).not.toBe('hidden');
+    expect(await read('assets/denied.png')).not.toBe('denied');
+    expect(await read('assets/private.txt')).not.toBe('private');
+    await build({ ...options, build: { outDir: join(root, 'build'), emptyOutDir: true } });
+    expect(existsSync(join(root, 'build', 'assets', 'provider.png'))).toBe(false);
+  });
+
   it('publishes authored node images named by the Engine manifest', async () => {
     const { root, contentRoot } = contentFixture();
     mkdirSync(join(root, 'src', 'generated'), { recursive: true });

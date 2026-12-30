@@ -306,6 +306,8 @@ export function hostContentAssetsPlugin(
   const warnedMissingAssets = new Set<string>();
   const removedLocalPaths = new Set<string>();
   const observedLocalPaths = new Set<string>();
+  // Never cleared, so media that content withholds or removes stays revoked.
+  const namedByContent = new Set<string>();
   const linkedWorkspaceRoots: string[] = [];
   const mediaExtensions = new Set([
     '.apng', '.avif', '.bmp', '.gif', '.ico', '.jpeg', '.jpg', '.png', '.svg', '.webp',
@@ -539,20 +541,20 @@ export function hostContentAssetsPlugin(
     const references: string[] = [];
     for (const [path, raw] of Object.entries(content)) {
       const node = parseMarkdownFile(path, raw);
-      if (isAccessWithheld(node)) continue;
-      if (node.image) references.push(node.image);
-      if (node.sprite) references.push(node.sprite);
+      const named: string[] = [];
+      if (node.image) named.push(node.image);
+      if (node.sprite) named.push(node.sprite);
       if (node.content) {
         const collectMedia = (tagName: string, attribs: Record<string, string>) => {
-          if (attribs.src) references.push(attribs.src);
-          if (attribs.srcset) references.push(...parseSrcset(attribs.srcset).map(candidate => candidate.url));
+          if (attribs.src) named.push(attribs.src);
+          if (attribs.srcset) named.push(...parseSrcset(attribs.srcset).map(candidate => candidate.url));
           return { tagName, attribs };
         };
         // Dev serves the Atlas root, so linked repository attachments need explicit discovery.
         const collectAttachment = (tagName: string, attribs: Record<string, string>) => {
           const path = attribs.href?.split(/[?#]/, 1)[0] ?? '';
           if (command === 'serve' && attachmentExtensions.has(extname(path).toLowerCase())) {
-            references.push(attribs.href);
+            named.push(attribs.href);
           }
           return { tagName, attribs };
         };
@@ -562,8 +564,28 @@ export function hostContentAssetsPlugin(
           transformTags: { img: collectMedia, source: collectMedia, a: collectAttachment },
         });
       }
+      for (const reference of named) namedByContent.add(reference);
+      if (!isAccessWithheld(node)) references.push(...named);
     }
     return references;
+  }
+
+  function isNamedByContent(url: string): boolean {
+    const locate = (path: string) => [resolve(hostRoot, path), resolve(resolvedContentRoot, path)].find(existsSync);
+    const requested = locate(url);
+    const realRequested = requested && realpathSync(requested);
+    return [...namedByContent].some(reference => {
+      let clean: string;
+      try {
+        clean = decodeURIComponent(reference.split(/[?#]/, 1)[0]);
+      } catch {
+        return false;
+      }
+      const path = relative(hostRoot, resolve(hostRoot, clean.replace(/^\/+/, ''))).split(sep).join('/');
+      if (path === url) return true;
+      const target = locate(path);
+      return target !== undefined && realpathSync(target) === realRequested;
+    });
   }
 
   function collectContentAssets(authoredContent: Record<string, string>, readme: string | null): ContentAssetSnapshot {
@@ -575,7 +597,7 @@ export function hostContentAssetsPlugin(
     };
   }
 
-  async function publicAssets(isAllowed?: (path: string) => boolean): Promise<Map<string, string>> {
+  async function publicAssets(isAllowed?: (path: string) => boolean, requested?: string): Promise<Map<string, string>> {
     const assets = new Map<string, string>();
     const references: string[] = [];
     const source = manifestPath ?? (contentRoot
@@ -749,6 +771,19 @@ export function hostContentAssetsPlugin(
         config.logger.warn(error.message);
       }
     }
+    // Main's dev server served repository media that no authored content names, such as other providers' assets.
+    if (requested && !assets.has(requested) && isContentExtension(extname(requested).toLowerCase()) &&
+        !requested.split('/').includes('node_modules') &&
+        ![config.root, join(config.root, 'public'), join(hostRoot, 'public')]
+          .some(root => existsSync(resolve(root, requested))) &&
+        [hostRoot, resolvedContentRoot].some(root => existsSync(resolve(root, requested))) &&
+        !isNamedByContent(requested)) {
+      try {
+        add(`/${requested.split('/').map(encodeURIComponent).join('/')}`, '', undefined, true);
+      } catch (error) {
+        if (!(error instanceof InvalidAssetReference)) throw error;
+      }
+    }
     return assets;
   }
 
@@ -854,7 +889,7 @@ export function hostContentAssetsPlugin(
           let assets: Map<string, string>;
           let discoveryFailed = false;
           try {
-            assets = await publicAssets();
+            assets = await publicAssets(undefined, requestPath.startsWith('/@') ? undefined : requestPath.slice(1));
             lastDiscoveryError = '';
           } catch (error) {
             const message = `[kbexplorer] Asset discovery failed: ${String(error)}`;
@@ -938,6 +973,7 @@ export function hostContentAssetsPlugin(
                 realpath(asset),
               ]);
               if (!isInside(realContentRoot, realFilePath) ||
+                  !isFileLoadingAllowed(server.environments.client.config, normalizePath(filePath)) ||
                   !isFileLoadingAllowed(server.environments.client.config, normalizePath(realFilePath))) {
                 response.statusCode = 403;
                 response.end('Content path is outside the configured directory');
