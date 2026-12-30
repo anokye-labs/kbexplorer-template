@@ -20,14 +20,9 @@ test.describe('Visual Validation', () => {
     const body = await page.textContent('body')
     expect(body).toMatch(/\d+Nodes/)
 
-    // CTAs — rendered as Fluent Buttons in HomePage
-    const exploreBtn = page.getByRole('button', { name: 'Explore the Graph' })
-    const browseBtn = page.getByRole('button', { name: 'Browse All Nodes' })
-    const hasCtas = (await exploreBtn.count()) > 0 || (await browseBtn.count()) > 0
-    // Also check for anchor-based CTAs
-    const exploreLink = page.locator('a:has-text("Explore the Graph")')
-    const hasLinks = (await exploreLink.count()) > 0
-    expect(hasCtas || hasLinks).toBe(true)
+    // CTAs say what they open
+    await expect(page.getByRole('link', { name: 'Start Reading' })).toHaveAttribute('href', '#/node/readme')
+    await expect(page.getByRole('link', { name: 'Browse All Nodes' })).toHaveAttribute('href', '#/overview')
   })
 
   // ── HUD Controls ──────────────────────────────────────

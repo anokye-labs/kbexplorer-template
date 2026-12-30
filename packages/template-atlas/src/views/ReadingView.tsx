@@ -73,6 +73,9 @@ const useStyles = makeStyles({
     maxWidth: 'var(--prose-max-width, 75%)',
     width: '100%',
     margin: '0 auto',
+    '@media (max-width: 768px)': {
+      maxWidth: '100%',
+    },
   },
   headerHero: {
     position: 'relative',
@@ -97,6 +100,9 @@ const useStyles = makeStyles({
     margin: '0 auto',
     padding: `0 ${tokens.spacingHorizontalXL} ${tokens.spacingVerticalXXXL}`,
     gap: tokens.spacingVerticalXXXL,
+    '@media (max-width: 768px)': {
+      maxWidth: '100%',
+    },
   },
   connectionsAside: {
     flexShrink: 0,
@@ -648,7 +654,7 @@ function renderContent(node: KBNode, linkedHtml: string, isDark: boolean, graph?
                 </p>
                 <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
                   <a href="#/node/readme" style={{ padding: '0.5rem 1.5rem', borderRadius: '2rem', background: '#4A9CC8', color: '#fff', textDecoration: 'none', fontWeight: 600, fontSize: '0.9rem' }}>
-                    Explore the Graph
+                    Start Reading
                   </a>
                   <a href="#/overview" style={{ padding: '0.5rem 1.5rem', borderRadius: '2rem', border: '1px solid rgba(255,255,255,0.3)', color: '#fff', textDecoration: 'none', fontWeight: 500, fontSize: '0.9rem' }}>
                     Browse All Nodes

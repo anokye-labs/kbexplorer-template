@@ -1111,7 +1111,7 @@ export function HUD({ graph, config, currentNodeId, theme, isDark, availableThem
         </div>
       )}
 
-      <div className={styles.hud} style={hudContainerStyle}>
+      <nav className={styles.hud} style={hudContainerStyle} aria-label="Explorer controls">
         {collapsed ? (
           <div
             className={styles.collapsedBar}
@@ -1777,7 +1777,7 @@ export function HUD({ graph, config, currentNodeId, theme, isDark, availableThem
           }
           </div>
         )}
-      </div>
+      </nav>
     </>
   );
 }

@@ -134,7 +134,8 @@ function Explorer({ themeMode, fluentTheme, isDark, setThemeMode, applyConfig, c
 
   const sidebarVw = (() => { try { const v = localStorage.getItem('kbe-sidebar-w'); return v ? Number(v) : 25; } catch { return 25; } })();
   const paddingSize = hudCollapsed ? 40 : (hudDock === 'left' || hudDock === 'right' ? 0 : 156);
-  const paddingStyle: React.CSSProperties = hudDock === 'top' ? { paddingTop: paddingSize }
+  const paddingStyle: React.CSSProperties = hudDock === 'top'
+    ? { paddingTop: paddingSize, '--kbe-top-inset': `${paddingSize}px` } as React.CSSProperties
     : hudDock === 'left' ? { paddingLeft: hudCollapsed ? 40 : `var(--kbe-sidebar-width, ${sidebarVw}vw)` }
     : hudDock === 'right' ? { paddingRight: hudCollapsed ? 40 : `var(--kbe-sidebar-width, ${sidebarVw}vw)` }
     : { paddingBottom: paddingSize };
@@ -151,7 +152,7 @@ function Explorer({ themeMode, fluentTheme, isDark, setThemeMode, applyConfig, c
 
   return (
     <>
-      <div style={paddingStyle}>{spaView}</div>
+      <main style={paddingStyle}>{spaView}</main>
       <HUD
           graph={graph}
           config={config}
