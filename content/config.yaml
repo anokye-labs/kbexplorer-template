@@ -7,7 +7,9 @@ pathMappings:
   # tests/atlas-path-mapping.test.ts. template.ts keeps its original ID.
   # Descendants inherit their mapped directory's identity. Review new files
   # there; to preserve an Atlas-native ID, split the mapping into narrower
-  # mappings while retaining the existing relocated IDs.
+  # mappings while retaining the existing relocated IDs. The guard checks
+  # top-level coverage, not the intent of broad mappings or individual
+  # descendants; those still require review.
   - from: packages/template-atlas/src/api
     to: src/api
   - from: packages/template-atlas/src/App.tsx
