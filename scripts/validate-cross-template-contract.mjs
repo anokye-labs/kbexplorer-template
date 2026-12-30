@@ -187,7 +187,7 @@ export function findForbiddenDomTokens(source, forbiddenTokens = [
     const parent = node.parent;
     if (!parent) return false;
     if (ts.isBindingElement(parent)) {
-      if (parent.propertyName === node) return true;
+      if (parent.propertyName && parent.propertyName === node && !ts.isComputedPropertyName(parent.propertyName)) return true;
       if (parent.name === node) return true;
       return false;
     }
@@ -224,6 +224,15 @@ export function findForbiddenDomTokens(source, forbiddenTokens = [
       node.expression.keywordToken === ts.SyntaxKind.ImportKeyword &&
       node.expression.name.text === 'meta' &&
       node.name.text === 'env'
+    ) {
+      found.add('import.meta.env');
+    }
+    if (
+      forbiddenTokens.includes('import.meta.env') &&
+      ts.isElementAccessExpression(node) &&
+      node.expression.getText(sourceFile) === 'import.meta' &&
+      ts.isStringLiteralLike(node.argumentExpression) &&
+      node.argumentExpression.text === 'env'
     ) {
       found.add('import.meta.env');
     }
