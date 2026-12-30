@@ -1,0 +1,13 @@
+{
+  // Cloudflare Workers settings. See README.md in this folder.
+  "name": "kbx-sign-in",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": false },
+  "vars": {
+    // The GitHub App's client ID. It is public.
+    "GITHUB_CLIENT_ID": "",
+    // Full addresses of the sites that may sign people in, separated by spaces.
+    "SITES": "https://anokye-labs.github.io/kbexplorer-template/"
+  }
+}
