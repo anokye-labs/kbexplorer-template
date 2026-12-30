@@ -21,6 +21,7 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true,
     "skipLibCheck": true,
+    "types": ["node"],
     "paths": {
       "@anokye-labs/kbexplorer-template-contracts": ["../template-contracts/src/index.ts"],
       "@anokye-labs/kbexplorer-provider-rich-markdown/lib": [
