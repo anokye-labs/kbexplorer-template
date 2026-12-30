@@ -1,12 +1,29 @@
 import type { EngineEnv } from '@anokye-labs/kbexplorer-engine/browser';
 import type { KBConfig, KBGraph } from '@anokye-labs/kbexplorer-core';
 
+/** A rejected code import, identified by where it failed rather than by browser-specific wording. */
+export class ModuleLoadError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : 'Part of the guide failed to load.', { cause });
+    this.name = 'ModuleLoadError';
+  }
+}
+
+export async function reloadAfterModuleFailure(): Promise<void> {
+  // WebKit keeps a failed module response across reloads unless it is re-fetched first.
+  const preloads = document.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]');
+  await Promise.allSettled(Array.from(preloads, link => fetch(link.href, { cache: 'reload' })));
+  window.location.reload();
+}
+
 export function createRetryableLoader<T>(loader: () => Promise<T>): () => Promise<T> {
   let pending: Promise<T> | undefined;
   const load = () => {
     if (pending) return pending;
 
-    const attempt = loader();
+    const attempt = loader().catch((error: unknown) => {
+      throw new ModuleLoadError(error);
+    });
     pending = attempt;
     void attempt.catch(() => {
       if (pending === attempt) pending = undefined;

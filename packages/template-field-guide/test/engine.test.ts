@@ -19,7 +19,7 @@ vi.mock('@anokye-labs/kbexplorer-engine/browser', () => ({
   loadKnowledgeBase: engine.loadKnowledgeBase,
 }));
 
-import { createRetryableLoader, loadGuideGraph } from '../src/engine';
+import { createRetryableLoader, loadGuideGraph, ModuleLoadError } from '../src/engine';
 
 describe('Field Guide Engine adapter', () => {
   const graph: KBGraph = { nodes: [], edges: [], clusters: [], related: {} };
@@ -55,6 +55,8 @@ describe('Field Guide Engine adapter', () => {
 
     await Promise.resolve();
     await expect(failedPreload).rejects.toThrow('Transient chunk load failure');
+    // Classified by origin, whatever the browser calls the failure.
+    await expect(failedPreload).rejects.toBeInstanceOf(ModuleLoadError);
     await expect(loadModule()).resolves.toBe('browser engine');
     expect(importModule).toHaveBeenCalledTimes(2);
   });

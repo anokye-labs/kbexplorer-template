@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { App } from './App';
-import { loadGuideGraph } from './engine';
+import { loadGuideGraph, ModuleLoadError, reloadAfterModuleFailure } from './engine';
 import type { GuideState } from './guide';
 
 export function FieldGuide() {
@@ -19,10 +19,7 @@ export function FieldGuide() {
         const message = error instanceof Error && error.message
           ? error.message
           : 'An unexpected error prevented the guide from loading.';
-        setReloadOnRetry(
-          error instanceof TypeError &&
-          /dynamically imported module|module script.*failed/i.test(error.message),
-        );
+        setReloadOnRetry(error instanceof ModuleLoadError);
         setState({ status: 'error', message });
       });
 
@@ -32,11 +29,11 @@ export function FieldGuide() {
   }, [attempt]);
 
   const retry = () => {
+    setState({ status: 'loading' });
     if (reloadOnRetry) {
-      window.location.reload();
+      void reloadAfterModuleFailure();
       return;
     }
-    setState({ status: 'loading' });
     setAttempt(value => value + 1);
   };
 
