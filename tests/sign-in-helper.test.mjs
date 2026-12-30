@@ -151,6 +151,14 @@ describe('sign-in helper', () => {
     const response = await handleSignIn(request, { ...env, RATE_LIMITER: { limit } }, fetchImpl);
     expect(response.status).toBe(429);
     expect(limit).toHaveBeenCalledWith({ key: '192.0.2.1' });
+
+    expect((await handleSignIn(send(), { ...env, RATE_LIMITER: { limit } }, fetchImpl)).status).toBe(429);
+    expect(limit).toHaveBeenLastCalledWith({ key: 'unknown' });
+
+    const broken = { limit: async () => { throw new Error('down'); } };
+    const failed = await handleSignIn(send(), { ...env, RATE_LIMITER: broken }, fetchImpl);
+    expect(failed.status).toBe(503);
+    expect(failed.headers.get('Access-Control-Allow-Origin')).toBe(ORIGIN);
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 });

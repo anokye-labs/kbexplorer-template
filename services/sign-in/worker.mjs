@@ -60,9 +60,15 @@ export async function handleSignIn(request, env, fetchImpl = fetch) {
   if (request.method !== 'POST') return reply(405, { error: 'method_not_allowed' }, origin);
 
   // Outside a browser, anyone can send a listed origin, so callers are limited too.
-  const caller = request.headers.get('CF-Connecting-IP');
-  if (env.RATE_LIMITER && caller && !(await env.RATE_LIMITER.limit({ key: caller })).success) {
-    return reply(429, { error: 'too_many_requests' }, origin);
+  if (env.RATE_LIMITER) {
+    // Callers without an address share one limit.
+    const key = request.headers.get('CF-Connecting-IP') ?? 'unknown';
+    try {
+      const { success } = await env.RATE_LIMITER.limit({ key });
+      if (!success) return reply(429, { error: 'too_many_requests' }, origin);
+    } catch {
+      return reply(503, { error: 'unavailable' }, origin);
+    }
   }
 
   const clientId = env.GITHUB_CLIENT_ID?.trim();

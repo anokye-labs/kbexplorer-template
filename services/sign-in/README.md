@@ -20,7 +20,7 @@ Then create a client secret, and install the app on every repository the site sh
 
 ## 2. Deploy the helper
 
-`wrangler.jsonc` is for Cloudflare Workers. Set `GITHUB_CLIENT_ID` and `SITES` in it, then run this from this folder:
+`wrangler.jsonc` is for Cloudflare Workers. Set `GITHUB_CLIENT_ID` and `SITES` in it. If another Worker in the account uses rate limits, also change `namespace_id` to a number none of them use. Then run this from this folder:
 
 ```bash
 npx wrangler deploy
@@ -57,6 +57,7 @@ A successful answer holds `access_token` and `expires_in` (seconds). GitHub's re
 | 404, 405 | `not_found`, `method_not_allowed` | Wrong address or method |
 | 429 | `too_many_requests` | Too many tries from this network address. Wait a minute. |
 | 500 | `not_configured` | A setting is missing or wrong, or the app's tokens don't expire |
+| 503 | `unavailable` | The limit couldn't be checked. Try again. |
 | 502 | `github_unavailable`, `github_refused` | GitHub didn't answer, or refused for another reason, such as a wrong secret |
 
 The page checks the `state` value itself before it calls the helper.
