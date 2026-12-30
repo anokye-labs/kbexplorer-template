@@ -32,7 +32,11 @@ import {
   buildBriefItems,
   filterBriefItems,
 } from '../packages/template-brief/src/briefing-model';
+import { buildSearchIndex, searchIndex } from '../packages/template-atlas/src/search';
 import type { KBGraph, KBNode } from '@anokye-labs/kbexplorer-core';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { App as FieldGuideApp } from '../packages/template-field-guide/src/App';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FIXTURE_PATH = join(REPO_ROOT, 'packages', 'template-contracts', 'fixtures', 'template-fixture.v1.json');
@@ -198,6 +202,67 @@ describe('cross-template contract matrix', () => {
       }
     });
   }
+
+  it('exercises positive real behavior for Atlas and Brief', () => {
+    const nodes: KBNode[] = fixture.nodes.map(node => {
+      const source = node.kind === 'repo'
+        ? { type: 'repository', owner: fixture.repo.owner, repo: fixture.repo.name } as KBNode['source']
+        : node.kind === 'file'
+          ? { type: 'file', path: node.path ?? node.id } as KBNode['source']
+          : node.kind === 'issue'
+            ? { type: 'issue', number: node.number ?? 0, state: node.state ?? 'open', labels: [] } as KBNode['source']
+            : { type: 'pull_request', number: node.number ?? 0, state: node.state ?? 'open' } as KBNode['source'];
+      return {
+        id: node.id,
+        title: node.title,
+        cluster: node.kind,
+        content: node.searchText ?? '',
+        rawContent: node.searchText ?? node.title,
+        connections: [],
+        source,
+      };
+    });
+    const atlasIndex = buildSearchIndex(nodes);
+    expect(searchIndex(atlasIndex, fixture.search.term).map(result => result.nodeId))
+      .toEqual(expect.arrayContaining(fixture.search.expectedMatch));
+
+    const graph = fixtureToBriefGraph(fixture);
+    const briefMatches = filterBriefItems(
+      buildBriefItems(graph),
+      'all',
+      fixture.search.term,
+    ).map(item => item.id);
+    expect(briefMatches).toEqual(expect.arrayContaining(fixture.search.expectedMatch));
+  });
+
+  it('renders the real Field Guide entry and exposes its public journey', () => {
+    const html = renderToStaticMarkup(createElement(FieldGuideApp));
+    expect(html).toContain('Guided Field Guide');
+    expect(html).toContain('Scaffolded field-guide presentation template');
+  });
+
+  it('repeatably fails Brief real search if search stops returning known fixture matches', () => {
+    const graph = fixtureToBriefGraph(fixture);
+    const positive = filterBriefItems(
+      buildBriefItems(graph),
+      'all',
+      fixture.search.term,
+    ).map(item => item.id);
+    expect(positive).toEqual(expect.arrayContaining(fixture.search.expectedMatch));
+
+    const brokenGraph = structuredClone(graph);
+    for (const node of brokenGraph.nodes) {
+      node.title = 'No matching content';
+      node.rawContent = '';
+      node.content = '';
+    }
+    const broken = filterBriefItems(
+      buildBriefItems(brokenGraph),
+      'all',
+      fixture.search.term,
+    ).map(item => item.id);
+    expect(broken).not.toEqual(expect.arrayContaining(fixture.search.expectedMatch));
+  });
 
   it('detects a deliberate cross-template contract break', () => {
     const brokenDescriptor = extractDescriptor(
