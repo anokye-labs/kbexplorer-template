@@ -277,6 +277,56 @@ describe('Atlas host content assets', () => {
     expect((await fetch(new URL('public%2Flinked%2Fsecret.svg', base))).status).toBe(403);
   });
 
+  it.each([
+    ['host', 'public/linked/secret.svg'],
+    ['Atlas', 'app/public/linked/secret.svg'],
+  ])('does not publish authored media through an escaping %s public symlink', async (_label, path) => {
+    const { root, contentRoot } = contentFixture();
+    const publicRoot = path.startsWith('app/') ? join(root, 'app', 'public') : join(root, 'public');
+    mkdirSync(publicRoot, { recursive: true });
+    mkdirSync(join(root, 'private'));
+    writeFileSync(join(root, 'private', 'secret.svg'), 'secret');
+    symlinkSync(join(root, 'private'), join(publicRoot, 'linked'), 'junction');
+    writeFileSync(join(contentRoot, 'guide.md'), `---\nid: guide\nimage: ${path}\n---\nPublic`);
+    const server = await createServer({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot), hostPublicAssetsPlugin(root)],
+      server: { port: 0 },
+      logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const base = server.resolvedUrls!.local[0];
+    const response = await fetch(new URL(path, base));
+    expect([403, 404]).toContain(response.status);
+    const linkedPath = join(publicRoot, 'linked', 'secret.svg').replaceAll('\\', '/').replace(/^\/+/, '');
+    const privatePath = join(root, 'private', 'secret.svg').replaceAll('\\', '/').replace(/^\/+/, '');
+    expect((await fetch(new URL(`/@fs/${linkedPath}`, base))).status).toBe(403);
+    expect((await fetch(new URL(`/@fs/${privatePath}`, base))).status).toBe(403);
+  });
+
+  it('serves authored media through a symlink contained within public', async () => {
+    const { root, contentRoot } = contentFixture();
+    const publicRoot = join(root, 'public');
+    mkdirSync(join(publicRoot, 'images'), { recursive: true });
+    writeFileSync(join(publicRoot, 'images', 'image.svg'), '<svg></svg>');
+    symlinkSync(join(publicRoot, 'images'), join(publicRoot, 'linked'), 'junction');
+    writeFileSync(join(contentRoot, 'guide.md'), '---\nid: guide\nimage: public/linked/image.svg\n---\nPublic');
+    const server = await createServer({
+      configFile: false,
+      root: join(root, 'app'),
+      plugins: [hostContentAssetsPlugin(contentRoot), hostPublicAssetsPlugin(root)],
+      server: { port: 0 },
+      logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const response = await fetch(new URL('public/linked/image.svg', server.resolvedUrls!.local[0]));
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('<svg></svg>');
+  });
+
   it('serves validated public assets when content discovery fails', async () => {
     const { root, contentRoot } = contentFixture();
     mkdirSync(join(root, 'public'));

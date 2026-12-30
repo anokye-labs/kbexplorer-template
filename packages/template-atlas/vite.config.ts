@@ -670,6 +670,14 @@ export function hostContentAssetsPlugin(
       warnedMissingAssets.delete(reference);
       const realHost = realpathSync(hostRoot);
       const realPath = realpathSync(path);
+      for (const publicRoot of [join(hostRoot, 'public'), join(config.root, 'public')]) {
+        if (!isInside(publicRoot, path)) continue;
+        const realPublicRoot = realpathSync(publicRoot);
+        if (realPublicRoot !== join(realpathSync(dirname(publicRoot)), 'public') ||
+            !isInside(realPublicRoot, realPath)) {
+          throw new InvalidAssetReference(`[kbexplorer] Asset escapes its public directory: ${reference}`);
+        }
+      }
       if (contentReference && !mediaExtensions.has(extname(realPath).toLowerCase())) {
         throw new InvalidAssetReference(`[kbexplorer] Content asset is not supported media: ${reference}`);
       }
