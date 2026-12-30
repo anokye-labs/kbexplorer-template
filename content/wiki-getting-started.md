@@ -11,7 +11,7 @@ This guide walks you through setting up kbexplorer for local development.
 
 ## Prerequisites
 
-- **Node.js 18+** and npm
+- **Node.js 22.12+** and npm
 - **Git** for cloning
 - Optional: `gh` CLI for fetching GitHub data into the manifest
 
@@ -56,6 +56,7 @@ Vite starts on `http://localhost:5173`. The [Vite configuration](vite-config) au
 
 ## Next Steps
 
+- **[Template Handbook](handbook)** — every feature and setting in one place
 - **[Setup Guide](wiki-setup)** — detailed configuration
 - **[Configuration Guide](wiki-configuration)** — clusters, themes, caching
 - **[Content Modes](wiki-content-modes)** — authored vs repo-aware

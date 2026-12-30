@@ -1,13 +1,13 @@
 # Compatibility Matrix & Release Pinning
 
 This document defines how **kbexplorer-template** releases line up with the
-**kbexplorer CLI** — published as the [`@anokye-labs/kbexplorer`](https://www.npmjs.com/package/@anokye-labs/kbexplorer)
+**kbexplorer CLI** — published as the [`@anokye-labs/kbx`](https://www.npmjs.com/package/@anokye-labs/kbx)
 npm package from the [`anokye-labs/kbexplorer-cli`](https://github.com/anokye-labs/kbexplorer-cli)
 repo — and the contract a host repository follows when it vendors the template.
 
 > **TL;DR** — Vendor the template at an **immutable tag** (`vX.Y.Z`), not a moving
 > branch. A tag-pinned install is reproducible and is treated as **satisfied** by
-> `kbexplorer doctor` (no branch-tracking warning).
+> `kbx doctor` (no branch-tracking warning).
 
 ---
 
@@ -28,7 +28,7 @@ line, patch/minor CLI releases are expected to remain compatible; a new template
 When in doubt, pin **both** sides:
 
 - the template, to a tag in the table above, and
-- the CLI, to a released `@anokye-labs/kbexplorer` version (the CLI's
+- the CLI, to a released `@anokye-labs/kbx` version (the CLI's
   `init --ref vX.Y.Z` selects the template tag at bootstrap time).
 
 ---
@@ -42,15 +42,15 @@ at an **immutable git tag**:
   than leaving it on `main`:
 
   ```bash
-  git submodule add https://github.com/anokye-labs/kbexplorer-template.git .kbexplorer
-  git -C .kbexplorer checkout v0.4.3          # pin to an immutable tag
-  git add .kbexplorer && git commit -m "chore: pin kbexplorer-template to v0.4.3"
+  git submodule add https://github.com/anokye-labs/kbexplorer-template.git .kbx
+  git -C .kbx checkout v0.4.3          # pin to an immutable tag
+  git add .kbx && git commit -m "chore: pin kbexplorer-template to v0.4.3"
   ```
 
 - **CLI bootstrap** — the kbexplorer CLI selects the same template ref at init time:
 
   ```bash
-  npx @anokye-labs/kbexplorer init --ref v0.4.3
+  npx @anokye-labs/kbx init --ref v0.4.3
   ```
 
   > The `init --ref` resolution itself lives in the
@@ -59,13 +59,13 @@ at an **immutable git tag**:
 
 Tracking a branch (`main`) instead of a tag is **not** reproducible: the upstream
 ref moves, so two installs taken a day apart can render differently and cannot be
-audited. That is precisely the situation `kbexplorer doctor` flags.
+audited. That is precisely the situation `kbx doctor` flags.
 
 ---
 
-## How `kbexplorer doctor` treats a pinned install
+## How `kbx doctor` treats a pinned install
 
-`kbexplorer doctor` runs in the **host** repo and inspects how the template/CLI is
+`kbx doctor` runs in the **host** repo and inspects how the template/CLI is
 vendored. Its branch-tracking check resolves as follows:
 
 | Vendored ref                          | doctor result | Guidance emitted |
@@ -78,12 +78,12 @@ To clear the warning, move the vendored checkout from the branch onto a tag from
 the matrix:
 
 ```bash
-git -C .kbexplorer fetch --tags
-git -C .kbexplorer checkout v0.4.3
-git add .kbexplorer && git commit -m "chore: pin kbexplorer to v0.4.3"
+git -C .kbx fetch --tags
+git -C .kbx checkout v0.4.3
+git add .kbx && git commit -m "chore: pin kbexplorer to v0.4.3"
 ```
 
-After re-pinning, re-run `kbexplorer doctor`; the branch-tracking check reports
+After re-pinning, re-run `kbx doctor`; the branch-tracking check reports
 satisfied because the checkout now resolves to an immutable tag.
 
 > The doctor command's source lives in the kbexplorer **CLI** repo. This document is
