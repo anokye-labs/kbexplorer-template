@@ -1,11 +1,15 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
+import { toLogicalPath } from '@anokye-labs/kbexplorer-engine';
 import { buildConfigFromManifest, buildKnowledgeBaseFromManifest, type RepoManifest } from '../packages/template-atlas/src/engine/local-loader';
 import { DEFAULT_CONFIG } from '../packages/template-atlas/src/types';
-import { logicalFileNodeId, pathMappingsForConfig } from '../packages/template-atlas/src/engine/path-mappings';
+import { fileNodeIdForPath, pathMappingsForConfig } from '../packages/template-atlas/src/engine/path-mappings';
 import { resolveFileNodeAlias } from '../packages/template-atlas/src/representation/file-node-alias';
 import { installInMemoryLocalStorage, installRemoteApiFetchMock, type RemoteApiFixture } from './golden/remote-api-fetch-mock';
 import { readFileSync, readdirSync } from 'node:fs';
 import { stringify } from 'yaml';
+
+const logicalFileNodeId = (path: string, config: Parameters<typeof pathMappingsForConfig>[0]) =>
+  `file-${toLogicalPath(path, pathMappingsForConfig(config))}`;
 
 const configRaw = `
 pathMappings:
@@ -245,14 +249,22 @@ describe('Atlas relocation mappings', () => {
       .rejects.toThrow(/pathMappings collision/);
   });
 
-  it('linkifies physical code paths using the same logical identity as the graph', () => {
-    const config = buildConfigFromManifest(fixture(configRaw));
-    expect(logicalFileNodeId('packages/template-atlas/src/views/ReadingView.tsx', config))
-      .toBe('file-src/views/ReadingView.tsx');
-    expect(logicalFileNodeId('packages/template-atlas/src/views/ReadingView.tsx', DEFAULT_CONFIG))
-      .toBe('file-packages/template-atlas/src/views/ReadingView.tsx');
+  it('rejects a malformed pathMappings value', () => {
     expect(() => pathMappingsForConfig(buildConfigFromManifest(fixture('pathMappings: invalid'))))
       .toThrow('pathMappings must be an array');
+  });
+
+  it.each([false, true])('links code paths to the graph file node with a host public overlay: %s', async overlay => {
+    const manifest = fixture(configRaw);
+    const atlas = 'packages/template-atlas/public/config.ts';
+    manifest.tree.push({ path: atlas, type: 'blob' });
+    if (overlay) manifest.tree.push({ path: 'public', type: 'tree' }, { path: 'public/config.ts', type: 'blob' });
+    const { graph } = await buildKnowledgeBaseFromManifest(manifest, buildConfigFromManifest(manifest));
+    expect(fileNodeIdForPath(atlas, graph.nodes)).toBe(overlay ? `file-${atlas}` : 'file-public/config.ts');
+    expect(fileNodeIdForPath('public/config.ts', graph.nodes)).toBe('file-public/config.ts');
+    expect(fileNodeIdForPath('packages/template-atlas/src/views/ReadingView.tsx', graph.nodes))
+      .toBe('file-src/views/ReadingView.tsx');
+    expect(fileNodeIdForPath('src/views/Missing.tsx', graph.nodes)).toBeUndefined();
   });
 
   it('uses the configured mapping with the remote GitHub source', async () => {

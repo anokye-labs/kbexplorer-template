@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { get } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1750,16 +1751,84 @@ theme:
       configFile: false,
       root: join(root, 'app'),
       plugins: [hostContentAssetsPlugin(contentRoot)],
-      server: { port: 0, fs: { deny: ['**/logo.svg'] } },
+      server: { port: 0, fs: { deny: ['**/override.css'] } },
       logLevel: 'silent',
     });
     servers.push(server);
     await server.listen();
-    const url = new URL('assets/logo.svg', server.resolvedUrls!.local[0]);
-    const deniedHost = await fetch(url, { headers: { host: 'attacker.example' } });
-    expect(deniedHost.status).toBe(403);
-    const deniedFile = await fetch(url);
-    expect(deniedFile.status).toBe(403);
+    const base = server.resolvedUrls!.local[0];
+    const url = new URL('assets/logo.svg', base);
+    // fetch() does not send a custom Host header, so use node:http.
+    const statusFor = (host: string) => new Promise<number | undefined>((done, fail) => {
+      get(url, { headers: { host } }, response => {
+        response.resume();
+        done(response.statusCode);
+      }).on('error', fail);
+    });
+    expect(await statusFor(url.host)).toBe(200);
+    expect(await statusFor('attacker.example')).toBe(403);
+    expect((await fetch(new URL('assets/override.css', base))).status).toBe(403);
+  });
+
+  it('rejects configured asset paths that escape the host', async () => {
+    const { root, contentRoot } = contentFixture();
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    writeFileSync(join(contentRoot, 'config.yaml'), 'branding:\n  logo: "%2e%2e/logo.svg"\n');
+    await expect(build({
+      configFile: false, root: join(root, 'app'), logLevel: 'silent',
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      build: { outDir: join(root, 'build'), emptyOutDir: true },
+    })).rejects.toThrow(/escapes host repository/);
+  });
+
+  it('publishes dependencies of configured public stylesheets and rejects missing imports', async () => {
+    const { root, contentRoot } = contentFixture();
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    mkdirSync(join(root, 'public', 'styles'), { recursive: true });
+    mkdirSync(join(root, 'styles'), { recursive: true });
+    writeFileSync(join(root, 'public', 'styles', 'site.css'), 'body { background: url(./bg.svg) }');
+    writeFileSync(join(root, 'styles', 'bg.svg'), '<svg/>');
+    writeFileSync(join(contentRoot, 'config.yaml'), 'branding:\n  css: styles/site.css\n');
+    const options = {
+      configFile: false as const, root: join(root, 'app'), logLevel: 'silent' as const,
+      plugins: [hostContentAssetsPlugin(contentRoot)],
+      build: { outDir: join(root, 'build'), emptyOutDir: true },
+    };
+    await build(options);
+    expect(existsSync(join(root, 'build', 'styles', 'bg.svg'))).toBe(true);
+    writeFileSync(join(root, 'public', 'styles', 'site.css'), '@import "./missing.css";');
+    await expect(build({ ...options, plugins: [hostContentAssetsPlugin(contentRoot)] }))
+      .rejects.toThrow(/missing\.css/);
+  });
+
+  it('publishes the manifest config assets when regeneration is skipped', async () => {
+    const { root, contentRoot } = contentFixture();
+    process.env.VITE_KB_SKIP_REGEN = '1';
+    writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
+    writeFileSync(join(root, 'assets', 'snapshot.svg'), '<svg/>');
+    const manifest = join(root, 'repo-manifest.json');
+    writeFileSync(manifest, JSON.stringify({ configRaw: 'branding:\n  logo: assets/snapshot.svg\n' }));
+    await build({
+      configFile: false, root: join(root, 'app'), logLevel: 'silent',
+      plugins: [hostContentAssetsPlugin(contentRoot, manifest)],
+      build: { outDir: join(root, 'build'), emptyOutDir: true },
+    });
+    expect(existsSync(join(root, 'build', 'assets', 'snapshot.svg'))).toBe(true);
+    expect(existsSync(join(root, 'build', 'assets', 'logo.svg'))).toBe(false);
+  });
+
+  it('serves linked repository attachments in development', async () => {
+    const { root, contentRoot } = contentFixture();
+    writeFileSync(join(root, 'assets', 'guide.pdf'), 'guide');
+    writeFileSync(join(contentRoot, 'guide.md'), '---\nid: guide\ntitle: Guide\n---\n[Download](assets/guide.pdf)\n');
+    const server = await createServer({
+      configFile: false, root: join(root, 'app'), logLevel: 'silent',
+      plugins: [hostContentAssetsPlugin(contentRoot)], server: { port: 0 },
+    });
+    servers.push(server);
+    await server.listen();
+    const response = await fetch(new URL('assets/guide.pdf', server.resolvedUrls!.local[0]));
+    expect(await response.text()).toBe('guide');
   });
 
   it('rejects content symlinks that escape the host content directory', async () => {

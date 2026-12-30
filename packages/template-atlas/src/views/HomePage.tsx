@@ -127,7 +127,7 @@ const useStyles = makeStyles({
     fontSize: '0.8rem',
     textTransform: 'uppercase' as const,
     letterSpacing: '0.1em',
-    opacity: 0.5,
+    color: tokens.colorNeutralForeground2,
   },
 
   // Sections

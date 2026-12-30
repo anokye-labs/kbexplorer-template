@@ -311,6 +311,8 @@ export function hostContentAssetsPlugin(
     '.apng', '.avif', '.bmp', '.gif', '.ico', '.jpeg', '.jpg', '.png', '.svg', '.webp',
     '.mp4', '.webm', '.ogv', '.mp3', '.ogg', '.wav', '.m4a',
   ]);
+  const attachmentExtensions = new Set(['.pdf', '.zip', '.csv', '.docx', '.xlsx', '.pptx']);
+  let manifestConfigRaw: string | null | undefined;
   let explicitFsAllow: string[] = [];
   let lastDiscoveryError = '';
 
@@ -320,18 +322,21 @@ export function hostContentAssetsPlugin(
   }
 
   function configuredAssets(): Set<string> {
-    const configPath = [
+    // Without regeneration, a local-mode runtime reads the manifest's config snapshot, not the disk.
+    const snapshot = process.env.VITE_KB_LOCAL === 'true' && process.env.VITE_KB_SKIP_REGEN === '1'
+      ? manifestConfigRaw : undefined;
+    const configPath = snapshot === undefined ? [
       join(resolvedContentRoot, 'config.yaml'),
       join(resolvedContentRoot, 'config.yml'),
       join(hostRoot, 'config.yaml'),
-    ].find(existsSync);
-    if (!configPath) {
+    ].find(existsSync) : 'the manifest configRaw';
+    if (!configPath || snapshot === null) {
       cachedConfigRaw = undefined;
       cachedAssets = new Set();
       cachedThemeModule = undefined;
       return cachedAssets;
     }
-    const raw = readFileSync(configPath, 'utf8');
+    const raw = snapshot ?? readFileSync(configPath, 'utf8');
     if (raw === cachedConfigRaw) return cachedAssets;
     let parsed: {
       branding?: { logo?: unknown; favicon?: unknown; css?: unknown };
@@ -357,7 +362,10 @@ export function hostContentAssetsPlugin(
       const clean = decodeURIComponent(path.split(/[?#]/, 1)[0]);
       if (clean.includes('\\')) throw new Error(`[kbexplorer] Invalid asset path: ${path}`);
       const resolved = resolve(hostRoot, clean);
-      return clean && isInside(hostRoot, resolved) ? [relative(hostRoot, resolved).split(sep).join('/')] : [];
+      if (!isInside(hostRoot, resolved)) {
+        throw new Error(`[kbexplorer] Asset path escapes host repository: ${path}`);
+      }
+      return clean ? [relative(hostRoot, resolved).split(sep).join('/')] : [];
     }
     cachedAssets = new Set(paths.flatMap(normalize).map(path => path.split('/').map(encodeURIComponent).join('/')));
     cachedThemeModule = normalize(parsed?.theme?.moduleUrl)[0];
@@ -540,10 +548,18 @@ export function hostContentAssetsPlugin(
           if (attribs.srcset) references.push(...parseSrcset(attribs.srcset).map(candidate => candidate.url));
           return { tagName, attribs };
         };
+        // Dev serves the Atlas root, so linked repository attachments need explicit discovery.
+        const collectAttachment = (tagName: string, attribs: Record<string, string>) => {
+          const path = attribs.href?.split(/[?#]/, 1)[0] ?? '';
+          if (command === 'serve' && attachmentExtensions.has(extname(path).toLowerCase())) {
+            references.push(attribs.href);
+          }
+          return { tagName, attribs };
+        };
         sanitizeHtml(node.content, {
-          allowedTags: ['img', 'source'],
+          allowedTags: ['img', 'source', 'a'],
           allowedAttributes: false,
-          transformTags: { img: collectMedia, source: collectMedia },
+          transformTags: { img: collectMedia, source: collectMedia, a: collectAttachment },
         });
       }
     }
@@ -572,12 +588,15 @@ export function hostContentAssetsPlugin(
         const manifest = JSON.parse(readFileSync(source, 'utf8')) as {
           authoredContent?: Record<string, string>;
           readme?: string | null;
+          configRaw?: string | null;
         };
+        manifestConfigRaw = manifest.configRaw ?? null;
         manifestContent = collectContentAssets(manifest.authoredContent ?? {}, manifest.readme ?? null);
         manifestRevision = revision;
       }
     } else {
       manifestRevision = '';
+      manifestConfigRaw = undefined;
       manifestContent = { authoredContent: {}, readme: null };
     }
     let content = manifestContent;
@@ -613,6 +632,9 @@ export function hostContentAssetsPlugin(
     if (content.readme) references.push(...content.readme);
 
     class InvalidAssetReference extends Error {}
+    const checkedPublicCss = new Set<string>();
+    const isContentExtension = (extension: string) => mediaExtensions.has(extension) ||
+      (command === 'serve' && attachmentExtensions.has(extension));
 
     function add(reference: string, fromUrl = '', fromFile?: string, contentReference = false): void {
       if (!reference || /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(reference)) return;
@@ -629,7 +651,7 @@ export function hostContentAssetsPlugin(
         : resolve(hostRoot, dirname(fromUrl), clean);
       if (!isInside(hostRoot, destination)) throw new InvalidAssetReference(`[kbexplorer] Asset path escapes host repository: ${reference}`);
       const url = relative(hostRoot, destination).split(sep).join('/');
-      if (contentReference && !mediaExtensions.has(extname(url).toLowerCase())) {
+      if (contentReference && !isContentExtension(extname(url).toLowerCase())) {
         throw new InvalidAssetReference(`[kbexplorer] Content asset is not supported media: ${reference}`);
       }
       if (url.split('/').some(part => part.startsWith('.'))) {
@@ -641,14 +663,22 @@ export function hostContentAssetsPlugin(
         if (!statSync(publicPath).isFile()) {
           throw new Error(`[kbexplorer] Public asset is not a file: ${reference}`);
         }
-        if (!publicTheme) return;
+        const publicCss = !contentReference && extname(url).toLowerCase() === '.css';
+        if (!publicTheme && !publicCss) return;
         const publicRoot = join(hostRoot, 'public');
         const realPublicRoot = realpathSync(publicRoot);
         const realPublicPath = realpathSync(publicPath);
         if (relative(join(realpathSync(hostRoot), 'public'), realPublicRoot) !== '' ||
             !isInside(realPublicRoot, realPublicPath) ||
             relative(realPublicRoot, realPublicPath).split(sep).some(part => part.startsWith('.'))) {
-          throw new Error(`[kbexplorer] Theme module escapes the host public directory: ${reference}`);
+          throw new Error(`[kbexplorer] ${publicCss ? 'Stylesheet' : 'Theme module'} escapes the host public directory: ${reference}`);
+        }
+        if (publicCss) {
+          // Vite publishes the stylesheet itself; its dependencies still need checking and publishing.
+          if (checkedPublicCss.has(url)) return;
+          checkedPublicCss.add(url);
+          addCssDependencies(realPublicPath, url, resolve(hostRoot, url));
+          return;
         }
       }
       const hostPath = publicTheme && existsSync(publicPath) ? publicPath : fromFile && !clean.startsWith('/')
@@ -678,7 +708,7 @@ export function hostContentAssetsPlugin(
           throw new InvalidAssetReference(`[kbexplorer] Asset escapes its public directory: ${reference}`);
         }
       }
-      if (contentReference && !mediaExtensions.has(extname(realPath).toLowerCase())) {
+      if (contentReference && !isContentExtension(extname(realPath).toLowerCase())) {
         throw new InvalidAssetReference(`[kbexplorer] Content asset is not supported media: ${reference}`);
       }
       if (
@@ -698,15 +728,15 @@ export function hostContentAssetsPlugin(
       if (previous) return;
       assets.set(url, realPath);
       if (!contentReference && extname(realPath).toLowerCase() === '.css') {
-        const result = analyzeCss({
-          filename: realPath,
-          code: readFileSync(realPath),
-          analyzeDependencies: true,
-        });
-        for (const dependency of result.dependencies ?? []) {
-          if (dependency.type === 'url' || dependency.type === 'import') {
-            add(dependency.url, url, realPath);
-          }
+        addCssDependencies(realPath, url, realPath);
+      }
+    }
+
+    function addCssDependencies(file: string, url: string, fromFile: string): void {
+      const result = analyzeCss({ filename: file, code: readFileSync(file), analyzeDependencies: true });
+      for (const dependency of result.dependencies ?? []) {
+        if (dependency.type === 'url' || dependency.type === 'import') {
+          add(dependency.url, url, fromFile);
         }
       }
     }
