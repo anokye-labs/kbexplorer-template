@@ -12,8 +12,12 @@ export default defineConfig({
   },
   projects: [
     {
-      name: 'chromium',
-      use: { browserName: 'chromium' },
+      name: 'desktop-chromium',
+      use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: 'mobile-chromium',
+      use: { browserName: 'chromium', viewport: { width: 390, height: 844 } },
     },
   ],
   webServer: [

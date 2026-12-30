@@ -54,7 +54,8 @@
     "test:template:atlas": "npm run test --workspace @anokye-labs/kbexplorer-template-atlas",
     "test:template:brief": "npm run test --workspace @anokye-labs/kbexplorer-template-brief",
     "test:template:field-guide": "npm run test --workspace @anokye-labs/kbexplorer-template-field-guide",
-    "test:templates": "npm run test:template:atlas && npm run test:template:brief && npm run test:template:field-guide"
+    "test:templates": "npm run test:template:atlas && npm run test:template:brief && npm run test:template:field-guide",
+    "test:e2e:templates": "npm run test:e2e --workspace @anokye-labs/kbexplorer-template-atlas && npm run test:e2e --workspace @anokye-labs/kbexplorer-template-brief && npm run test:e2e --workspace @anokye-labs/kbexplorer-template-field-guide"
   },
   "dependencies": {
     "@anokye-labs/kbexplorer-core": "^0.6.0",

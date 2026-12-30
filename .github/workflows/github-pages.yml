@@ -30,10 +30,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        workspace:
-          - '@anokye-labs/kbexplorer-template-atlas'
-          - '@anokye-labs/kbexplorer-template-brief'
-          - '@anokye-labs/kbexplorer-template-field-guide'
+        include:
+          - template: atlas
+            workspace: '@anokye-labs/kbexplorer-template-atlas'
+          - template: brief
+            workspace: '@anokye-labs/kbexplorer-template-brief'
+          - template: field-guide
+            workspace: '@anokye-labs/kbexplorer-template-field-guide'
     steps:
       - uses: actions/checkout@v7
 
@@ -48,6 +51,22 @@ jobs:
         run: |
           npm run test --workspace "${{ matrix.workspace }}"
           npm run build --workspace "${{ matrix.workspace }}"
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run isolated template browser gate
+        run: npm run test:e2e --workspace "${{ matrix.workspace }}" -- --reporter=list,html
+
+      - name: Upload template Playwright report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: playwright-template-${{ matrix.template }}
+          path: |
+            packages/*/test-results/
+            packages/*/playwright-report/
+          retention-days: 14
 
   test:
     needs: template-matrix
