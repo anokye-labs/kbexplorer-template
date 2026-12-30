@@ -62,6 +62,10 @@ jobs:
       - name: Run isolated template browser gate
         run: npm run test:e2e --workspace "${{ matrix.workspace }}" -- --reporter=list,html
 
+      - name: Run Field Guide recovery scenarios
+        if: matrix.template == 'field-guide'
+        run: npm run test:e2e:scenarios --workspace "${{ matrix.workspace }}"
+
       - name: Upload template Playwright report
         if: always()
         uses: actions/upload-artifact@v6
