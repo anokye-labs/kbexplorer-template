@@ -252,30 +252,30 @@ Connections create edges between nodes. In repo-aware mode, the [content pipelin
 Install the CLI tool and run [init](init-script):
 
 ```bash
-npx @anokye-labs/kbexplorer init
+npx kbx init
 ```
 
-This adds `.kbexplorer/` as a submodule, installs agents and skills to `.github/agents/` and `.github/skills/`, runs an interactive [config wizard](init-script), and sets up npm scripts.
+This adds `.kbx/` as a submodule, installs agents and skills to `.github/agents/` and `.github/skills/`, runs an interactive [config wizard](init-script), and sets up npm scripts.
 
 ### CLI Commands
 
 ```bash
-npx @anokye-labs/kbexplorer init        # Setup: submodule + agents + skills + config
-npx @anokye-labs/kbexplorer generate    # Generate content from code analysis
-npx @anokye-labs/kbexplorer dev         # Start dev server (local mode)
-npx @anokye-labs/kbexplorer build       # Production build
-npx @anokye-labs/kbexplorer manifest    # Regenerate repo manifest
-npx @anokye-labs/kbexplorer update      # Pull latest template + refresh agents/skills
+npx kbx init        # Setup: submodule + agents + skills + config
+npx kbx generate    # Generate content from code analysis
+npx kbx dev         # Start dev server (local mode)
+npx kbx build       # Production build
+npx kbx manifest    # Regenerate repo manifest
+npx kbx update      # Pull latest template + refresh agents/skills
 ```
 
 The `manifest` command runs the [manifest generator](manifest-generator) to pre-build a snapshot of the repo's content, issues, and file tree for [local mode](local-loader). The `generate` command uses the [catalogue transformer](catalogue-transformer) to convert AI-generated analysis into authored content nodes.
 
-Or install locally: `npm install -D @anokye-labs/kbexplorer`
+Or install locally: `npm install -D @anokye-labs/kbx`
 
 ### Updating
 
 ```bash
-npx @anokye-labs/kbexplorer update
+npx kbx update
 ```
 
 For more details, see the [CLI documentation](https://github.com/anokye-labs/kbexplorer-cli).
@@ -365,9 +365,12 @@ The [link assessment](spec-link-assessment) tool already provides graph health a
 Releases are cut as immutable git tags (`vX.Y.Z`) with matching GitHub Releases.
 Host repos that vendor this template should **pin to a tag**, not track `main`.
 
+- **[docs/template-authoring.md](docs/template-authoring.md)** — public
+  presentation boundary, clean-room fourth-template scaffold, compatibility,
+  release, and independent rollback guidance.
 - **[CHANGELOG.md](CHANGELOG.md)** — notable changes per release.
 - **[docs/compatibility.md](docs/compatibility.md)** — template ↔ kbexplorer CLI
-  compatibility matrix and the pinning contract (`kbexplorer doctor` treats a
+  compatibility matrix and the pinning contract (`kbx doctor` treats a
   tag-pinned install as satisfied).
 
 ## License
