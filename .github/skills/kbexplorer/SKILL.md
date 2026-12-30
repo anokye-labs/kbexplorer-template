@@ -56,9 +56,10 @@ The agent performs these steps in order:
    ```bash
    npx kbx init
    ```
-   The wizard asks about content mode, title, visual style, theme, and features.
-   It creates `.env.kbexplorer`, `content/config.yaml`, adds npm scripts, and
-   installs dependencies automatically.
+   The wizard asks about content mode, title, visual style, theme, and agent runtime.
+   It writes `.env.kbx` and `.kbx.json`, updates an existing `content/config.yaml`,
+   adds npm scripts when `package.json` exists, and attempts to install dependencies.
+   On a fresh repo, `content/config.yaml` can be generated later by `kbx generate`.
 
    **Pin to a release tag (reproducible installs).** After adding the submodule,
    check it out at an immutable tag rather than leaving it on `main`:
@@ -73,7 +74,7 @@ The agent performs these steps in order:
 
 3. **Start the explorer** (agent runs this):
    ```bash
-   npm run kb:dev
+   npx kbx dev
    ```
 
 4. **Validate with playwright-cli** (agent does this — MANDATORY):
@@ -83,10 +84,11 @@ The agent performs these steps in order:
 
 | File | Purpose |
 |------|---------|
-| `.env.kbexplorer` | Vite env vars (`VITE_KB_OWNER`, `VITE_KB_REPO`, etc.) — gitignored |
-| `content/config.yaml` | Full kbexplorer configuration |
-| `package.json` updates | `kb:dev`, `kb:build`, `kb:install` scripts |
-| `.gitignore` update | Ensures `.env.kbexplorer` is ignored |
+| `.env.kbx` | Vite env vars (`VITE_KB_OWNER`, `VITE_KB_REPO`, etc.) — gitignored |
+| `.kbx.json` | Presentation settings and, when installed by init, template source |
+| `content/config.yaml` | Updated with visual and theme settings if it already exists |
+| `package.json` updates | `kb:dev`, `kb:build`, `kb:generate` scripts, if `package.json` exists |
+| `.gitignore` update | Ensures `.env.kbx` is ignored |
 
 ## Content Modes
 
@@ -134,13 +136,13 @@ and feature flags.
 
 ## Commands
 
-After setup, these npm scripts are available:
+If `package.json` exists, init adds these npm scripts:
 
 | Command | Description |
 |---------|-------------|
 | `npm run kb:dev` | Start dev server with hot reload |
 | `npm run kb:build` | Production build to `dist/kb/` |
-| `npm run kb:install` | Install kbexplorer dependencies |
+| `npm run kb:generate` | Generate knowledge base content |
 
 ## Validation with Playwright (REQUIRED)
 
@@ -169,9 +171,9 @@ Inform the user that automated validation requires playwright-cli:
 
 - **Rate limit errors**: GitHub API allows 60 unauthenticated requests/hour. Add a
   `GITHUB_TOKEN` env var for higher limits.
-- **Empty graph**: Verify the `owner` and `repo` in `.env.kbexplorer` are correct.
+- **Empty graph**: Verify the `owner` and `repo` in `.env.kbx` are correct.
   Check that the repo has issues or content files.
-- **Build fails**: Run `npm run kb:install` to ensure dependencies are installed.
+- **Build fails**: Run `npm install` inside `.kbx/` to ensure dependencies are installed.
 - **Config not loading**: Ensure `content/config.yaml` exists in the target repo
   at the expected path.
 - **`doctor` warns "Template tracks branch …"**: the vendored checkout is on a

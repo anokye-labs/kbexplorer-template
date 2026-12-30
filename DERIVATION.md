@@ -4,15 +4,24 @@ The content in `content/` is **derived** — generated from the repo's systems o
 
 ## Commands
 
-### `kbexplorer derive`
+### `kbx generate`
 
-Re-derives the entire knowledge graph content. Orchestrates the full pipeline automatically: scans the repo, builds a graph catalogue, enriches nodes with issue/PR/commit context, and generates content files.
+Requests a refreshed catalogue from the configured agent runtime, then transforms
+the catalogue into content files. If the agent is unavailable or fails, the CLI
+may fall back to an existing catalogue.
 
 ```bash
-npx kbx derive
+npx kbx generate --refresh
 ```
 
-The tool creates a **worktree** so the experiment never touches your working copy. When complete, it reports a quality comparison against the current content.
+This writes to the current working copy, including `content/config.yaml`; use a
+separate worktree if you want to isolate an experiment.
+
+To report catalogue nodes that still need authored content, run:
+
+```bash
+npx kbx graph derive
+```
 
 ### `kbexplorer assess`
 
@@ -44,12 +53,9 @@ npx kbx graph compare --baseline content/ --candidate ../kbe-derive-exp/content/
 
 ## Agents
 
-The CLI deploys two agents during derivation:
-
-- **kb-architect** — analyzes the repo and produces a graph catalogue (node/edge/cluster plan) optimized for reachability and the visibility constraints
-- **kb-writer** — generates inline-linked markdown content for each node, grounded in code citations and enriched issue/PR/commit context
-
-These agents are defined in `.github/agents/` and invoked automatically by `kbexplorer derive`.
+When refreshing the catalogue, `kbx generate` asks the configured runtime to use
+the **kb-architect** agent or its playbook. It then transforms the catalogue
+deterministically into content files.
 
 ## When to run
 
