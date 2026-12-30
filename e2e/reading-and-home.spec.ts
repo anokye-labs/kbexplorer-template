@@ -56,7 +56,9 @@ test.describe('home page labels match what they open (#631)', () => {
     const chips = page.locator('a[href^="#/overview?cluster="]');
     await expect(chips.first()).toBeVisible();
     const count = await chips.count();
-    await expect(page.getByText(`${count} clusters`)).toBeVisible();
+    const clusterStat = page.getByText('Clusters', { exact: true }).locator('..');
+    await expect(clusterStat).toBeVisible();
+    await expect(clusterStat.locator('div').first()).toHaveText(String(count));
 
     await page.goto('/#/overview');
     await expect(page.getByText(`· ${count} clusters`)).toBeVisible();
