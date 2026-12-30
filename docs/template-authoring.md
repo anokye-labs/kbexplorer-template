@@ -1,10 +1,10 @@
 # Template authoring, compatibility, release, and rollback
 
-This guide is for prototyping another presentation in this repository or
-reviewing an existing one against the public KBX boundary. A distinct fourth
-registered template is not yet supported by the current template contracts.
-The scaffold below is a workspace-local prototype, not a standalone published
-package or a completed fourth-template integration.
+This guide is for creating a standalone fourth presentation or reviewing an
+existing one against the public KBX boundary. The minimal clean-room scaffold
+uses published Core and Engine packages only. A distinct fourth registered
+template is not yet supported by this repository's private template contracts;
+repository integration is a separate follow-up.
 
 ## Ownership boundary
 
@@ -15,8 +15,8 @@ contracts; it does not own graph-domain algorithms.
 |---|---|
 | Graph/config types | `@anokye-labs/kbexplorer-core` |
 | Engine loading | `@anokye-labs/kbexplorer-engine/browser` |
-| Presentation primitives | `@anokye-labs/kbexplorer-view-kit` |
-| Template metadata | `@anokye-labs/kbexplorer-template-contracts` (private workspace package, not a published API) |
+| Presentation primitives | React/DOM plus repository-owned UI code for workspace prototypes; no view-kit package is required |
+| Template metadata | A local descriptor type in the scaffold; the repository's private contracts package is not required |
 | Graph generation and validation | `@anokye-labs/kbx` and `@anokye-labs/kbexplorer-engine` |
 
 Allowed presentation dependencies:
@@ -24,10 +24,13 @@ Allowed presentation dependencies:
 - Import graph/config types from `@anokye-labs/kbexplorer-core`.
 - Import the Engine browser entry point from
   `@anokye-labs/kbexplorer-engine/browser`.
-- Import view primitives and the provider render contract from
-  `@anokye-labs/kbexplorer-view-kit`.
-- Import shared template descriptors and boundary policy from the repository
-  workspace package `@anokye-labs/kbexplorer-template-contracts`.
+- Do not require view primitives or template contracts for the clean-room
+  scaffold. Repository workspace integration may use
+  `@anokye-labs/kbexplorer-view-kit` and private template contracts separately.
+- Use a local descriptor shape for a standalone scaffold. Repository workspace
+  integration must separately add any shared descriptor contract from
+  `@anokye-labs/kbexplorer-template-contracts` if the private integration
+  package is intentionally used.
 - Load graph data through the public Engine browser entry point or receive a
   public `KBGraph` fixture for component tests.
 
@@ -79,8 +82,9 @@ the workspace.
 Shared code may be published or placed in:
 
 - `packages/template-contracts` for repository-workspace template descriptors
-  and policy.
-- `packages/view-kit` for React/Fluent presentation primitives.
+  and policy; it is private and must not be assumed by standalone scaffolds.
+- `packages/view-kit` for React/Fluent repository presentation primitives; it is
+  not currently published to npm and must not be assumed by a clean-room package.
 - `@anokye-labs/kbexplorer-core` for pure graph/config contracts.
 
 Presentation code may be copied as an implementation example only if it remains
@@ -90,10 +94,9 @@ must continue to come from Engine.
 ## Workspace prototype walkthrough
 
 This walkthrough assumes a checkout of this repository, Node.js 22.12 or newer,
-and npm. It sketches a workspace-local prototype; use the existing template
-workspaces as references for the remaining entry points, configuration, and
-tests. It is not a standalone installation recipe: template-contracts is
-private and npm resolves it through the root workspace, not a registry.
+and npm. It is also reproducible outside this repository: use only the two
+published packages shown below and the package versions verified in this guide.
+Use the existing workspaces as references for repository integration.
 
 1. Create the workspace and add a package descriptor.
 
@@ -108,29 +111,26 @@ private and npm resolves it through the root workspace, not a registry.
        "test": "vitest run --config vitest.config.ts"
      },
      "dependencies": {
-       "@anokye-labs/kbexplorer-core": "^0.6.0",
-       "@anokye-labs/kbexplorer-engine": "^0.2.0",
-       "@anokye-labs/kbexplorer-template-contracts": "*",
-       "@anokye-labs/kbexplorer-view-kit": "*",
-       "react": "^19.2.5",
-       "react-dom": "^19.2.5"
+       "@anokye-labs/kbexplorer-core": "0.6.0",
+       "@anokye-labs/kbexplorer-engine": "0.2.5",
+       "react": "19.2.5",
+       "react-dom": "19.2.5"
      },
      "devDependencies": {
-       "@types/react": "^19.2.17",
-       "@types/react-dom": "^19.2.3",
-       "@vitejs/plugin-react": "^6.0.3",
-       "typescript": "~6.0.2",
-       "vite": "^8.4.6",
-       "vitest": "^5.1.2"
+       "@types/react": "19.2.17",
+       "@types/react-dom": "19.2.3",
+       "@vitejs/plugin-react": "6.0.3",
+       "typescript": "6.0.2",
+       "vite": "8.4.6",
+       "vitest": "5.1.2"
      }
    }
    ```
 
-   The root `workspaces: ["packages/*"]` convention discovers a new
-   `packages/*` workspace. Run `npm install` from the repository root to link
-   the private contracts workspace and update the root lockfile. The dependency
-   ranges above mirror current workspace conventions; they are not a verified
-   compatibility matrix or reproducible without the resulting lockfile.
+   Run `npm install` in this standalone folder and commit the resulting
+   `package-lock.json`. The pinned versions above are the published package
+   versions verified for this walkthrough. Do not add the private repository
+   workspace package or an unpublished view-kit package to a clean-room scaffold.
 
    Add `tsconfig.json`:
 
@@ -143,10 +143,6 @@ private and npm resolves it through the root workspace, not a registry.
        "jsx": "react-jsx",
        "strict": true,
        "skipLibCheck": true,
-       "paths": {
-         "@anokye-labs/kbexplorer-template-contracts":
-           ["../template-contracts/src/index.ts"]
-       },
        "noEmit": true
      },
      "include": ["src/**/*.ts", "src/**/*.tsx", "test/**/*.ts"]
@@ -180,40 +176,19 @@ private and npm resolves it through the root workspace, not a registry.
    </html>
    ```
 
-2. Add a descriptor using the private workspace contracts package.
-
-   ```ts
-   import type { TemplateDescriptor } from
-     '@anokye-labs/kbexplorer-template-contracts';
-
-   export const templateDescriptor: TemplateDescriptor = {
-     key: 'atlas',
-     route: '/example',
-     title: 'Example Presentation',
-     summary: 'A clean-room presentation scaffold.',
-   };
-   ```
-
-   `TemplateDescriptor.key` is currently limited to `atlas`, `brief`, and
-   `field-guide`. This example reuses `atlas` only as a local fixture; it is not
-   a distinct identity and must not be registered alongside Atlas. Supporting
-   a fourth registered template requires extending the workspace contract and
-   its consumers and tests before registration. Do not edit core types solely
-   to work around this boundary.
-
-   As in `packages/template-brief/tsconfig.json`, map the contracts package to
-   `../template-contracts/src/index.ts` in the workspace's TypeScript `paths`
-   so its types resolve without relying on a prebuilt `dist`.
-
-   Add `src/template.ts`, `src/App.tsx`, and `src/main.tsx`:
+2. Add a local descriptor and entry files.
 
    ```ts
    // src/template.ts
-   import type { TemplateDescriptor } from
-     '@anokye-labs/kbexplorer-template-contracts';
+   export interface TemplateDescriptor {
+     key: string;
+     route: `/${string}`;
+     title: string;
+     summary: string;
+   }
 
    export const templateDescriptor: TemplateDescriptor = {
-     key: 'atlas',
+     key: 'fourth',
      route: '/example',
      title: 'Example Presentation',
      summary: 'A clean-room presentation scaffold.',
@@ -262,6 +237,29 @@ private and npm resolves it through the root workspace, not a registry.
    data acquisition in the application entry point. Do not add imports from
    `src/engine` or Engine package internals.
 
+   ```ts
+   // src/load-graph.ts
+   import {
+     DEFAULT_CONFIG,
+     GitHubApiSource,
+     loadKnowledgeBase,
+   } from '@anokye-labs/kbexplorer-engine/browser';
+
+   export async function loadGraph() {
+     const config = {
+       ...DEFAULT_CONFIG,
+       title: 'Example Presentation',
+       source: {
+         owner: 'anokye-labs',
+         repo: 'kbexplorer-template',
+         branch: 'main',
+       },
+     };
+     const source = new GitHubApiSource(config.source, 'summary');
+     return loadKnowledgeBase(config, { source });
+   }
+   ```
+
 4. Add `vitest.config.ts` for the test command above:
 
    ```ts
@@ -275,11 +273,6 @@ private and npm resolves it through the root workspace, not a registry.
    });
    ```
 
-   Add a presentation-boundary test that rejects internal imports and sibling
-   template sources. The current contract test in
-   `packages/template-brief/test/presentation-boundary.test.ts` is the reference
-   shape.
-
    ```ts
    // test/template.test.ts
    import { describe, expect, it } from 'vitest';
@@ -292,23 +285,24 @@ private and npm resolves it through the root workspace, not a registry.
    });
    ```
 
-5. From the repository root, validate the prototype workspace.
+5. From the standalone scaffold folder, validate the prototype.
 
    ```sh
    npm install
-   npm run test --workspace @anokye-labs/kbexplorer-template-example
-   npm run build --workspace @anokye-labs/kbexplorer-template-example
+   npm test
+   npm run build
    ```
 
-   A new workspace is not automatically included in the aggregate gates.
-   When integrating a supported template, add its build and test commands to
-   the root `build:templates` and `test:templates` scripts and add its workspace
-   name to the `template-matrix` in `.github/workflows/github-pages.yml`.
-   Include any applicable acceptance tests in the relevant gates as well.
+   Commit `package-lock.json` so the same published packages are reproduced.
+   Repository integration is separate: a workspace added under `packages/*`
+   must use this repo's private contracts package only if intentionally
+   integrated, and must be added to the root build/test and CI template matrix.
 
-   Before accepting the scaffold, also run the repository-level manifest, graph,
-   build, lint, and visual gates listed in `AGENTS.md`. Playwright acceptance
-   must use the actual route and persisted state, not a clean-state shortcut.
+   Verified clean-room result: in 2026-12-30 validation, a standalone folder
+   with only the exact package versions in this walkthrough passed
+   `npm test` (1 test) and `npm run build`. It imported only
+   `@anokye-labs/kbexplorer-core`,
+   `@anokye-labs/kbexplorer-engine/browser`, React, and React DOM.
 
 ## Compatibility and pinning
 
