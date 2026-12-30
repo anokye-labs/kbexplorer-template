@@ -353,10 +353,10 @@ depend on the latest `main` state.
 For a host repo that vendors the template as a submodule:
 
 ```sh
-git -C .kbexplorer fetch --tags
-git -C .kbexplorer checkout --detach v0.4.2
-test "$(git -C .kbexplorer describe --tags --exact-match)" = "v0.4.2"
-git add .kbexplorer
+git -C .kbx fetch --tags
+git -C .kbx checkout --detach v0.4.2
+test "$(git -C .kbx describe --tags --exact-match)" = "v0.4.2"
+git add .kbx
 git commit -m "chore: roll back kbexplorer-template to v0.4.2"
 ```
 
@@ -368,10 +368,10 @@ For CLI bootstrap, re-run initialization or update the vendored ref to a matrix
 row that was already verified:
 
 ```sh
-npx @anokye-labs/kbexplorer init --ref v0.4.2
+npx kbx init --ref v0.4.2
 ```
 
-Then run `npx @anokye-labs/kbexplorer doctor` in the host repository and require
+Then run `npx kbx doctor --offline` in the host repository and require
 the template pin check to pass.
 
 For a workspace-local template package, roll back by restoring the lockfile,
@@ -379,8 +379,8 @@ package range, and template-tag pin together, then run:
 
 ```sh
 # Restore a known-good host-repository state, including package.json,
-# package-lock.json, and a vendored .kbexplorer gitlink.
-git restore --source=<known-good-commit> -- package.json package-lock.json .kbexplorer
+# package-lock.json, and a vendored .kbx gitlink.
+git restore --source=<known-good-commit> -- package.json package-lock.json .kbx
 npm ci
 npm run validate
 npm run build
@@ -397,7 +397,7 @@ manager commands: `npm ci` is the reproducible restore step.
 After rollback, verify:
 
 - the deployed route opens without stale cached graph data;
-- `kbexplorer doctor` reports the template as tag-pinned;
+- `kbx doctor --offline` reports the template as tag-pinned;
 - graph validation and build gates pass;
 - the cache `CACHE_VERSION` is compatible with the rolled-back data shape.
 

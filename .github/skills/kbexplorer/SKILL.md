@@ -49,12 +49,12 @@ The agent performs these steps in order:
 
 1. **Add the submodule** (agent runs this):
    ```bash
-   git submodule add https://github.com/anokye-labs/kbexplorer.git .kbexplorer
+   git submodule add https://github.com/anokye-labs/kbexplorer-template.git .kbx
    ```
 
 2. **Run the interactive init wizard** (user answers config questions):
    ```bash
-   node .kbexplorer/scripts/init.js
+   npx kbx init
    ```
    The wizard asks about content mode, title, visual style, theme, and features.
    It creates `.env.kbexplorer`, `content/config.yaml`, adds npm scripts, and
@@ -63,11 +63,11 @@ The agent performs these steps in order:
    **Pin to a release tag (reproducible installs).** After adding the submodule,
    check it out at an immutable tag rather than leaving it on `main`:
    ```bash
-   git -C .kbexplorer checkout v0.2.0    # see docs/compatibility.md for valid tags
-   git add .kbexplorer && git commit -m "chore: pin kbexplorer to v0.2.0"
+   git -C .kbx checkout --detach v0.2.0    # see docs/compatibility.md for valid tags
+   git add .kbx && git commit -m "chore: pin kbexplorer to v0.2.0"
    ```
    A tag-pinned checkout is reproducible and is treated as **satisfied** by
-   `kbexplorer doctor` (no branch-tracking warning). See the
+   `kbx doctor` (no branch-tracking warning). See the
    [compatibility matrix](../../../docs/compatibility.md) for which template tag
    works with which CLI version.
 
@@ -178,11 +178,11 @@ Inform the user that automated validation requires playwright-cli:
   moving branch instead of a release tag. Pin it to an immutable tag to clear the
   warning:
   ```bash
-  git -C .kbexplorer fetch --tags
-  git -C .kbexplorer checkout v0.2.0
-  git add .kbexplorer && git commit -m "chore: pin kbexplorer to v0.2.0"
+  git -C .kbx fetch --tags
+  git -C .kbx checkout --detach v0.2.0
+  git add .kbx && git commit -m "chore: pin kbexplorer to v0.2.0"
   ```
-  Re-run `kbexplorer doctor` — the branch-tracking check now reports satisfied.
+  Re-run `npx kbx doctor --offline` — the branch-tracking check now reports satisfied.
   See [`docs/compatibility.md`](../../../docs/compatibility.md) for the full
   pinning contract and the template ↔ CLI compatibility matrix.
 
