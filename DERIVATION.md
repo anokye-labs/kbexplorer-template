@@ -23,7 +23,7 @@ To report catalogue nodes that still need authored content, run:
 npx kbx graph derive
 ```
 
-### `kbexplorer assess`
+### `kbx graph assess`
 
 Evaluates the current content graph against quality constraints and produces a score report.
 
