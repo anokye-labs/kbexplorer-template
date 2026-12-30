@@ -16,6 +16,7 @@ export type GuideState =
 export function buildGuideChapters(graph: KBGraph): GuideChapter[] {
   const nodesByCluster = new Map<string, KBNode[]>();
   for (const node of graph.nodes) {
+    if (node.source.type === 'repository') continue;
     const nodes = nodesByCluster.get(node.cluster) ?? [];
     nodes.push(node);
     nodesByCluster.set(node.cluster, nodes);
@@ -40,19 +41,19 @@ export function buildGuideChapters(graph: KBGraph): GuideChapter[] {
   });
 }
 
+export function supportingNodes(graph: KBGraph, nodeId: string): KBNode[] {
+  return graph.nodes.filter(node => node.parent === nodeId);
+}
+
 export function findChapter(chapters: GuideChapter[], nodeId: string, fallback: string): string {
   return chapters.find(chapter => chapter.nodes.some(node => node.id === nodeId))?.id ?? fallback;
 }
 
 export function relatedNodes(graph: KBGraph, nodeId: string): KBNode[] {
-  const ids = new Set(graph.related[nodeId] ?? []);
-  for (const edge of graph.edges) {
-    if (edge.from === nodeId) ids.add(edge.to);
-    if (edge.to === nodeId) ids.add(edge.from);
-  }
-  ids.delete(nodeId);
   const nodes = new Map(graph.nodes.map(node => [node.id, node]));
-  return [...ids].map(id => nodes.get(id)).filter((node): node is KBNode => Boolean(node));
+  return (graph.related[nodeId] ?? [])
+    .map(id => nodes.get(id))
+    .filter((node): node is KBNode => node !== undefined && node.id !== nodeId);
 }
 
 export function topicText(node: KBNode): string {

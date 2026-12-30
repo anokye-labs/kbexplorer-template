@@ -33,12 +33,12 @@ export default defineConfig({
     {
       command: 'node ../../twins/github/server.js',
       url: 'http://127.0.0.1:3456/health',
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: !process.env.CI && !process.env.TWIN_SCENARIO,
     },
     {
       command: 'npm run preview -- --host 127.0.0.1 --port 4176 --strictPort',
       url: 'http://127.0.0.1:4176',
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: !process.env.CI && !process.env.TWIN_SCENARIO,
       timeout: 60000,
     },
   ],

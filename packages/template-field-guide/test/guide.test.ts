@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { KBNode } from '@anokye-labs/kbexplorer-core';
 import { App } from '../src/App';
-import { buildGuideChapters, findChapter, filterChapters, relatedNodes, topicText } from '../src/guide';
+import { buildGuideChapters, findChapter, filterChapters, relatedNodes, supportingNodes, topicText } from '../src/guide';
 
 const node = (id: string, title: string, cluster = 'learning'): KBNode => ({
   id,
@@ -22,7 +22,7 @@ const chapters = [
 const graph = { nodes: chapters.flatMap(chapter => chapter.nodes), edges: [], clusters: [], related: {} };
 
 describe('Field Guide presentation', () => {
-  it('builds ordered chapters from graph clusters without dropping unlisted clusters', () => {
+  it('groups graph clusters into chapters without dropping unlisted clusters', () => {
     const mapped = buildGuideChapters({
       ...graph,
       clusters: [
@@ -44,6 +44,24 @@ describe('Field Guide presentation', () => {
       ['orphan'],
     ]);
     expect(buildGuideChapters({ nodes: [], edges: [], clusters: [], related: {} })).toEqual([]);
+  });
+
+  it('omits repository metadata from chapters so an empty repository has an empty state', () => {
+    const repository = {
+      ...node('repo-meta', 'Repository'),
+      source: { type: 'repository' as const, owner: 'example', repo: 'empty' },
+    };
+    expect(buildGuideChapters({
+      ...graph,
+      nodes: [repository],
+      clusters: [{ id: 'learning', name: 'Learning', color: '#000' }],
+    })).toEqual([]);
+  });
+
+  it('uses the public parent relation to expose supporting evidence', () => {
+    const concept = { ...node('concept', 'A concept'), nodeType: 'parent' as const };
+    const evidence = { ...node('problem', 'Problem'), parent: concept.id, nodeType: 'section' as const };
+    expect(supportingNodes({ ...graph, nodes: [concept, evidence] }, concept.id)).toEqual([evidence]);
   });
 
   it('finds the chapter containing a related node without losing the current chapter for unknown nodes', () => {
@@ -68,7 +86,7 @@ describe('Field Guide presentation', () => {
     expect(filterChapters(issueChapters, '#58')[0].nodes).toEqual([issue]);
   });
 
-  it('includes incoming and outgoing edge neighbors after ranked suggestions without duplicates', () => {
+  it('uses only Engine-provided related suggestions in their supplied order', () => {
     const edge = (from: string, to: string) => ({
       from, to, type: 'related' as const, description: '', source: 'inferred' as const, weight: 1,
     });
@@ -77,7 +95,7 @@ describe('Field Guide presentation', () => {
       related: { intro: ['concept', 'intro', 'missing'] },
       edges: [edge('intro', 'setup'), edge('concept', 'intro'), edge('setup', 'intro'), edge('intro', 'missing')],
     }, 'intro');
-    expect(result.map(item => item.id)).toEqual(['concept', 'setup']);
+    expect(result.map(item => item.id)).toEqual(['concept']);
   });
 
   it('uses structured source text when Markdown is absent', () => {
@@ -107,7 +125,7 @@ describe('Field Guide presentation', () => {
   it('renders a guided path using supplied nodes', () => {
     const markup = renderToStaticMarkup(createElement(App, { state: { status: 'ready', chapters, graph } }));
     expect(markup).toContain('Start here');
-    expect(markup).toContain('Introduction');
+    expect(markup).not.toContain('Chapter 1 of');
     expect(markup).toContain('Find a topic');
   });
 });

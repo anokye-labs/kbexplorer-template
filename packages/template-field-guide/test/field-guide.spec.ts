@@ -39,11 +39,13 @@ test('guided path, related branch and return preserve context', async ({ page })
   await expect(page.getByRole('heading', { name: 'Start here' })).toBeFocused();
   await page.getByRole('button', { name: 'Introduction' }).click();
   await expect(page.getByText('Supporting material for Introduction.')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Next on your path' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Next steps' })).toBeVisible();
   await page.getByRole('button', { name: 'A concept' }).click();
   await expect(page.getByRole('heading', { name: 'A concept' })).toBeFocused();
   await page.getByRole('button', { name: 'Back to previous step' }).click();
   await expect(page.getByRole('heading', { name: 'Introduction' })).toBeFocused();
+  await page.getByRole('button', { name: 'Start here' }).click();
+  await expect(page.getByRole('heading', { name: 'Start here' })).toBeFocused();
   await page.getByRole('button', { name: 'Set up' }).click();
   await expect(page.getByRole('heading', { name: 'Set up' })).toBeVisible();
   await page.getByRole('button', { name: 'Guide home' }).click();
@@ -198,7 +200,9 @@ test('long unbroken chapter and topic titles stay within mobile containers', asy
   await fits();
   await page.getByRole('button', { name: 'First topic' }).click();
   await fits();
-  await page.locator('.next-card .primary').click();
+  await page.getByRole('heading', { name: 'Next steps' }).waitFor();
+  await expect(page.locator('.related-list button')).toHaveCount(1);
+  await page.locator('.related-list button').click();
   await fits();
 });
 

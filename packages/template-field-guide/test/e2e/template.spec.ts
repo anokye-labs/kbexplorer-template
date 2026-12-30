@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
+const conceptTitle = 'Cluster group collapse — collapse cluster into summary node';
+
 test('renders the guided home view without horizontal overflow across breakpoints', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Find your way through the knowledge base.' })).toBeVisible();
@@ -24,6 +26,82 @@ test('has no WCAG 2.2 A/AA accessibility violations', async ({ page }) => {
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();
   expect(results.violations).toEqual([]);
+});
+
+test('shared Twin journey uses hierarchy and related topics for a keyboard-guided learning path', async ({ page }) => {
+  const checkAccessibility = async () => {
+    const results = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .analyze();
+    expect(results.violations).toEqual([]);
+  };
+
+  await page.goto('/');
+  await checkAccessibility();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  const search = page.getByRole('searchbox', { name: 'Find a topic' });
+  await page.keyboard.press('Tab');
+  await expect(search).toBeFocused();
+  await page.keyboard.type('Cluster group collapse');
+  await page.keyboard.press('Tab');
+  const concept = page.getByRole('button', { name: conceptTitle, exact: true });
+  await expect(concept).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: conceptTitle, exact: true })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Supporting evidence' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Problem →', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Next steps' })).toBeVisible();
+  await checkAccessibility();
+
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Problem →', exact: true })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Problem', exact: true })).toBeFocused();
+  await checkAccessibility();
+  await page.keyboard.press('Tab');
+  const nextStep = page.getByRole('button', { name: 'README →', exact: true });
+  await expect(nextStep).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'README', exact: true })).toBeFocused();
+});
+
+test('keeps journey interaction under 200ms and cumulative layout shift under 0.1 in the reduced profile', async ({ page }) => {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Network.enable');
+  await cdp.send('Network.emulateNetworkConditions', {
+    offline: false,
+    latency: 150,
+    downloadThroughput: 200 * 1024,
+    uploadThroughput: 75 * 1024,
+    connectionType: 'cellular3g',
+  });
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+
+  await page.goto('/');
+  const search = page.getByRole('searchbox', { name: 'Find a topic' });
+  await expect(search).toBeVisible({ timeout: 30000 });
+  const interactionMs = await search.evaluate(async input => {
+    if (!(input instanceof HTMLInputElement)) throw new Error('Expected the search input');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    if (!setter) throw new Error('Expected the native input value setter');
+    const startedAt = performance.now();
+    setter.call(input, 'Cluster group collapse');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    return performance.now() - startedAt;
+  });
+  expect(interactionMs).toBeLessThanOrEqual(200);
+  await expect(page.getByRole('button', { name: conceptTitle, exact: true })).toBeVisible();
+  await page.getByRole('button', { name: conceptTitle, exact: true }).click();
+  await expect(page.getByRole('heading', { name: conceptTitle, exact: true })).toBeVisible();
+
+  const cls = await page.evaluate(() => performance.getEntriesByType('layout-shift').reduce((total, entry) => {
+    const shift = entry as PerformanceEntry & { value: number; hadRecentInput: boolean };
+    return total + (shift.hadRecentInput ? 0 : shift.value);
+  }, 0));
+  expect(cls).toBeLessThanOrEqual(0.1);
 });
 
 test('keeps the loading state visible while live repository data is delayed', async ({ page }) => {

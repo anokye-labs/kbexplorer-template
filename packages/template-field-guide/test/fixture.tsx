@@ -25,7 +25,7 @@ const longGraph: KBGraph = {
   nodes: [topic('first', 'First topic', 'long'), topic('long', longTitle, 'long')],
   edges: [],
   clusters: [{ id: 'long', name: longTitle, color: '#124f42' }],
-  related: {},
+  related: { first: ['long'] },
 };
 
 export function Fixture() {
