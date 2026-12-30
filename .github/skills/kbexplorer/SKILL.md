@@ -47,37 +47,32 @@ npm run dev               # agent starts this
 
 The agent performs these steps in order:
 
-1. **Add the submodule** (agent runs this):
+1. **Run the interactive init wizard** (user answers config questions):
    ```bash
-   git submodule add https://github.com/anokye-labs/kbexplorer-template.git .kbx
+   npx kbx init --ref v0.4.3
    ```
-
-2. **Run the interactive init wizard** (user answers config questions):
-   ```bash
-   npx kbx init
-   ```
+   On a fresh install, init adds `.kbx` as a submodule and attempts to pin it to
+   the specified release tag. Check its output for pinning warnings before
+   continuing. If `.kbx` already exists, init skips installation and does not
+   apply `--ref` to the existing checkout.
    The wizard asks about content mode, title, visual style, theme, and agent runtime.
    It writes `.env.kbx` and `.kbx.json`, updates an existing `content/config.yaml`,
    adds npm scripts when `package.json` exists, and attempts to install dependencies.
    On a fresh repo, `content/config.yaml` can be generated later by `kbx generate`.
 
-   **Pin to a release tag (reproducible installs).** After adding the submodule,
-   check it out at an immutable tag rather than leaving it on `main`:
-   ```bash
-   git -C .kbx checkout --detach v0.2.0    # see docs/compatibility.md for valid tags
-   git add .kbx && git commit -m "chore: pin kbexplorer to v0.2.0"
-   ```
+   **Pin to a release tag (reproducible installs).** Pass an immutable tag to
+   `--ref` during init so the checkout and recorded source agree.
    A tag-pinned checkout is reproducible and is treated as **satisfied** by
    `kbx doctor` (no branch-tracking warning). See the
    [compatibility matrix](../../../docs/compatibility.md) for which template tag
    works with which CLI version.
 
-3. **Start the explorer** (agent runs this):
+2. **Start the explorer** (agent runs this):
    ```bash
    npx kbx dev
    ```
 
-4. **Validate with playwright-cli** (agent does this — MANDATORY):
+3. **Validate with playwright-cli** (agent does this — MANDATORY):
    Navigate to `http://localhost:5173`, take a screenshot, evaluate with vision.
 
 ### What Init Creates
