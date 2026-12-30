@@ -59,7 +59,7 @@ jobs:
       # Node 22's bundled npm (10.x) is below the 11.15.0 minimum required for
       # `npm stage publish` + OIDC trusted publishing (npmjs.com). Upgrade npm
       # here (publish job only) so staged OIDC publishing works.
-      - run: npm install -g npm@latest
+      - run: npm install -g 'npm@^11.15.0'
 
       # OIDC trusted publishing (npmjs.com) is the auth path for this workflow;
       # npm tries OIDC first and only falls back to _authToken if that fails.
