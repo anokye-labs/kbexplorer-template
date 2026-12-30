@@ -55,8 +55,10 @@ test('shared Twin load, search, deep dive, and related navigation journey', asyn
   await expect(relatedLabel).toBeVisible({ timeout: 10000 });
   const relatedLink = relatedLabel.locator('..').locator('a[href*="#/node/"]').first();
   await expect(relatedLink).toBeVisible();
+  const target = new URL((await relatedLink.getAttribute('href'))!, page.url()).href;
+  expect(target).not.toBe(page.url());
   await relatedLink.click();
-  await expect(page).toHaveURL(/\/#\/node\//, { timeout: 10000 });
+  await expect(page).toHaveURL(target, { timeout: 10000 });
 });
 
 test('shared Twin failure exposes retry and recovers when the twin returns', async ({ page }) => {
