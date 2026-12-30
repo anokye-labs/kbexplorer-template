@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import worker, { handleSignIn, readSettings } from '../services/sign-in/worker.mjs';
+import worker, { handleSignIn, readSites } from '../services/sign-in/worker.mjs';
 
 const SITE = 'https://example.github.io/kb/';
 const ORIGIN = 'https://example.github.io';
@@ -102,14 +102,40 @@ describe('sign-in helper', () => {
     }
   });
 
+  it('stops reading a request that is too long', async () => {
+    let sent = 0;
+    const endless = new ReadableStream({
+      pull(controller) {
+        sent += 1;
+        controller.enqueue(new Uint8Array(1024));
+      },
+    });
+    const request = new Request('https://helper.example/token', {
+      method: 'POST', headers: { Origin: ORIGIN }, body: endless, duplex: 'half',
+    });
+    expect((await handleSignIn(request, env, github(issued))).status).toBe(400);
+    expect(sent).toBeLessThan(10);
+  });
+
   it.each([
     ['no secret', { GITHUB_CLIENT_SECRET: undefined }],
     ['no app', { GITHUB_CLIENT_ID: '' }],
+  ])('lets the page read the error with %s', async (_name, change) => {
+    const broken = { ...env, ...change };
+    expect((await worker.fetch(send(fields, { method: 'OPTIONS' }), broken)).status).toBe(204);
+    const response = await worker.fetch(send(), broken);
+    expect(response.status).toBe(500);
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe(ORIGIN);
+    expect(await response.json()).toEqual({ error: 'not_configured' });
+  });
+
+  it.each([
     ['no sites', { SITES: ' ' }],
     ['a site that is not an address', { SITES: 'example.github.io' }],
     ['a site without https', { SITES: 'http://example.com/' }],
+    ['another protocol on localhost', { SITES: 'gopher://localhost/' }],
   ])('refuses to run with %s', async (_name, change) => {
-    expect(readSettings({ ...env, ...change })).toBeNull();
+    expect(readSites({ ...env, ...change })).toBeNull();
     const response = await worker.fetch(send(), { ...env, ...change });
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: 'not_configured' });

@@ -11,26 +11,24 @@
 
 const TOKEN_URL = 'https://github.com/login/oauth/access_token';
 const GITHUB_TIMEOUT_MS = 10_000;
-const MAX_BODY_CHARS = 4096;
+const MAX_BODY_BYTES = 4096;
 
 /**
  * @param {Record<string, string | undefined>} env
- * @returns {{ clientId: string, clientSecret: string, sites: Set<string>, origins: Set<string> } | null}
+ * @returns {{ sites: Set<string>, origins: Set<string> } | null}
  */
-export function readSettings(env) {
-  const clientId = env.GITHUB_CLIENT_ID?.trim();
-  const clientSecret = env.GITHUB_CLIENT_SECRET?.trim();
+export function readSites(env) {
   const sites = (env.SITES ?? '').split(/[\s,]+/).filter(Boolean);
-  if (!clientId || !clientSecret || sites.length === 0) return null;
+  if (sites.length === 0) return null;
 
   const origins = new Set();
   for (const site of sites) {
     if (!URL.canParse(site)) return null;
     const { protocol, hostname, origin } = new URL(site);
-    if (protocol !== 'https:' && hostname !== 'localhost') return null;
+    if (protocol !== 'https:' && !(protocol === 'http:' && hostname === 'localhost')) return null;
     origins.add(origin);
   }
-  return { clientId, clientSecret, sites: new Set(sites), origins };
+  return { sites: new Set(sites), origins };
 }
 
 /**
@@ -40,20 +38,25 @@ export function readSettings(env) {
  * @returns {Promise<Response>}
  */
 export async function handleSignIn(request, env, fetchImpl = fetch) {
-  const settings = readSettings(env);
-  if (!settings) return reply(500, { error: 'not_configured' });
+  const allowed = readSites(env);
+  if (!allowed) return reply(500, { error: 'not_configured' });
 
   const origin = request.headers.get('Origin') ?? '';
-  if (!settings.origins.has(origin)) return reply(403, { error: 'site_not_allowed' });
+  if (!allowed.origins.has(origin)) return reply(403, { error: 'site_not_allowed' });
 
   if (new URL(request.url).pathname !== '/token') return reply(404, { error: 'not_found' }, origin);
   if (request.method === 'OPTIONS') return preflight(origin);
   if (request.method !== 'POST') return reply(405, { error: 'method_not_allowed' }, origin);
 
+  const clientId = env.GITHUB_CLIENT_ID?.trim();
+  const clientSecret = env.GITHUB_CLIENT_SECRET?.trim();
+  if (!clientId || !clientSecret) return reply(500, { error: 'not_configured' }, origin);
+
   const body = await readBody(request);
   if (!body) return reply(400, { error: 'invalid_request' }, origin);
-  // Sites can share an origin, as on github.io, so the full address is checked too.
-  if (!settings.sites.has(body.redirect_uri) || new URL(body.redirect_uri).origin !== origin) {
+  // This checks where GitHub sent the reader, not which page is calling. A browser
+  // only names the caller's origin, so every page on a listed origin is trusted.
+  if (!allowed.sites.has(body.redirect_uri) || new URL(body.redirect_uri).origin !== origin) {
     return reply(403, { error: 'site_not_allowed' }, origin);
   }
 
@@ -63,8 +66,8 @@ export async function handleSignIn(request, env, fetchImpl = fetch) {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        client_id: settings.clientId,
-        client_secret: settings.clientSecret,
+        client_id: clientId,
+        client_secret: clientSecret,
         code: body.code,
         code_verifier: body.code_verifier,
         redirect_uri: body.redirect_uri,
@@ -89,14 +92,32 @@ export async function handleSignIn(request, env, fetchImpl = fetch) {
 /** @param {Request} request */
 async function readBody(request) {
   try {
-    const text = await request.text();
-    if (text.length > MAX_BODY_CHARS) return null;
+    const text = await readText(request);
+    if (text === null) return null;
     const { code, code_verifier, redirect_uri } = JSON.parse(text);
     const complete = [code, code_verifier, redirect_uri].every(v => typeof v === 'string' && v !== '');
     return complete ? { code, code_verifier, redirect_uri } : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * The body as text, or null when it is too long. Stops reading at the limit.
+ * @param {Request} request
+ */
+async function readText(request) {
+  if (!request.body) return null;
+  const decoder = new TextDecoder();
+  let text = '';
+  let size = 0;
+  // Leaving the loop early cancels the rest of the upload.
+  for await (const chunk of request.body) {
+    size += chunk.byteLength;
+    if (size > MAX_BODY_BYTES) return null;
+    text += decoder.decode(chunk, { stream: true });
+  }
+  return text + decoder.decode();
 }
 
 /** @param {string} origin */

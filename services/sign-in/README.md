@@ -31,6 +31,10 @@ The second command asks for the secret. Never put the secret in a file. Until it
 
 `handleSignIn` in `worker.mjs` uses only the standard `Request`, `Response` and `fetch`, so another host needs only a small entry file that calls it.
 
+## Which pages are trusted
+
+A browser tells the helper only the origin of the page that calls it, such as `https://anokye-labs.github.io`. So every page on a listed site's origin is trusted, including other projects on the same github.io address. `SITES` limits where GitHub sends readers back to, not which of those pages can call. A site that needs to be kept apart from its neighbors needs its own domain.
+
 ## The endpoint
 
 `POST /token` with JSON:
@@ -47,7 +51,7 @@ A successful answer holds `access_token` and `expires_in` (seconds). GitHub's re
 | --- | --- | --- |
 | 400 | `invalid_request` | A field is missing |
 | 400 | `sign_in_expired` | GitHub no longer accepts the code. Start sign-in again. |
-| 403 | `site_not_allowed` | The site isn't in `SITES` |
+| 403 | `site_not_allowed` | The page's origin or the return address isn't in `SITES` |
 | 404, 405 | `not_found`, `method_not_allowed` | Wrong address or method |
 | 500 | `not_configured` | A setting is missing or wrong, or the app's tokens don't expire |
 | 502 | `github_unavailable`, `github_refused` | GitHub didn't answer, or refused for another reason, such as a wrong secret |
