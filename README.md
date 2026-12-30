@@ -213,6 +213,36 @@ A graph is a set of **nodes** connected by **edges**...
 | `connections` | No | Supplementary `{ to, description }` edges (prefer [inline links](spec-inline-link-extraction)) |
 | `access` | No | Label-only access descriptor (`classification`, `visibility`, `labels`) — see [Access labels](#access-labels-minimal-render-gate) |
 
+### Access rules
+
+A site follows GitHub's own access unless its `config.yaml` says otherwise:
+
+```yaml
+access:
+  default: github
+  rules:                     # the last matching rule wins
+    - what: [docs, releases]
+      who: everyone
+    - what: [issues, pull-requests, commits, branches]
+      who: collaborators
+    - path: content/internal/**
+      who: collaborators
+```
+
+| `who` | Who sees it on the site |
+|-------|-------------------------|
+| `everyone` | Anyone, even if the repository is private |
+| `github` | Whoever can open the repository on GitHub |
+| `collaborators` | People who can write to the repository. Left out of the public build |
+| `nobody` | No one |
+
+`what` takes `docs`, `files`, `issues`, `pull-requests`, `commits`, `branches`,
+`releases` and `repository`. A rule that can't be read stops the build. Rules
+decide what the site holds. They can't hide anything GitHub itself shows.
+
+With rules in place, a document with an access label other than public is left out
+of the public build. Prefer a `path` rule to a label.
+
 ### Access labels (minimal render-gate)
 
 Authored docs may declare a core-v0.3.0 `KBAccessLabel` in frontmatter:

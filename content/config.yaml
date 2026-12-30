@@ -108,6 +108,16 @@ clusters:
     name: "Docs"
     color: "#E3B341"
 
+# What the published site holds. Work in progress is for collaborators, so it is
+# left out of the build. See "Access rules" in the README.
+access:
+  default: github
+  rules:
+    - what: [docs, releases]
+      who: everyone
+    - what: [issues, pull-requests, commits, branches]
+      who: collaborators
+
 providers:
   - type: wikipedia
     name: Concepts
