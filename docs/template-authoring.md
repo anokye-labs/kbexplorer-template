@@ -378,8 +378,8 @@ the checkout. For an existing install, use the pinning procedure above or restor
 the verified state below. Then run `npx kbx doctor --offline` in the host
 repository and require the template pin check to pass.
 
-For a workspace-local template package, roll back by restoring the lockfile,
-package range, and template-tag pin together, then run:
+To restore a known-good host state for an existing submodule install, including
+its package files and template pin:
 
 ```sh
 # Restore a known-good host-repository state, including package.json,
@@ -389,30 +389,60 @@ git -C .kbx rev-parse HEAD
 cat .kbx.json
 ```
 
-Verify the submodule HEAD and record match the known-good state, then run:
+This overwrites changes in those paths and the active submodule checkout; save
+any work there first. The restore commit must contain a matching `.kbx.json`
+and initialized submodule gitlink verified with the target tag and package
+lock, plus a template lockfile under `.kbx`. Replace `<known-good-commit>` with
+the SHA of that verified state, not `main`. Verify the submodule HEAD and record
+match that state, then run the installs separately; stop if either fails:
 
 ```sh
 npm ci
 npm ci --prefix .kbx
+```
+
+For a workspace-local template package in this repository, restore the actual
+workspace and the corresponding root package files from a known-good commit.
+For example, for Atlas:
+
+```sh
+git restore --source=<known-good-commit> --staged --worktree -- package.json package-lock.json packages/template-atlas
+```
+
+Save changes in those paths first: this overwrites the tracked workspace files
+as well as the root files. Choose a commit verified with the desired workspace
+and dependency lock; also restore any other changed shared packages or configuration
+needed for that verified state. Review the restored files, then reinstall from
+the root lockfile:
+
+```sh
+npm ci
+```
+
+This workspace path does not require `.kbx` or a template tag. If both a
+workspace and a submodule install are in use, restore each applicable state and
+install both dependency trees. Stop if an install fails.
+
+Run the relevant existing gates after restoring dependencies. For the example
+workspace, include its build and tests as well as the root gates:
+
+```sh
+npm run build:template:atlas
+npm run test:template:atlas
 npm run validate
 npm run build
 npm run lint
 npm run coverage
 ```
 
-This overwrites changes in those paths and the active submodule checkout; save
-any work there first. The restore commit must contain a matching `.kbx.json`
-and initialized submodule gitlink verified with the target tag and package
-lock and a template lockfile under `.kbx`. `<known-good-commit>` is not a placeholder for `main`;
-replace it with the SHA of that verified state. For an upgrade that is
-partially installed, remove generated dependencies only with normal package
-manager commands: the two `npm ci` commands restore the host and template
-dependencies separately. Stop if either install fails.
+For other workspaces or a host submodule install, run the corresponding
+workspace or host gates instead.
 
 After rollback, verify:
 
 - the deployed route opens without stale cached graph data;
-- `kbx doctor --offline` reports the template as tag-pinned;
+- for a submodule install, `kbx doctor --offline` reports the template as tag-pinned
+  and the record matches the checkout;
 - graph validation and build gates pass;
 - the cache `CACHE_VERSION` is compatible with the rolled-back data shape.
 
