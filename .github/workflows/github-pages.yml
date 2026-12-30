@@ -49,6 +49,8 @@ jobs:
 
       - name: Build and test template workspace
         run: |
+          npm run test:template-contracts
+          npm run validate:template-boundaries -- "${{ matrix.template }}"
           npm run test --workspace "${{ matrix.workspace }}"
           npm run build --workspace "${{ matrix.workspace }}"
 

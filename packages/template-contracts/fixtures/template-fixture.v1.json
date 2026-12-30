@@ -1,0 +1,112 @@
+{
+  "schemaVersion": "kbx.template-fixture.v1",
+  "contractVersion": "1",
+  "repository": {
+    "owner": "anokye-labs",
+    "name": "kbexplorer-template"
+  },
+  "nodes": [
+    {
+      "id": "repo:anokye-labs/kbexplorer-template",
+      "title": "kbexplorer-template",
+      "cluster": "repository",
+      "text": "Interactive knowledge-base explorer and reusable web templates.",
+      "kind": "repository"
+    },
+    {
+      "id": "file:content/style-system.md",
+      "title": "Style System",
+      "cluster": "documentation",
+      "text": "Responsive layout adapts the overview, reading, and graph views across desktop, tablet, and mobile. Layout dimensions use viewport units, percentages, or design tokens.",
+      "kind": "file",
+      "path": "content/style-system.md"
+    },
+    {
+      "id": "issue:559",
+      "title": "Add the cross-template contract and fixture validation matrix",
+      "cluster": "planning",
+      "text": "Make architectural reuse continuously testable across every template.",
+      "kind": "issue",
+      "state": "open",
+      "number": 559
+    },
+    {
+      "id": "issue:553",
+      "title": "Define multi-template web experience",
+      "cluster": "planning",
+      "text": "Preserve Engine ownership of graph construction and domain behavior.",
+      "kind": "issue",
+      "state": "open",
+      "number": 553
+    },
+    {
+      "id": "issue:58",
+      "title": "Cluster group collapse",
+      "cluster": "feature",
+      "text": "Collapse a cluster to a summary node, then expand it to return to the full detail.",
+      "kind": "issue",
+      "state": "closed",
+      "number": 58
+    }
+  ],
+  "edges": [
+    {
+      "from": "repo:anokye-labs/kbexplorer-template",
+      "to": "file:content/style-system.md",
+      "type": "contains",
+      "description": "Contains"
+    },
+    {
+      "from": "issue:553",
+      "to": "issue:559",
+      "type": "blocks",
+      "description": "Blocks"
+    }
+  ],
+  "journeys": [
+    {
+      "id": "discover-and-open",
+      "name": "Discover and open repository content",
+      "steps": ["ready", "search", "select-node", "render-detail"]
+    },
+    {
+      "id": "recover-provider-failure",
+      "name": "Recover from provider failure",
+      "steps": ["loading", "error", "retry", "ready"]
+    },
+    {
+      "id": "empty-repository",
+      "name": "Render an empty repository",
+      "steps": ["loading", "ready", "empty"]
+    }
+  ],
+  "presentationStates": ["loading", "ready", "empty", "error"],
+  "providerCases": [
+    {
+      "id": "provider-ready",
+      "state": "ready",
+      "contentId": "issue:559"
+    },
+    {
+      "id": "provider-loading",
+      "state": "loading"
+    },
+    {
+      "id": "provider-error",
+      "state": "error",
+      "message": "Provider unavailable"
+    }
+  ],
+  "searchCases": [
+    {
+      "id": "responsive-layout",
+      "query": "responsive layout",
+      "expectedNodeIds": ["file:content/style-system.md"]
+    },
+    {
+      "id": "issue-559",
+      "query": "#559",
+      "expectedNodeIds": ["issue:559"]
+    }
+  ]
+}
