@@ -4,6 +4,7 @@ import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { PRESENTATION_BOUNDARY_POLICY } from '../packages/template-contracts/src';
+import { getImportSpecifiers } from '../scripts/validate-cross-template-contract.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CONTRACTS_ROOT = join(REPO_ROOT, 'packages', 'template-contracts', 'src');
@@ -37,46 +38,6 @@ const walkSourceFiles = (root: string): string[] => {
   }
 
   return files.sort();
-};
-
-const getImportSpecifiers = (source: string): string[] => {
-  const specifiers: string[] = [];
-  const sourceFile = ts.createSourceFile('imports.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-
-  const visit = (node: ts.Node): void => {
-    if (
-      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
-      node.moduleSpecifier &&
-      ts.isStringLiteralLike(node.moduleSpecifier)
-    ) {
-      specifiers.push(node.moduleSpecifier.text);
-    }
-
-    if (
-      ts.isImportEqualsDeclaration(node) &&
-      ts.isExternalModuleReference(node.moduleReference) &&
-      ts.isStringLiteralLike(node.moduleReference.expression)
-    ) {
-      specifiers.push(node.moduleReference.expression.text);
-    }
-
-    if (ts.isCallExpression(node) && node.arguments.length === 1) {
-      const [arg] = node.arguments;
-      if (ts.isStringLiteralLike(arg)) {
-        if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-          specifiers.push(arg.text);
-        }
-        if (ts.isIdentifier(node.expression) && node.expression.text === 'require') {
-          specifiers.push(arg.text);
-        }
-      }
-    }
-
-    ts.forEachChild(node, visit);
-  };
-
-  visit(sourceFile);
-  return specifiers.filter(Boolean);
 };
 
 const resolveSpecifier = (fromFile: string, specifier: string): string | null => {

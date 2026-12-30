@@ -1,6 +1,4 @@
 export type TemplateKey = 'atlas' | 'brief' | 'field-guide';
-export type TemplatePresentationState = 'loading' | 'ready' | 'empty' | 'error';
-export type TemplateProviderState = 'ready' | 'loading' | 'error';
 
 export interface TemplateDescriptor {
   key: TemplateKey;
@@ -9,172 +7,136 @@ export interface TemplateDescriptor {
   summary: string;
 }
 
+export const TEMPLATE_KEYS: readonly TemplateKey[] = ['atlas', 'brief', 'field-guide'];
+
+export type TemplateJourney =
+  | 'open-and-orient'
+  | 'find-by-keyword'
+  | 'deep-dive'
+  | 'move-between-related'
+  | 'recover-cleanly';
+
+export type TemplatePresentationState = 'loading' | 'ready' | 'empty' | 'validation-failure';
+
 export interface TemplateFixtureNode {
   id: string;
+  kind: 'repo' | 'file' | 'issue' | 'pr';
   title: string;
-  cluster: string;
-  text: string;
-  kind: string;
-  state?: 'open' | 'closed';
-  number?: number;
   path?: string;
+  number?: number;
+  state?: 'open' | 'closed';
+  searchText?: string;
 }
+
+const TEMPLATE_FIXTURE_NODE_KINDS: readonly TemplateFixtureNode['kind'][] = [
+  'repo', 'file', 'issue', 'pr',
+];
 
 export interface TemplateFixtureEdge {
   from: string;
   to: string;
-  type: string;
-  description: string;
-}
-
-export interface TemplateFixtureJourney {
-  id: string;
-  name: string;
-  steps: readonly string[];
-}
-
-export interface TemplateFixtureProviderCase {
-  id: string;
-  state: TemplateProviderState;
-  contentId?: string;
-  message?: string;
-}
-
-export interface TemplateFixtureSearchCase {
-  id: string;
-  query: string;
-  expectedNodeIds: readonly string[];
+  type: 'reads' | 'contains' | 'has_issue' | 'blocks' | 'related';
 }
 
 export interface TemplateFixture {
   schemaVersion: 'kbx.template-fixture.v1';
-  contractVersion: '1';
-  repository: {
+  repo: {
     owner: string;
     name: string;
+    nodeId: string;
   };
-  nodes: readonly TemplateFixtureNode[];
-  edges: readonly TemplateFixtureEdge[];
-  journeys: readonly TemplateFixtureJourney[];
-  presentationStates: readonly TemplatePresentationState[];
-  providerCases: readonly TemplateFixtureProviderCase[];
-  searchCases: readonly TemplateFixtureSearchCase[];
+  nodes: TemplateFixtureNode[];
+  edges: TemplateFixtureEdge[];
+  search: {
+    term: string;
+    expectedMatch: string[];
+  };
+  states: Record<
+    TemplatePresentationState,
+    { scenario: string; expectedBehavior: string }
+  >;
 }
 
-export interface TemplateFixtureLoad {
-  nodesById: ReadonlyMap<string, TemplateFixtureNode>;
-  incidentEdgesById: ReadonlyMap<string, TemplateFixtureEdge[]>;
-}
-
-export interface TemplateProviderResult {
-  status: TemplatePresentationState;
-  nodes: readonly TemplateFixtureNode[];
-  edges: readonly TemplateFixtureEdge[];
-  message?: string;
-}
-
-export const TEMPLATE_KEYS: readonly TemplateKey[] = ['atlas', 'brief', 'field-guide'];
-
-export const TEMPLATE_JOURNEYS = [
+export const TEMPLATE_JOURNEYS: readonly TemplateJourney[] = [
   'open-and-orient',
   'find-by-keyword',
   'deep-dive',
   'move-between-related',
   'recover-cleanly',
-] as const;
+];
+
+export const TEMPLATE_PRESENTATION_STATES: readonly TemplatePresentationState[] = [
+  'loading',
+  'ready',
+  'empty',
+  'validation-failure',
+];
 
 export const CROSS_TEMPLATE_CONTRACT = {
   schemaVersion: 'kbx.template-contract.v1',
   fixtureSchemaVersion: 'kbx.template-fixture.v1',
-  consumerFixtureVersion: '1',
   journeys: TEMPLATE_JOURNEYS,
-  presentationStates: ['loading', 'ready', 'empty', 'error'] as const,
+  states: TEMPLATE_PRESENTATION_STATES,
   publishedSeams: [
     'registry-data',
     'provider-output',
     'manifest-object',
     'view-kit-primitives',
-  ] as const,
+  ],
 } as const;
 
-export const PRESENTATION_BOUNDARY_POLICY = {
-  allowedEngineEntryPoints: ['@anokye-labs/kbexplorer-engine/browser'],
-  forbiddenRootSourcePrefixes: ['src/engine', 'src/representation/targets'],
-  forbiddenTemplateInternalSubpaths: ['/src/', '/test/'],
-  forbiddenDomTokens: ['window', 'document', 'HTMLElement', 'import.meta.env'],
-} as const;
-
-export function validateTemplateDescriptor(descriptor: TemplateDescriptor): readonly string[] {
-  const errors: string[] = [];
-  if (!TEMPLATE_KEYS.includes(descriptor.key)) errors.push(`unknown template key: ${descriptor.key}`);
-  if (!descriptor.route.startsWith('/')) errors.push(`route must start with /: ${descriptor.route}`);
-  if (!descriptor.title.trim()) errors.push(`title is required for ${descriptor.key}`);
-  if (!descriptor.summary.trim()) errors.push(`summary is required for ${descriptor.key}`);
-  if (descriptor.route !== `/${descriptor.key}`) {
-    errors.push(`route ${descriptor.route} must match template key ${descriptor.key}`);
-  }
-  return errors;
+export interface TemplateContractResult {
+  valid: boolean;
+  errors: string[];
 }
 
-export function validateTemplateFixture(fixture: TemplateFixture): readonly string[] {
-  const errors: string[] = [];
-  if (fixture.schemaVersion !== CROSS_TEMPLATE_CONTRACT.fixtureSchemaVersion) {
-    errors.push(`unsupported fixture schema: ${String(fixture.schemaVersion)}`);
-  }
-  if (fixture.contractVersion !== CROSS_TEMPLATE_CONTRACT.consumerFixtureVersion) {
-    errors.push(`unsupported contract version: ${String(fixture.contractVersion)}`);
-  }
-  if (!fixture.repository.owner.trim() || !fixture.repository.name.trim()) {
-    errors.push('repository identity is required');
-  }
-  const nodeIds = new Set(fixture.nodes.map(node => node.id));
-  if (nodeIds.size !== fixture.nodes.length) errors.push('fixture node ids must be unique');
-  if (fixture.nodes.length === 0) errors.push('fixture must contain nodes');
-  for (const edge of fixture.edges) {
-    if (!nodeIds.has(edge.from)) errors.push(`edge starts at missing node: ${edge.from}`);
-    if (!nodeIds.has(edge.to)) errors.push(`edge ends at missing node: ${edge.to}`);
-  }
-  for (const journey of fixture.journeys) {
-    if (!journey.id.trim()) errors.push('journey id is required');
-    if (journey.steps.length === 0) errors.push(`journey ${journey.id} must contain steps`);
-  }
-  for (const state of CROSS_TEMPLATE_CONTRACT.presentationStates) {
-    if (!fixture.presentationStates.includes(state)) {
-      errors.push(`fixture is missing presentation state: ${state}`);
-    }
-  }
-  for (const searchCase of fixture.searchCases) {
-    if (!searchCase.query.trim()) errors.push(`search case ${searchCase.id} requires a query`);
-    for (const expectedId of searchCase.expectedNodeIds) {
-      if (!nodeIds.has(expectedId)) {
-        errors.push(`search case ${searchCase.id} references missing node: ${expectedId}`);
-      }
-    }
-  }
-  for (const providerCase of fixture.providerCases) {
-    if (providerCase.contentId && !nodeIds.has(providerCase.contentId)) {
-      errors.push(`provider case ${providerCase.id} references missing node: ${providerCase.contentId}`);
-    }
-  }
-  return errors;
+export type TemplateFixtureProviderStatus = 'loading' | 'ready' | 'error';
+export type TemplateFixturePresentationStatus =
+  | 'loading'
+  | 'ready'
+  | 'empty'
+  | 'error';
+
+export interface TemplateFixtureLoad {
+  nodesById: ReadonlyMap<string, TemplateFixtureNode>;
+  incidentEdgesById: ReadonlyMap<string, TemplateFixtureEdge[]>;
+  searchMatches: (term: string) => string[];
 }
 
-export function searchTemplateFixture(
-  fixture: TemplateFixture,
-  query: string,
-): readonly TemplateFixtureNode[] {
-  const normalized = query.trim().toLocaleLowerCase();
-  if (!normalized) return fixture.nodes;
-  return fixture.nodes.filter(node =>
-    `${node.id} ${node.number ? `#${node.number}` : ''} ${node.title} ${node.kind} ${node.text} ${node.path ?? ''}`
-      .toLocaleLowerCase()
-      .includes(normalized),
-  );
+export interface TemplateFixtureProviderResult {
+  status: TemplateFixturePresentationStatus;
+  nodes: TemplateFixtureNode[];
+  edges: TemplateFixtureEdge[];
+  message?: string;
+}
+
+export interface TemplateContractCompatibilityResult extends TemplateContractResult {
+  consumerContractVersion: string;
+  fixtureSchemaVersion: string;
+}
+
+export function findTemplateFixtureMatches(fixture: TemplateFixture, term: string): string[] {
+  const normalized = term.trim().toLocaleLowerCase();
+  if (!normalized) return [];
+  return fixture.nodes
+    .filter(node => {
+      const searchable = [
+        node.id,
+        node.title,
+        node.path ?? '',
+        node.searchText ?? '',
+      ].join(' ').toLocaleLowerCase();
+      return searchable.includes(normalized);
+    })
+    .map(node => node.id);
 }
 
 export function loadTemplateFixture(fixture: TemplateFixture): TemplateFixtureLoad {
-  const errors = validateTemplateFixture(fixture);
-  if (errors.length > 0) throw new Error(`Invalid template fixture: ${errors.join('; ')}`);
+  const validation = validateTemplateFixture(fixture);
+  if (!validation.valid) {
+    throw new Error(`Invalid template fixture: ${validation.errors.join('; ')}`);
+  }
+
   const nodesById = new Map(fixture.nodes.map(node => [node.id, node]));
   const incidentEdgesById = new Map<string, TemplateFixtureEdge[]>();
   for (const node of fixture.nodes) incidentEdgesById.set(node.id, []);
@@ -182,7 +144,12 @@ export function loadTemplateFixture(fixture: TemplateFixture): TemplateFixtureLo
     incidentEdgesById.set(edge.from, [...(incidentEdgesById.get(edge.from) ?? []), edge]);
     incidentEdgesById.set(edge.to, [...(incidentEdgesById.get(edge.to) ?? []), edge]);
   }
-  return { nodesById, incidentEdgesById };
+
+  return {
+    nodesById,
+    incidentEdgesById,
+    searchMatches: term => findTemplateFixtureMatches(fixture, term),
+  };
 }
 
 export function resolveTemplateFixtureNode(
@@ -195,7 +162,7 @@ export function resolveTemplateFixtureNode(
 export function resolveTemplateFixtureNeighbors(
   fixture: TemplateFixture,
   nodeId: string,
-): readonly TemplateFixtureNode[] {
+): TemplateFixtureNode[] {
   const loaded = loadTemplateFixture(fixture);
   if (!loaded.nodesById.has(nodeId)) return [];
   const neighborIds = new Set<string>();
@@ -208,31 +175,108 @@ export function resolveTemplateFixtureNeighbors(
     .filter((node): node is TemplateFixtureNode => node !== undefined);
 }
 
-export function resolveTemplateProvider(
+export function resolveTemplateFixtureProvider(
   fixture: TemplateFixture,
-  providerCase: TemplateFixtureProviderCase,
-): TemplateProviderResult {
-  if (providerCase.state === 'loading') {
-    return { status: 'loading', nodes: [], edges: [], message: providerCase.message };
+  status: TemplateFixtureProviderStatus,
+  message?: string,
+): TemplateFixtureProviderResult {
+  if (status === 'loading') {
+    return { status: 'loading', nodes: [], edges: [], message };
   }
-  if (providerCase.state === 'error') {
-    return {
-      status: 'error',
-      nodes: [],
-      edges: [],
-      message: providerCase.message ?? 'Provider content unavailable',
-    };
+  if (status === 'error') {
+    return { status: 'error', nodes: [], edges: [], message: message ?? 'Provider content unavailable' };
   }
   if (fixture.nodes.length === 0) {
-    return { status: 'empty', nodes: [], edges: [], message: providerCase.message };
+    return { status: 'empty', nodes: [], edges: [], message };
   }
-  return { status: 'ready', nodes: fixture.nodes, edges: fixture.edges, message: providerCase.message };
+  return { status: 'ready', nodes: fixture.nodes, edges: fixture.edges, message };
 }
 
-export function isTemplateContractCompatible(
-  fixture: TemplateFixture,
-  consumerVersion = CROSS_TEMPLATE_CONTRACT.consumerFixtureVersion,
-): boolean {
-  return fixture.schemaVersion === CROSS_TEMPLATE_CONTRACT.fixtureSchemaVersion
-    && fixture.contractVersion === consumerVersion;
+export function validateTemplateContractCompatibility(
+  templateKey: TemplateKey,
+  consumerContractVersion: string,
+  fixtureSchemaVersion: string,
+): TemplateContractCompatibilityResult {
+  const errors: string[] = [];
+  if (!TEMPLATE_KEYS.includes(templateKey)) errors.push(`unsupported template key: ${templateKey}`);
+  if (consumerContractVersion !== CROSS_TEMPLATE_CONTRACT.schemaVersion) {
+    errors.push(`unsupported contract version: ${consumerContractVersion}`);
+  }
+  if (fixtureSchemaVersion !== CROSS_TEMPLATE_CONTRACT.fixtureSchemaVersion) {
+    errors.push(`unsupported fixture schema: ${fixtureSchemaVersion}`);
+  }
+  return {
+    valid: errors.length === 0,
+    errors,
+    consumerContractVersion,
+    fixtureSchemaVersion,
+  };
 }
+
+export function validateTemplateDescriptor(descriptor: TemplateDescriptor): TemplateContractResult {
+  const errors: string[] = [];
+  if (!TEMPLATE_KEYS.includes(descriptor.key)) errors.push(`unsupported template key: ${descriptor.key}`);
+  if (!descriptor.route.startsWith('/')) errors.push(`route must start with /: ${descriptor.route}`);
+  if (!descriptor.title.trim()) errors.push('title must not be empty');
+  if (!descriptor.summary.trim()) errors.push('summary must not be empty');
+  if (descriptor.route !== `/${descriptor.key}`) {
+    errors.push(`route ${descriptor.route} must match template key ${descriptor.key}`);
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+export function validateTemplateFixture(fixture: TemplateFixture): TemplateContractResult {
+  const errors: string[] = [];
+  if (fixture.schemaVersion !== 'kbx.template-fixture.v1') {
+    errors.push(`unsupported fixture schema: ${fixture.schemaVersion}`);
+  }
+  if (!fixture.repo.owner || !fixture.repo.name || !fixture.repo.nodeId) {
+    errors.push('fixture repository identity is incomplete');
+  }
+  if (fixture.nodes.length === 0) errors.push('fixture must contain at least one node');
+  if (fixture.edges.length === 0) errors.push('fixture must contain at least one edge');
+
+  const nodeIds = new Set(fixture.nodes.map(node => node.id));
+  if (nodeIds.size !== fixture.nodes.length) errors.push('fixture node ids must be unique');
+  if (fixture.repo.nodeId && !nodeIds.has(fixture.repo.nodeId)) {
+    errors.push(`fixture repository node is missing: ${fixture.repo.nodeId}`);
+  }
+  for (const node of fixture.nodes) {
+    if (!TEMPLATE_FIXTURE_NODE_KINDS.includes(node.kind)) {
+      errors.push(`unsupported fixture node kind: ${node.kind} (${node.id})`);
+    }
+  }
+  for (const edge of fixture.edges) {
+    if (!nodeIds.has(edge.from)) errors.push(`fixture edge source is missing: ${edge.from}`);
+    if (!nodeIds.has(edge.to)) errors.push(`fixture edge target is missing: ${edge.to}`);
+  }
+  for (const state of TEMPLATE_PRESENTATION_STATES) {
+    const stateFixture = fixture.states[state];
+    if (!stateFixture?.scenario || !stateFixture.expectedBehavior) {
+      errors.push(`fixture state is incomplete: ${state}`);
+    }
+  }
+  if (!fixture.search.term || fixture.search.expectedMatch.length === 0) {
+    errors.push('fixture search contract is incomplete');
+  }
+  for (const match of fixture.search.expectedMatch) {
+    if (!nodeIds.has(match)) errors.push(`search match is missing from fixture nodes: ${match}`);
+  }
+  const actualMatches = findTemplateFixtureMatches(fixture, fixture.search.term);
+  if (
+    actualMatches.length !== fixture.search.expectedMatch.length ||
+    actualMatches.some(match => !fixture.search.expectedMatch.includes(match))
+  ) {
+    errors.push(
+      `search term "${fixture.search.term}" matches ${actualMatches.join(', ') || 'no nodes'}; expected ${fixture.search.expectedMatch.join(', ')}`,
+    );
+  }
+  return { valid: errors.length === 0, errors };
+}
+
+export const PRESENTATION_BOUNDARY_POLICY = {
+  allowedEngineEntryPoints: ['@anokye-labs/kbexplorer-engine/browser'],
+  forbiddenRootSourcePrefixes: ['src/engine', 'src/representation/targets'],
+  forbiddenTemplateInternalSubpaths: ['/src/', '/test/'],
+  forbiddenDomTokens: ['window', 'document', 'HTMLElement', 'import.meta.env'],
+} as const;

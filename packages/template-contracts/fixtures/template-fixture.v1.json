@@ -1,112 +1,109 @@
 {
   "schemaVersion": "kbx.template-fixture.v1",
-  "contractVersion": "1",
-  "repository": {
+  "repo": {
     "owner": "anokye-labs",
-    "name": "kbexplorer-template"
+    "name": "kbexplorer-template",
+    "nodeId": "repo:anokye-labs/kbexplorer-template"
   },
   "nodes": [
     {
       "id": "repo:anokye-labs/kbexplorer-template",
-      "title": "kbexplorer-template",
-      "cluster": "repository",
-      "text": "Interactive knowledge-base explorer and reusable web templates.",
-      "kind": "repository"
+      "kind": "repo",
+      "title": "kbexplorer-template"
+    },
+    {
+      "id": "file:README.md",
+      "kind": "file",
+      "path": "README.md",
+      "title": "Repository overview"
     },
     {
       "id": "file:content/style-system.md",
-      "title": "Style System",
-      "cluster": "documentation",
-      "text": "Responsive layout adapts the overview, reading, and graph views across desktop, tablet, and mobile. Layout dimensions use viewport units, percentages, or design tokens.",
       "kind": "file",
-      "path": "content/style-system.md"
-    },
-    {
-      "id": "issue:559",
-      "title": "Add the cross-template contract and fixture validation matrix",
-      "cluster": "planning",
-      "text": "Make architectural reuse continuously testable across every template.",
-      "kind": "issue",
-      "state": "open",
-      "number": 559
+      "path": "content/style-system.md",
+      "title": "Style System",
+      "searchText": "responsive layout viewport units design tokens"
     },
     {
       "id": "issue:553",
-      "title": "Define multi-template web experience",
-      "cluster": "planning",
-      "text": "Preserve Engine ownership of graph construction and domain behavior.",
       "kind": "issue",
+      "number": 553,
       "state": "open",
-      "number": 553
+      "title": "Define multi-template web experience"
+    },
+    {
+      "id": "issue:554",
+      "kind": "issue",
+      "number": 554,
+      "state": "open",
+      "title": "Define three web template experience briefs"
     },
     {
       "id": "issue:58",
-      "title": "Cluster group collapse",
-      "cluster": "feature",
-      "text": "Collapse a cluster to a summary node, then expand it to return to the full detail.",
       "kind": "issue",
+      "number": 58,
       "state": "closed",
-      "number": 58
+      "title": "Cluster group collapse",
+      "searchText": "responsive layout cluster collapse"
+    },
+    {
+      "id": "pr:65",
+      "kind": "pr",
+      "number": 65,
+      "state": "open",
+      "title": "chore(deps-dev): Bump eslint from 9.39.4 to 10.2.0"
     }
   ],
   "edges": [
     {
       "from": "repo:anokye-labs/kbexplorer-template",
+      "to": "file:README.md",
+      "type": "reads"
+    },
+    {
+      "from": "repo:anokye-labs/kbexplorer-template",
       "to": "file:content/style-system.md",
-      "type": "contains",
-      "description": "Contains"
+      "type": "contains"
+    },
+    {
+      "from": "repo:anokye-labs/kbexplorer-template",
+      "to": "issue:553",
+      "type": "has_issue"
     },
     {
       "from": "issue:553",
-      "to": "issue:559",
-      "type": "blocks",
-      "description": "Blocks"
+      "to": "issue:554",
+      "type": "blocks"
+    },
+    {
+      "from": "file:content/style-system.md",
+      "to": "pr:65",
+      "type": "related"
     }
   ],
-  "journeys": [
-    {
-      "id": "discover-and-open",
-      "name": "Discover and open repository content",
-      "steps": ["ready", "search", "select-node", "render-detail"]
+  "search": {
+    "term": "responsive layout",
+    "expectedMatch": [
+      "file:content/style-system.md",
+      "issue:58"
+    ]
+  },
+  "states": {
+    "loading": {
+      "scenario": "TWIN_SCENARIO=slow",
+      "expectedBehavior": "skeleton or spinner until data resolves"
     },
-    {
-      "id": "recover-provider-failure",
-      "name": "Recover from provider failure",
-      "steps": ["loading", "error", "retry", "ready"]
+    "ready": {
+      "scenario": "default twin",
+      "expectedBehavior": "orienting content and working primary navigation"
     },
-    {
-      "id": "empty-repository",
-      "name": "Render an empty repository",
-      "steps": ["loading", "ready", "empty"]
+    "empty": {
+      "scenario": "TWIN_SCENARIO=empty-repo",
+      "expectedBehavior": "empty-state copy with a clear recovery action"
+    },
+    "validation-failure": {
+      "scenario": "TWIN_SCENARIO=missing-repo",
+      "expectedBehavior": "error banner and retry/back action without blank-screen fallback"
     }
-  ],
-  "presentationStates": ["loading", "ready", "empty", "error"],
-  "providerCases": [
-    {
-      "id": "provider-ready",
-      "state": "ready",
-      "contentId": "issue:559"
-    },
-    {
-      "id": "provider-loading",
-      "state": "loading"
-    },
-    {
-      "id": "provider-error",
-      "state": "error",
-      "message": "Provider unavailable"
-    }
-  ],
-  "searchCases": [
-    {
-      "id": "responsive-layout",
-      "query": "responsive layout",
-      "expectedNodeIds": ["file:content/style-system.md"]
-    },
-    {
-      "id": "issue-559",
-      "query": "#559",
-      "expectedNodeIds": ["issue:559"]
-    }
-  ]
+  }
 }
