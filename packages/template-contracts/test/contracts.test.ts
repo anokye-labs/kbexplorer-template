@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   CROSS_TEMPLATE_CONTRACT,
+  findTemplateFixtureMatches,
   PRESENTATION_BOUNDARY_POLICY,
   TEMPLATE_JOURNEYS,
   TEMPLATE_KEYS,
@@ -51,6 +52,9 @@ describe('template contracts', () => {
   it('accepts the neutral fixture and rejects a deliberate contract break', () => {
     const fixture = fixtureJson as TemplateFixture;
     expect(validateTemplateFixture(fixture)).toEqual({ valid: true, errors: [] });
+    expect(findTemplateFixtureMatches(fixture, fixture.search.term)).toEqual(
+      fixture.search.expectedMatch,
+    );
 
     const broken = structuredClone(fixture);
     broken.search.expectedMatch = ['missing:node'];

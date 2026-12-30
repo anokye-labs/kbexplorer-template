@@ -17,6 +17,10 @@ import {
   ALLOWED_ENGINE_ENTRY_POINTS,
   findForbiddenEngineImports,
   validateFixtureEdges,
+  extractTemplateDescriptor,
+  findIdentifierNames,
+  findForbiddenPresentationSpecifiers,
+  validateFixtureSearch,
 } from '../scripts/validate-cross-template-contract.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -75,11 +79,7 @@ describe('cross-template contract matrix', () => {
       for (const file of sourceFiles(join(templateRoot, 'src'))) {
         const source = readFileSync(file, 'utf8');
         expect(findForbiddenEngineImports(source), `${file} imports non-public Engine entry points`).toEqual([]);
-        expect(source, `${file} imports root Engine internals`).not.toContain('src/engine');
-        expect(source, `${file} imports root representation targets`).not.toContain('src/representation/targets');
-        expect(source, `${file} imports sibling template source`).not.toMatch(
-          /@anokye-labs\/kbexplorer-template-(?:atlas|brief|field-guide)\/src\//,
-        );
+        expect(findForbiddenPresentationSpecifiers(source), `${file} imports forbidden presentation sources`).toEqual([]);
       }
     });
 
@@ -88,9 +88,13 @@ describe('cross-template contract matrix', () => {
       for (const file of sourceFiles(join(templateRoot, 'src'))) {
         const source = readFileSync(file, 'utf8');
         if (key !== 'brief') {
-          expect(source, `${file} copied the Brief domain projection`).not.toMatch(
-            /\b(?:buildBriefItems|filterBriefItems|getBriefStats|resolvePresentationState)\b/,
-          );
+          expect(
+            findIdentifierNames(
+              source,
+              ['buildBriefItems', 'filterBriefItems', 'getBriefStats', 'resolvePresentationState'],
+            ),
+            `${file} copied the Brief domain projection`,
+          ).toEqual([]);
         }
       }
     });
@@ -120,6 +124,12 @@ describe('cross-template contract matrix', () => {
     }
   });
 
+  it('rejects fixture search expectations that the node data cannot satisfy', () => {
+    const brokenFixture = structuredClone(fixture);
+    brokenFixture.search.term = 'not present';
+    expect(() => validateFixtureSearch(brokenFixture)).toThrow('not present');
+  });
+
   it('rejects non-public Engine imports in standalone validation', () => {
     expect(ALLOWED_ENGINE_ENTRY_POINTS).toEqual(PRESENTATION_BOUNDARY_POLICY.allowedEngineEntryPoints);
     for (const source of [
@@ -134,5 +144,42 @@ describe('cross-template contract matrix', () => {
     }
     expect(findForbiddenEngineImports("import x from '@anokye-labs/kbexplorer-engine/browser'")).toEqual([]);
     expect(findForbiddenEngineImports("// import '@anokye-labs/kbexplorer-engine/internal'")).toEqual([]);
+  });
+
+  it('reads descriptor key and route from the AST and ignores comment text', () => {
+    expect(extractTemplateDescriptor(`
+      export const templateDescriptor = {
+        key: 'atlas',
+        route: '/atlas',
+        title: 'Atlas',
+        summary: 'Map',
+      };
+    `)).toEqual({ key: 'atlas', route: '/atlas' });
+    expect(extractTemplateDescriptor(`
+      // key: 'brief'
+      export const templateDescriptor = {
+        route: '/atlas',
+        title: 'Atlas',
+        summary: 'Map',
+      };
+    `)).toEqual({ key: null, route: '/atlas' });
+  });
+
+  it('uses AST identifiers instead of substring matching for duplicate projections', () => {
+    const names = ['buildBriefItems', 'filterBriefItems', 'getBriefStats', 'resolvePresentationState'];
+    expect(findIdentifierNames("export function buildBriefItems() {}", names)).toEqual(['buildBriefItems']);
+    expect(findIdentifierNames("// buildBriefItems\nconst safe = 1;", names)).toEqual([]);
+  });
+
+  it('does not flag comment or string text as forbidden presentation imports', () => {
+    expect(findForbiddenPresentationSpecifiers(`
+      // import '../../../src/engine/index'
+      const explanation = "src/representation/targets";
+      import '@anokye-labs/kbexplorer-template-contracts';
+    `)).toEqual([]);
+    expect(findForbiddenPresentationSpecifiers(`
+      import '../../../src/engine/index';
+      import '@anokye-labs/kbexplorer-template-brief/src/template';
+    `)).toHaveLength(2);
   });
 });

@@ -25,6 +25,7 @@ export interface TemplateFixtureNode {
   path?: string;
   number?: number;
   state?: 'open' | 'closed';
+  searchText?: string;
 }
 
 export interface TemplateFixtureEdge {
@@ -85,6 +86,22 @@ export interface TemplateContractResult {
   errors: string[];
 }
 
+export function findTemplateFixtureMatches(fixture: TemplateFixture, term: string): string[] {
+  const normalized = term.trim().toLocaleLowerCase();
+  if (!normalized) return [];
+  return fixture.nodes
+    .filter(node => {
+      const searchable = [
+        node.id,
+        node.title,
+        node.path ?? '',
+        node.searchText ?? '',
+      ].join(' ').toLocaleLowerCase();
+      return searchable.includes(normalized);
+    })
+    .map(node => node.id);
+}
+
 export function validateTemplateDescriptor(descriptor: TemplateDescriptor): TemplateContractResult {
   const errors: string[] = [];
   if (!TEMPLATE_KEYS.includes(descriptor.key)) errors.push(`unsupported template key: ${descriptor.key}`);
@@ -125,6 +142,15 @@ export function validateTemplateFixture(fixture: TemplateFixture): TemplateContr
   }
   for (const match of fixture.search.expectedMatch) {
     if (!nodeIds.has(match)) errors.push(`search match is missing from fixture nodes: ${match}`);
+  }
+  const actualMatches = findTemplateFixtureMatches(fixture, fixture.search.term);
+  if (
+    actualMatches.length !== fixture.search.expectedMatch.length ||
+    actualMatches.some(match => !fixture.search.expectedMatch.includes(match))
+  ) {
+    errors.push(
+      `search term "${fixture.search.term}" matches ${actualMatches.join(', ') || 'no nodes'}; expected ${fixture.search.expectedMatch.join(', ')}`,
+    );
   }
   return { valid: errors.length === 0, errors };
 }

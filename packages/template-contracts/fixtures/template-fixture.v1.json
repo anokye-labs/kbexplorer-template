@@ -21,7 +21,8 @@
       "id": "file:content/style-system.md",
       "kind": "file",
       "path": "content/style-system.md",
-      "title": "Style System"
+      "title": "Style System",
+      "searchText": "responsive layout viewport units design tokens"
     },
     {
       "id": "issue:553",
@@ -42,7 +43,8 @@
       "kind": "issue",
       "number": 58,
       "state": "closed",
-      "title": "Cluster group collapse"
+      "title": "Cluster group collapse",
+      "searchText": "responsive layout cluster collapse"
     },
     {
       "id": "pr:65",

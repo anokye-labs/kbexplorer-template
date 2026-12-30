@@ -10,6 +10,18 @@ import {
   resolvePresentationState,
 } from '../src/briefing-model';
 import { templateDescriptor } from '../src/template';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import type { TemplateFixture } from '../../template-contracts/src';
+import {
+  findTemplateFixtureMatches,
+  validateTemplateFixture,
+} from '../../template-contracts/src';
+
+const neutralFixture = JSON.parse(readFileSync(
+  fileURLToPath(new URL('../../template-contracts/fixtures/template-fixture.v1.json', import.meta.url)),
+  'utf8',
+)) as TemplateFixture;
 
 function renderApp(props: Parameters<typeof App>[0]): string {
   return renderToStaticMarkup(createElement(() => App(props)));
@@ -25,6 +37,29 @@ describe('template descriptor', () => {
 });
 
 describe('briefing projection', () => {
+  it('loads and searches the shared neutral fixture', () => {
+    expect(validateTemplateFixture(neutralFixture).valid).toBe(true);
+    expect(findTemplateFixtureMatches(neutralFixture, neutralFixture.search.term))
+      .toEqual(neutralFixture.search.expectedMatch);
+
+    const items = neutralFixture.nodes.map(node => ({
+      id: node.id,
+      title: node.title,
+      kind: node.kind,
+      statusLabel: node.state === 'open' ? 'Open' : node.state === 'closed' ? 'Closed' : 'Evidence',
+      statusGroup: node.state === 'open' ? 'open' : node.state === 'closed' ? 'closed' : 'evidence',
+      summary: node.searchText ?? '',
+      sourceNumber: node.number,
+      sourcePath: node.path,
+      blockedBy: [],
+      blocks: [],
+      relatedIds: [],
+      searchText: [node.id, node.title, node.path, node.searchText].join(' ').toLocaleLowerCase(),
+    })) as Parameters<typeof filterBriefItems>[0];
+
+    expect(filterBriefItems(items, 'all', neutralFixture.search.term).map(item => item.id))
+      .toEqual(neutralFixture.search.expectedMatch);
+  });
   const items = buildBriefItems(demoGraph);
 
   it('surfaces explicit blockers ahead of other work and preserves the source relationship', () => {

@@ -46,11 +46,88 @@ export function findForbiddenEngineImports(source) {
   );
 }
 
+export function findForbiddenPresentationSpecifiers(source) {
+  return getImportSpecifiers(source).filter(specifier =>
+    specifier === 'src/engine' ||
+    specifier.startsWith('src/engine/') ||
+    specifier.includes('/src/engine/') ||
+    specifier === 'src/representation/targets' ||
+    specifier.startsWith('src/representation/targets/') ||
+    specifier.includes('/src/representation/targets/') ||
+    (specifier.startsWith('@anokye-labs/kbexplorer-template-') &&
+      specifier !== '@anokye-labs/kbexplorer-template-contracts' &&
+      (specifier.includes('/src/') || specifier.includes('/test/'))),
+  );
+}
+
+export function extractTemplateDescriptor(source) {
+  const sourceFile = ts.createSourceFile('template.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  let descriptor = null;
+  const visit = node => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === 'templateDescriptor') {
+      if (node.initializer && ts.isObjectLiteralExpression(node.initializer)) descriptor = node.initializer;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  if (!descriptor) return { key: null, route: null };
+
+  const values = {};
+  for (const property of descriptor.properties) {
+    if (
+      ts.isPropertyAssignment(property) &&
+      ts.isIdentifier(property.name) &&
+      (ts.isStringLiteralLike(property.initializer) || ts.isNoSubstitutionTemplateLiteral(property.initializer))
+    ) {
+      values[property.name.text] = property.initializer.text;
+    }
+  }
+  return { key: values.key ?? null, route: values.route ?? null };
+}
+
+export function findIdentifierNames(source, names) {
+  const sourceFile = ts.createSourceFile('source.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const found = new Set();
+  const visit = node => {
+    if (ts.isIdentifier(node) && names.includes(node.text)) found.add(node.text);
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return [...found];
+}
+
 export function validateFixtureEdges(fixture) {
   const nodeIds = new Set(fixture.nodes.map(node => node.id));
   for (const edge of fixture.edges) {
     if (!nodeIds.has(edge.from)) throw new Error(`Fixture edge source is missing: ${edge.from}`);
     if (!nodeIds.has(edge.to)) throw new Error(`Fixture edge target is missing: ${edge.to}`);
+  }
+}
+
+export function findFixtureMatches(fixture) {
+  const normalized = fixture.search.term.trim().toLocaleLowerCase();
+  if (!normalized) return [];
+  return fixture.nodes
+    .filter(node => [
+      node.id,
+      node.title,
+      node.path ?? '',
+      node.searchText ?? '',
+    ].join(' ').toLocaleLowerCase().includes(normalized))
+    .map(node => node.id);
+}
+
+export function validateFixtureSearch(fixture) {
+  const actual = findFixtureMatches(fixture);
+  const expected = fixture.search.expectedMatch;
+  if (
+    actual.length !== expected.length ||
+    actual.some(id => !expected.includes(id)) ||
+    expected.some(id => !actual.includes(id))
+  ) {
+    throw new Error(
+      `Fixture search "${fixture.search.term}" matches ${actual.join(', ') || 'no nodes'}; expected ${expected.join(', ')}`,
+    );
   }
 }
 
@@ -82,6 +159,7 @@ function main(args) {
   if (!fixture.search?.term || !fixture.search.expectedMatch?.length) {
     throw new Error('Neutral fixture must define a keyword search contract');
   }
+  validateFixtureSearch(fixture);
   for (const state of ['loading', 'ready', 'empty', 'validation-failure']) {
     if (!fixture.states?.[state]?.scenario || !fixture.states[state].expectedBehavior) {
       throw new Error(`Neutral fixture is missing state contract: ${state}`);
@@ -104,20 +182,25 @@ function main(args) {
     if (forbiddenEngineImports.length) {
       throw new Error(`Forbidden Engine imports in ${file}: ${forbiddenEngineImports.join(', ')}`);
     }
-    if (source.includes('src/engine') || source.includes('src/representation/targets')) {
-      throw new Error(`Presentation boundary violation: ${file}`);
+    const forbiddenSpecifiers = findForbiddenPresentationSpecifiers(source);
+    if (forbiddenSpecifiers.length) {
+      throw new Error(`Presentation boundary violation in ${file}: ${forbiddenSpecifiers.join(', ')}`);
     }
-    if (/@anokye-labs\/kbexplorer-template-(?:atlas|brief|field-guide)\/src\//.test(source)) {
-      throw new Error(`Sibling-template implementation import: ${file}`);
-    }
-    if (key !== 'brief' && /\b(?:buildBriefItems|filterBriefItems|getBriefStats|resolvePresentationState)\b/.test(source)) {
-      throw new Error(`Template duplicates the Brief domain projection: ${file}`);
+    if (key !== 'brief') {
+      const duplicateNames = findIdentifierNames(
+        source,
+        ['buildBriefItems', 'filterBriefItems', 'getBriefStats', 'resolvePresentationState'],
+      );
+      if (duplicateNames.length) {
+        throw new Error(`Template duplicates the Brief domain projection in ${file}: ${duplicateNames.join(', ')}`);
+      }
     }
   }
 
   const descriptorPath = join(sourceRoot, 'template.ts');
   const descriptor = readFileSync(descriptorPath, 'utf8');
-  if (!descriptor.includes(`key: '${key}'`) || !descriptor.includes(`route: '/${key}'`)) {
+  const extracted = extractTemplateDescriptor(descriptor);
+  if (extracted.key !== key || extracted.route !== `/${key}`) {
     throw new Error(`Template descriptor drift: ${key}`);
   }
 

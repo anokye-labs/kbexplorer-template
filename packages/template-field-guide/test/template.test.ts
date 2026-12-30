@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { templateDescriptor } from '../src/template';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import {
+  findTemplateFixtureMatches,
+  validateTemplateFixture,
+  type TemplateFixture,
+} from '../../template-contracts/src';
+
+const neutralFixture = JSON.parse(readFileSync(
+  fileURLToPath(new URL('../../template-contracts/fixtures/template-fixture.v1.json', import.meta.url)),
+  'utf8',
+)) as TemplateFixture;
 
 describe('template descriptor', () => {
   it('declares the full descriptor contract', () => {
@@ -7,5 +19,11 @@ describe('template descriptor', () => {
     expect(templateDescriptor.route.startsWith('/')).toBe(true);
     expect(templateDescriptor.title.length).toBeGreaterThan(0);
     expect(templateDescriptor.summary.length).toBeGreaterThan(0);
+  });
+
+  it('conforms to and searches the shared neutral fixture', () => {
+    expect(validateTemplateFixture(neutralFixture).valid).toBe(true);
+    expect(findTemplateFixtureMatches(neutralFixture, neutralFixture.search.term))
+      .toEqual(neutralFixture.search.expectedMatch);
   });
 });
