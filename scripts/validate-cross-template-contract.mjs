@@ -175,6 +175,73 @@ export function findIdentifierNames(source, names) {
   return [...found];
 }
 
+export function findForbiddenDomTokens(source, forbiddenTokens = [
+  'window',
+  'document',
+  'HTMLElement',
+  'import.meta.env',
+]) {
+  const sourceFile = ts.createSourceFile('source.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const found = new Set();
+  const isDeclarationName = node => {
+    const parent = node.parent;
+    if (!parent) return false;
+    if (ts.isBindingElement(parent)) {
+      if (parent.propertyName && parent.propertyName === node && !ts.isComputedPropertyName(parent.propertyName)) return true;
+      if (parent.name === node) return true;
+      return false;
+    }
+    if (
+      (ts.isVariableDeclaration(parent) ||
+        ts.isParameter(parent) ||
+        ts.isPropertySignature(parent) ||
+        ts.isPropertyDeclaration(parent) ||
+        ts.isPropertyAssignment(parent) ||
+        ts.isEnumMember(parent) ||
+        ts.isMethodDeclaration(parent) ||
+        ts.isFunctionDeclaration(parent) ||
+        ts.isClassDeclaration(parent) ||
+        ts.isInterfaceDeclaration(parent) ||
+        ts.isTypeAliasDeclaration(parent) ||
+        ts.isTypeParameterDeclaration(parent) ||
+        ts.isImportClause(parent) ||
+        ts.isImportSpecifier(parent) ||
+        ts.isImportEqualsDeclaration(parent)) &&
+      parent.name === node
+    ) {
+      return true;
+    }
+    return false;
+  };
+  const visit = node => {
+    if (ts.isIdentifier(node) && forbiddenTokens.includes(node.text) && !isDeclarationName(node)) {
+      found.add(node.text);
+    }
+    if (
+      forbiddenTokens.includes('import.meta.env') &&
+      ts.isPropertyAccessExpression(node) &&
+      ts.isMetaProperty(node.expression) &&
+      node.expression.keywordToken === ts.SyntaxKind.ImportKeyword &&
+      node.expression.name.text === 'meta' &&
+      node.name.text === 'env'
+    ) {
+      found.add('import.meta.env');
+    }
+    if (
+      forbiddenTokens.includes('import.meta.env') &&
+      ts.isElementAccessExpression(node) &&
+      node.expression.getText(sourceFile) === 'import.meta' &&
+      ts.isStringLiteralLike(node.argumentExpression) &&
+      node.argumentExpression.text === 'env'
+    ) {
+      found.add('import.meta.env');
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return [...found];
+}
+
 export function validateFixtureEdges(fixture) {
   const nodeIds = new Set(fixture.nodes.map(node => node.id));
   for (const edge of fixture.edges) {
@@ -242,6 +309,15 @@ function main(args) {
   if (!key) {
     console.error('Usage: node scripts/validate-cross-template-contract.mjs --template <workspace-package>');
     process.exit(1);
+  }
+
+  const contractsRoot = join(repoRoot, 'packages', 'template-contracts', 'src');
+  for (const file of sourceFiles(contractsRoot)) {
+    const source = readFileSync(file, 'utf8');
+    const forbiddenDomTokens = findForbiddenDomTokens(source);
+    if (forbiddenDomTokens.length) {
+      throw new Error(`Forbidden DOM assumptions in ${file}: ${forbiddenDomTokens.join(', ')}`);
+    }
   }
 
   const fixturePath = join(repoRoot, 'packages', 'template-contracts', 'fixtures', 'template-fixture.v1.json');

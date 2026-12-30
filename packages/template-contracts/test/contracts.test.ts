@@ -138,6 +138,13 @@ describe('template contracts', () => {
     expect(resolveTemplateFixtureProvider(fixture, 'ready').status).toBe('ready');
     expect(resolveTemplateFixtureProvider(fixture, 'error', 'Twin unavailable').message)
       .toBe('Twin unavailable');
+    expect(resolveTemplateFixtureProvider(fixture, 'error', 'Validation failed'))
+      .toEqual({
+        status: 'error',
+        nodes: [],
+        edges: [],
+        message: 'Validation failed',
+      });
     expect(resolveTemplateFixtureProvider({ ...fixture, nodes: [] }, 'ready').status).toBe('empty');
     for (const key of TEMPLATE_KEYS) {
       expect(validateTemplateContractCompatibility(

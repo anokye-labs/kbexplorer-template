@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -26,7 +28,17 @@ import {
   findForbiddenPresentationSpecifiers,
   validateFixtureSearch,
   validateFixtureNodes,
+  findForbiddenDomTokens,
 } from '../scripts/validate-cross-template-contract.mjs';
+import {
+  buildBriefItems,
+  filterBriefItems,
+} from '../packages/template-brief/src/briefing-model';
+import { buildSearchIndex, searchIndex } from '../packages/template-atlas/src/search';
+import type { KBGraph, KBNode } from '@anokye-labs/kbexplorer-core';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { App as FieldGuideApp } from '../packages/template-field-guide/src/App';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FIXTURE_PATH = join(REPO_ROOT, 'packages', 'template-contracts', 'fixtures', 'template-fixture.v1.json');
@@ -60,6 +72,51 @@ function sourceFiles(directory: string): string[] {
     if (entry.isDirectory()) return sourceFiles(path);
     return /\.(?:ts|tsx|js|jsx|mjs|cjs)$/.test(entry.name) ? [path] : [];
   });
+}
+
+function fixtureToBriefGraph(fixture: TemplateFixture): KBGraph {
+  const nodes: KBNode[] = fixture.nodes.map(node => {
+    const source = node.kind === 'repo'
+      ? { type: 'repository', owner: fixture.repo.owner, repo: fixture.repo.name } as KBNode['source']
+      : node.kind === 'file'
+        ? { type: 'file', path: node.path ?? node.id } as KBNode['source']
+        : node.kind === 'issue'
+          ? { type: 'issue', number: node.number ?? 0, state: node.state ?? 'open' } as KBNode['source']
+          : { type: 'pull_request', number: node.number ?? 0, state: node.state ?? 'open' } as KBNode['source'];
+    return {
+      id: node.id,
+      title: node.title,
+      cluster: node.kind,
+      content: node.searchText ?? '',
+      rawContent: node.searchText ?? node.title,
+      connections: [],
+      source,
+    };
+  });
+  const related: Record<string, string[]> = {};
+  for (const node of nodes) related[node.id] = [];
+  const edges = fixture.edges.map(edge => ({
+    from: edge.from,
+    to: edge.to,
+    type: edge.type,
+    description: edge.type,
+    source: 'inferred',
+    weight: 1,
+  })) as KBGraph['edges'];
+  for (const edge of edges) {
+    related[edge.from] = [...new Set([...(related[edge.from] ?? []), edge.to])];
+    related[edge.to] = [...new Set([...(related[edge.to] ?? []), edge.from])];
+  }
+  return {
+    nodes,
+    edges,
+    clusters: [...new Set(nodes.map(node => node.cluster))].map(id => ({
+      id,
+      name: id,
+      color: '#35634f',
+    })),
+    related,
+  };
 }
 
 describe('cross-template contract matrix', () => {
@@ -113,6 +170,10 @@ describe('cross-template contract matrix', () => {
       expect(resolveTemplateFixtureProvider(fixture, 'ready').nodes).toEqual(fixture.nodes);
       expect(resolveTemplateFixtureProvider(fixture, 'error', 'Provider unavailable').status)
         .toBe('error');
+      expect(resolveTemplateFixtureProvider(
+        { ...fixture, nodes: [] },
+        'ready',
+      ).status).toBe('empty');
     });
 
     it(`${key} consumes only the public presentation boundary`, () => {
@@ -143,6 +204,98 @@ describe('cross-template contract matrix', () => {
       }
     });
   }
+
+  it('exercises positive real behavior for Atlas and Brief', () => {
+    const nodes: KBNode[] = fixture.nodes.map(node => {
+      const source = node.kind === 'repo'
+        ? { type: 'repository', owner: fixture.repo.owner, repo: fixture.repo.name } as KBNode['source']
+        : node.kind === 'file'
+          ? { type: 'file', path: node.path ?? node.id } as KBNode['source']
+          : node.kind === 'issue'
+            ? { type: 'issue', number: node.number ?? 0, state: node.state ?? 'open', labels: [] } as KBNode['source']
+            : { type: 'pull_request', number: node.number ?? 0, state: node.state ?? 'open' } as KBNode['source'];
+      return {
+        id: node.id,
+        title: node.title,
+        cluster: node.kind,
+        content: node.searchText ?? '',
+        rawContent: node.searchText ?? node.title,
+        connections: [],
+        source,
+      };
+    });
+    const atlasIndex = buildSearchIndex(nodes);
+    expect(new Set(searchIndex(atlasIndex, fixture.search.term).map(result => result.nodeId)))
+      .toEqual(new Set(fixture.search.expectedMatch));
+
+    const graph = fixtureToBriefGraph(fixture);
+    const briefMatches = filterBriefItems(
+      buildBriefItems(graph),
+      'all',
+      fixture.search.term,
+    ).map(item => item.id);
+    expect(new Set(briefMatches)).toEqual(new Set(fixture.search.expectedMatch));
+  });
+
+  it('renders the real Field Guide entry and exposes its public journey', () => {
+    const html = renderToStaticMarkup(createElement(FieldGuideApp));
+    expect(html).toContain('Guided Field Guide');
+    expect(html).toContain('Scaffolded field-guide presentation template');
+  });
+
+  it('repeatably fails Brief real search if search stops returning known fixture matches', () => {
+    const graph = fixtureToBriefGraph(fixture);
+    const positive = filterBriefItems(
+      buildBriefItems(graph),
+      'all',
+      fixture.search.term,
+    ).map(item => item.id);
+    expect(new Set(positive)).toEqual(new Set(fixture.search.expectedMatch));
+
+    const brokenGraph = structuredClone(graph);
+    for (const node of brokenGraph.nodes) {
+      node.title = 'No matching content';
+      node.rawContent = '';
+      node.content = '';
+    }
+    const broken = filterBriefItems(
+      buildBriefItems(brokenGraph),
+      'all',
+      fixture.search.term,
+    ).map(item => item.id);
+    expect(new Set(broken)).not.toEqual(new Set(fixture.search.expectedMatch));
+  });
+
+  it('asserts exact positive matches through Atlas and Brief real search implementations', () => {
+    const nodes: KBNode[] = fixture.nodes.map(node => {
+      const source = node.kind === 'repo'
+        ? { type: 'repository', owner: fixture.repo.owner, repo: fixture.repo.name } as KBNode['source']
+        : node.kind === 'file'
+          ? { type: 'file', path: node.path ?? node.id } as KBNode['source']
+          : node.kind === 'issue'
+            ? { type: 'issue', number: node.number ?? 0, state: node.state ?? 'open', labels: [] } as KBNode['source']
+            : { type: 'pull_request', number: node.number ?? 0, state: node.state ?? 'open' } as KBNode['source'];
+      return {
+        id: node.id,
+        title: node.title,
+        cluster: node.kind,
+        content: node.searchText ?? '',
+        rawContent: node.searchText ?? node.title,
+        connections: [],
+        source,
+      };
+    });
+    const atlasMatches = searchIndex(buildSearchIndex(nodes), fixture.search.term).map(result => result.nodeId);
+    expect(new Set(atlasMatches)).toEqual(new Set(fixture.search.expectedMatch));
+
+    const graph = fixtureToBriefGraph(fixture);
+    const briefMatches = filterBriefItems(
+      buildBriefItems(graph),
+      'all',
+      fixture.search.term,
+    ).map(item => item.id);
+    expect(new Set(briefMatches)).toEqual(new Set(fixture.search.expectedMatch));
+  });
 
   it('detects a deliberate cross-template contract break', () => {
     const brokenDescriptor = extractDescriptor(
@@ -206,6 +359,151 @@ describe('cross-template contract matrix', () => {
       file,
       root,
     )).toEqual(['@anokye-labs/kbexplorer-template-brief']);
+  });
+
+  it('rejects DOM assumptions in presentation sources', () => {
+    expect(findForbiddenDomTokens(`
+      export function readGlobal() { return window.location.href; }
+    `)).toEqual(['window']);
+    expect(findForbiddenDomTokens(`
+      const value = import.meta.env.VITE_KB_LOCAL;
+      const element = document.querySelector('main');
+      const node = new HTMLElement();
+    `)).toEqual(['import.meta.env', 'document', 'HTMLElement']);
+    expect(findForbiddenDomTokens(`
+      interface WindowOptions { window: string; }
+      function render(windowName: string) { return windowName; }
+    `)).toEqual([]);
+
+    expect(findForbiddenDomTokens(`
+      const root = document.querySelector('main');
+    `)).toEqual(['document']);
+    expect(findForbiddenDomTokens(`
+      function render(root = window.location.href) { return root; }
+    `)).toEqual(['window']);
+    expect(findForbiddenDomTokens(`
+      const config = { root: document };
+    `)).toEqual(['document']);
+    expect(findForbiddenDomTokens(`
+      const { document: value } = source;
+      const { root = window } = source;
+    `)).toEqual(['window']);
+    expect(findForbiddenDomTokens(`
+      const { document: value } = source;
+    `)).toEqual([]);
+    expect(findForbiddenDomTokens(`
+      const { [document]: value } = source;
+    `)).toEqual(['document']);
+    expect(findForbiddenDomTokens(`
+      const env = import.meta['env'];
+    `)).toEqual(['import.meta.env']);
+
+    const contractsRoot = join(REPO_ROOT, 'packages', 'template-contracts', 'src');
+    for (const file of sourceFiles(contractsRoot)) {
+      const violations = findForbiddenDomTokens(readFileSync(file, 'utf8'));
+      expect(violations, `${file} uses forbidden DOM assumptions`).toEqual([]);
+    }
+  });
+
+  it('validates DOM assumptions in shared contract files without banning browser APIs in templates', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cross-template-contract-'));
+    try {
+      const scripts = join(root, 'scripts');
+      const contracts = join(root, 'packages', 'template-contracts');
+      const template = join(root, 'packages', 'template-atlas', 'src');
+      mkdirSync(scripts, { recursive: true });
+      mkdirSync(join(contracts, 'src'), { recursive: true });
+      mkdirSync(join(contracts, 'fixtures'), { recursive: true });
+      mkdirSync(template, { recursive: true });
+      copyFileSync(join(REPO_ROOT, 'scripts', 'validate-cross-template-contract.mjs'), join(scripts, 'validate-cross-template-contract.mjs'));
+      copyFileSync(FIXTURE_PATH, join(contracts, 'fixtures', 'template-fixture.v1.json'));
+      symlinkSync(join(REPO_ROOT, 'node_modules'), join(root, 'node_modules'), 'junction');
+      writeFileSync(join(template, 'template.ts'), `
+        export const templateDescriptor = { key: 'atlas', route: '/atlas' };
+        document.querySelector('main');
+      `);
+      const contractFile = join(contracts, 'src', 'contract.ts');
+      const run = () => spawnSync(process.execPath, [
+        join(scripts, 'validate-cross-template-contract.mjs'), '--template', 'atlas',
+      ], { encoding: 'utf8' });
+
+      writeFileSync(contractFile, 'export const value = 1;');
+      expect(run().status).toBe(0);
+      writeFileSync(contractFile, 'export const value = document;');
+      const result = run();
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(contractFile);
+      expect(result.stderr).toContain('document');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('reads each consumer package manifest for contract compatibility', () => {
+    for (const key of targets) {
+      const packageJson = JSON.parse(readFileSync(
+        join(REPO_ROOT, 'packages', `template-${key}`, 'package.json'),
+        'utf8',
+      )) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+      expect(
+        packageJson.dependencies?.['@anokye-labs/kbexplorer-template-contracts'],
+        `template-${key} declares the shared contract`,
+      ).toBeDefined();
+    }
+  });
+
+  it('catches a deliberate break in the real Brief search behavior', () => {
+    const expectedMatches = fixture.search.expectedMatch;
+    const originalItems = buildBriefItems(fixtureToBriefGraph(fixture));
+    expect(filterBriefItems(originalItems, 'all', fixture.search.term).map(item => item.id).sort())
+      .toEqual([...expectedMatches].sort());
+
+    const brokenFixture = structuredClone(fixture);
+    const styleNode = brokenFixture.nodes.find(node => node.id === 'file:content/style-system.md');
+    expect(styleNode).toBeDefined();
+    if (!styleNode) return;
+    styleNode.searchText = 'unrelated content';
+
+    const graph = fixtureToBriefGraph(brokenFixture);
+    const items = buildBriefItems(graph);
+    expect(filterBriefItems(items, 'all', brokenFixture.search.term).map(item => item.id).sort())
+      .toEqual(expectedMatches.filter(id => id !== styleNode.id).sort());
+  });
+
+  it('reads each consumer manifest and verifies the published contract dependency', () => {
+    for (const key of targets) {
+      const packageJson = JSON.parse(readFileSync(
+        join(REPO_ROOT, 'packages', `template-${key}`, 'package.json'),
+        'utf8',
+      )) as { dependencies?: Record<string, string> };
+      expect(
+        packageJson.dependencies?.['@anokye-labs/kbexplorer-template-contracts'],
+        `template-${key} consumes template-contracts`,
+      ).toBeDefined();
+    }
+  });
+
+  it('detects DOM references in declaration initializers and defaults but not declaration names', () => {
+    for (const [source, token] of [
+      ['const root = document;', 'document'],
+      ['function f(root = window) {}', 'window'],
+      ['const value = { root: document };', 'document'],
+      ['class Example { root = window; }', 'window'],
+      ['const { root = document } = value;', 'document'],
+      ['enum Example { Root = window }', 'window'],
+    ]) {
+      expect(findForbiddenDomTokens(source), source).toEqual([token]);
+    }
+    for (const source of [
+      'const document = 1;',
+      'function f(window: string) {}',
+      'interface Options { window: string; }',
+      'const value = { document: 1 };',
+      'class Example { window = 1; }',
+      'const { value: document } = source;',
+    ]) {
+      expect(findForbiddenDomTokens(source), source).toEqual([]);
+    }
   });
 
   it('rejects incomplete repository identity, duplicate nodes, missing repository nodes, and invalid kinds', () => {
