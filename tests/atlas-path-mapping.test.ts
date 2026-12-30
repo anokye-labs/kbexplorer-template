@@ -167,6 +167,16 @@ describe('Atlas relocation mappings', () => {
     expect(graph.nodes.find(node => node.id === 'repo-root')?.rawContent).toContain('1 root files');
   });
 
+  it('loads a host-owned public overlay alongside the Atlas public assets', async () => {
+    const manifest = fixture(readFileSync(new URL('../content/config.yaml', import.meta.url), 'utf8'));
+    manifest.tree.push({ path: 'public', type: 'tree' }, { path: 'public/logo.svg', type: 'blob' });
+    const { graph } = await buildKnowledgeBaseFromManifest(manifest, buildConfigFromManifest(manifest));
+    expect(graph.nodes.find(node => node.id === 'dir-public')?.rawContent).toContain('logo.svg');
+    expect(graph.nodes.some(node => node.id === 'file-src/views/ReadingView.tsx')).toBe(true);
+    const ids = graph.nodes.map(node => node.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it('retains the root manifest when there is no relocated copy', async () => {
     const manifest = fixture(configRaw);
     manifest.tree = manifest.tree.filter(item => !item.path.startsWith('packages/'));

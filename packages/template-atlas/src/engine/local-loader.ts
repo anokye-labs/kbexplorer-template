@@ -13,7 +13,7 @@ import { loadKnowledgeBase } from './loader';
 import type { EngineEnv } from '@anokye-labs/kbexplorer-engine';
 import { browserWasmLocateFile } from './store/browser-wasm';
 import { toLogicalPath } from '@anokye-labs/kbexplorer-engine';
-import { pathMappingsForConfig } from './path-mappings';
+import { applicablePathMappings, pathMappingsForConfig } from './path-mappings';
 
 // ── Manifest Types ─────────────────────────────────────────
 
@@ -112,7 +112,7 @@ export async function buildKnowledgeBaseFromManifest(
   config: KBConfig,
   env?: EngineEnv,
 ): Promise<{ graph: KBGraph; config: KBConfig; themeFileRaw: string | null }> {
-  const pathMappings = pathMappingsForConfig(config);
+  const pathMappings = applicablePathMappings(pathMappingsForConfig(config), manifest.tree);
   const generatedCopy = 'packages/template-atlas/src/generated/repo-manifest.json';
   const generatedRoot = 'src/generated/repo-manifest.json';
   const generatedCopyEntry = manifest.tree.find(item => item.path === generatedCopy);

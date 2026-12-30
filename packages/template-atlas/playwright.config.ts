@@ -23,7 +23,8 @@ export default defineConfig({
       timeout: 10000,
     },
     {
-      command: 'npm run dev -- --host 127.0.0.1 --port 4175 --strictPort',
+      // The local loader imports the generated manifest statically, so a clean checkout needs one first.
+      command: 'npm run prebuild && npm run dev -- --host 127.0.0.1 --port 4175 --strictPort',
       url: 'http://127.0.0.1:4175',
       env: {
         VITE_GH_API_BASE: 'http://127.0.0.1:3457',
@@ -32,7 +33,7 @@ export default defineConfig({
         VITE_KB_BRANCH: 'main',
       },
       reuseExistingServer: false,
-      timeout: 60000,
+      timeout: 180000,
     },
   ],
 });

@@ -14,6 +14,19 @@ export function pathMappingsForConfig(config: KBConfig): PathMapping[] {
   });
 }
 
+/**
+ * `public/` is an overlay: a host may own one alongside the Atlas assets. Engine
+ * rejects two physical directories with one logical identity, so the host keeps
+ * `public` and the Atlas assets keep their physical identities.
+ */
+export function applicablePathMappings(
+  mappings: PathMapping[],
+  tree: ReadonlyArray<{ path: string }>,
+): PathMapping[] {
+  const hostHasPublic = tree.some(item => item.path === 'public' || item.path.startsWith('public/'));
+  return hostHasPublic ? mappings.filter(mapping => mapping.to !== 'public') : mappings;
+}
+
 export function logicalFileNodeId(path: string, config: KBConfig): string {
   return `file-${toLogicalPath(path, pathMappingsForConfig(config))}`;
 }
