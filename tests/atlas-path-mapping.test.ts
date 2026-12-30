@@ -3,7 +3,7 @@ import { buildConfigFromManifest, buildKnowledgeBaseFromManifest, type RepoManif
 import { DEFAULT_CONFIG } from '../packages/template-atlas/src/types';
 import { logicalFileNodeId, pathMappingsForConfig } from '../packages/template-atlas/src/engine/path-mappings';
 import { installInMemoryLocalStorage, installRemoteApiFetchMock, type RemoteApiFixture } from './golden/remote-api-fetch-mock';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
 const configRaw = `
 pathMappings:
@@ -35,6 +35,29 @@ function fixture(config: string | null): RepoManifest {
 afterEach(() => vi.restoreAllMocks());
 
 describe('Atlas relocation mappings', () => {
+  it('preserves the pre-existing Atlas template identity without leaving source entries unmapped', async () => {
+    const configRaw = readFileSync(new URL('../content/config.yaml', import.meta.url), 'utf8');
+    const manifest = fixture(configRaw);
+    manifest.tree.push({ path: 'packages/template-atlas/src/template.ts', type: 'blob' });
+    const config = buildConfigFromManifest(manifest);
+    const { graph } = await buildKnowledgeBaseFromManifest(manifest, config);
+    expect(graph.nodes.find(node => node.id === 'file-packages/template-atlas/src/template.ts')?.source)
+      .toMatchObject({ type: 'file', path: 'packages/template-atlas/src/template.ts' });
+    expect(graph.nodes.some(node => node.id === 'file-src/template.ts')).toBe(false);
+    expect(graph.edges.some(edge =>
+      edge.from === 'dir-packages/template-atlas' &&
+      edge.to === 'file-packages/template-atlas/src/template.ts' &&
+      edge.type === 'contains',
+    )).toBe(true);
+
+    for (const entry of readdirSync(new URL('../packages/template-atlas/src', import.meta.url))) {
+      if (entry.startsWith('.')) continue;
+      const physical = `packages/template-atlas/src/${entry}`;
+      const logical = entry === 'template.ts' ? physical : `src/${entry}`;
+      expect(logicalFileNodeId(physical, config), physical).toBe(`file-${logical}`);
+    }
+  });
+
   it('counts the relocated index as a root file in the shipped configuration', async () => {
     const manifest = fixture(readFileSync(new URL('../content/config.yaml', import.meta.url), 'utf8'));
     manifest.tree.push({ path: 'packages/template-atlas/index.html', type: 'blob' });
@@ -68,6 +91,13 @@ describe('Atlas relocation mappings', () => {
 
   it('rejects genuine path collisions', async () => {
     const manifest = fixture(configRaw);
+    manifest.tree.push({ path: 'src/views/Other.tsx', type: 'blob' });
+    await expect(buildKnowledgeBaseFromManifest(manifest, buildConfigFromManifest(manifest)))
+      .rejects.toThrow(/pathMappings collision/);
+  });
+
+  it('rejects genuine collisions with the shipped granular mappings', async () => {
+    const manifest = fixture(readFileSync(new URL('../content/config.yaml', import.meta.url), 'utf8'));
     manifest.tree.push({ path: 'src/views/Other.tsx', type: 'blob' });
     await expect(buildKnowledgeBaseFromManifest(manifest, buildConfigFromManifest(manifest)))
       .rejects.toThrow(/pathMappings collision/);
