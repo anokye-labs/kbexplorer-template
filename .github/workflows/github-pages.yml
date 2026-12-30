@@ -56,7 +56,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run isolated template browser gate
-        run: npm run test:e2e --workspace "${{ matrix.workspace }}"
+        run: npm run test:e2e --workspace "${{ matrix.workspace }}" -- --reporter=list,html
 
       - name: Upload template Playwright report
         if: always()
