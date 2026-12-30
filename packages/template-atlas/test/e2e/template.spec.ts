@@ -32,3 +32,43 @@ test('Browse All Nodes opens the graph overview', async ({ page }) => {
   await expect(page).toHaveURL(/#\/overview$/);
   await expect(page.getByText(/\d+ nodes · \d+ edges · \d+ clusters/)).toBeVisible();
 });
+
+test('shared Twin load, search, deep dive, and related navigation journey', async ({ page }, testInfo) => {
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Explore the Graph' })).toBeVisible({ timeout: 30000 });
+
+  await page.keyboard.press('Control+k');
+  await expect(page.getByTestId('search-dialog')).toBeVisible();
+  const input = page.getByTestId('search-input');
+  await input.fill('Cluster group collapse');
+  await expect(page.getByTestId('search-result-0')).toBeVisible({ timeout: 10000 });
+  await page.keyboard.press('Enter');
+
+  await expect(page).toHaveURL(/\/#\/node\//, { timeout: 10000 });
+  await expect(page.locator('.kb-prose')).toBeVisible({ timeout: 10000 });
+  if (testInfo.project.name.startsWith('mobile')) {
+    await page.goBack();
+    await expect(page).toHaveURL(/#\/node\/home/, { timeout: 10000 });
+    return;
+  }
+  const relatedLabel = page.getByText('Related', { exact: true }).first();
+  await expect(relatedLabel).toBeVisible({ timeout: 10000 });
+  const relatedLink = relatedLabel.locator('..').locator('a[href*="#/node/"]').first();
+  await expect(relatedLink).toBeVisible();
+  await relatedLink.click();
+  await expect(page).toHaveURL(/\/#\/node\//, { timeout: 10000 });
+});
+
+test('shared Twin failure exposes retry and recovers when the twin returns', async ({ page }) => {
+  let unavailable = true;
+  await page.route('http://127.0.0.1:3457/**', route => {
+    if (unavailable) return route.abort();
+    return route.continue();
+  });
+
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible({ timeout: 30000 });
+  unavailable = false;
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.getByRole('button', { name: 'Explore the Graph' })).toBeVisible({ timeout: 30000 });
+});
