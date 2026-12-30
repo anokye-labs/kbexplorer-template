@@ -301,6 +301,10 @@ function main(args) {
   const contractsRoot = join(repoRoot, 'packages', 'template-contracts', 'src');
   for (const file of sourceFiles(contractsRoot)) {
     const source = readFileSync(file, 'utf8');
+    const violations = findForbiddenDomTokens(source);
+    if (violations.length) {
+      throw new Error(`Forbidden DOM assumptions in ${file}: ${violations.join(', ')}`);
+    }
   }
 
   const fixturePath = join(repoRoot, 'packages', 'template-contracts', 'fixtures', 'template-fixture.v1.json');
