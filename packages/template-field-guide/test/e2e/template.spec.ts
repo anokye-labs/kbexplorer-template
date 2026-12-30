@@ -60,14 +60,47 @@ test('shared Twin journey uses hierarchy and related topics for a keyboard-guide
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Problem', exact: true })).toBeFocused();
   await checkAccessibility();
-  await page.keyboard.press('Tab');
   const nextStep = page.getByRole('button', { name: 'README →', exact: true });
+  for (let tab = 0; tab < 12; tab++) {
+    if (await nextStep.evaluate(element => element === document.activeElement)) break;
+    await page.keyboard.press('Tab');
+  }
   await expect(nextStep).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'README', exact: true })).toBeFocused();
 });
 
 test('keeps journey interaction under 200ms and cumulative layout shift under 0.1 in the reduced profile', async ({ page }) => {
+  await page.addInitScript(() => {
+    const shifts: { value: number; sources: unknown[] }[] = [];
+    (window as Window & { __fieldGuideLayoutShifts?: { value: number; sources: unknown[] }[] }).__fieldGuideLayoutShifts = shifts;
+    new PerformanceObserver(list => {
+      for (const entry of list.getEntries()) {
+        const shift = entry as PerformanceEntry & {
+          value: number;
+          hadRecentInput: boolean;
+          sources?: {
+            node?: Node;
+            previousRect: DOMRectReadOnly;
+            currentRect: DOMRectReadOnly;
+          }[];
+        };
+        if (!shift.hadRecentInput) {
+          shifts.push({
+            value: shift.value,
+            sources: shift.sources?.map(({ node, previousRect, currentRect }) => ({
+              node: node instanceof Element
+                ? `${node.tagName.toLowerCase()}.${String((node as HTMLElement).className)}`
+                : node?.nodeName ?? 'unknown',
+              previous: { x: previousRect.x, y: previousRect.y, width: previousRect.width, height: previousRect.height },
+              current: { x: currentRect.x, y: currentRect.y, width: currentRect.width, height: currentRect.height },
+            })) ?? [],
+          });
+        }
+      }
+    }).observe({ type: 'layout-shift', buffered: true });
+  });
+
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Network.enable');
   await cdp.send('Network.emulateNetworkConditions', {
@@ -82,6 +115,17 @@ test('keeps journey interaction under 200ms and cumulative layout shift under 0.
   await page.goto('/');
   const search = page.getByRole('searchbox', { name: 'Find a topic' });
   await expect(search).toBeVisible({ timeout: 30000 });
+  const cls = await page.evaluate(async () => {
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    const shifts = (window as Window & { __fieldGuideLayoutShifts?: { value: number; sources: unknown[] }[] }).__fieldGuideLayoutShifts;
+    if (!shifts) throw new Error('Expected the layout-shift observer to be installed');
+    return {
+      value: shifts.reduce((total, shift) => total + shift.value, 0),
+      entries: shifts,
+    };
+  });
+  expect(cls.value, `Layout shift entries: ${JSON.stringify(cls.entries)}`).toBeLessThanOrEqual(0.1);
+
   const interactionMs = await search.evaluate(async input => {
     if (!(input instanceof HTMLInputElement)) throw new Error('Expected the search input');
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
@@ -96,12 +140,6 @@ test('keeps journey interaction under 200ms and cumulative layout shift under 0.
   await expect(page.getByRole('button', { name: conceptTitle, exact: true })).toBeVisible();
   await page.getByRole('button', { name: conceptTitle, exact: true }).click();
   await expect(page.getByRole('heading', { name: conceptTitle, exact: true })).toBeVisible();
-
-  const cls = await page.evaluate(() => performance.getEntriesByType('layout-shift').reduce((total, entry) => {
-    const shift = entry as PerformanceEntry & { value: number; hadRecentInput: boolean };
-    return total + (shift.hadRecentInput ? 0 : shift.value);
-  }, 0));
-  expect(cls).toBeLessThanOrEqual(0.1);
 });
 
 test('keeps the loading state visible while live repository data is delayed', async ({ page }) => {

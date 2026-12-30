@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { KBNode } from '@anokye-labs/kbexplorer-core';
 import { App } from '../src/App';
-import { buildGuideChapters, findChapter, filterChapters, relatedNodes, supportingNodes, topicText } from '../src/guide';
+import { buildGuideChapters, findChapter, filterChapters, relatedNodes, relatedNodesWithContext, supportingNodes, topicContextNode, topicText } from '../src/guide';
 
 const node = (id: string, title: string, cluster = 'learning'): KBNode => ({
   id,
@@ -64,6 +64,16 @@ describe('Field Guide presentation', () => {
     expect(supportingNodes({ ...graph, nodes: [concept, evidence] }, concept.id)).toEqual([evidence]);
   });
 
+  it('inherits parent context only for section nodes', () => {
+    const parent = node('parent', 'Parent');
+    const issue = { ...node('issue-10', 'Issue'), parent: parent.id };
+    const section = { ...node('section', 'Section'), parent: issue.id, nodeType: 'section' as const };
+    const graphWithHierarchy = { ...graph, nodes: [parent, issue, section] };
+
+    expect(topicContextNode(graphWithHierarchy, issue)).toBe(issue);
+    expect(topicContextNode(graphWithHierarchy, section)).toBe(issue);
+  });
+
   it('finds the chapter containing a related node without losing the current chapter for unknown nodes', () => {
     expect(findChapter(chapters, 'concept', 'start')).toBe('deeper');
     expect(findChapter(chapters, 'outside', 'start')).toBe('start');
@@ -98,11 +108,41 @@ describe('Field Guide presentation', () => {
     expect(result.map(item => item.id)).toEqual(['concept']);
   });
 
+  it('uses selected-node suggestions before inherited context and excludes containment duplicates', () => {
+    const repository = node('repo-meta', 'Repository');
+    const issue = { ...node('issue-10', 'Issue'), parent: repository.id };
+    const evidence = { ...node('problem', 'Problem'), parent: issue.id };
+    const issueDoc = node('issue-doc', 'Issue document');
+    const sharedDoc = node('shared-doc', 'Shared document');
+    const repositoryDoc = node('repo-doc', 'Repository document');
+    const graphWithRelations = {
+      ...graph,
+      nodes: [repository, issue, evidence, issueDoc, sharedDoc, repositoryDoc],
+      related: {
+        [issue.id]: [issueDoc.id, sharedDoc.id, evidence.id, issue.id, repository.id],
+        [repository.id]: [repositoryDoc.id, sharedDoc.id, issue.id, repository.id],
+      },
+    };
+
+    expect(relatedNodesWithContext(graphWithRelations, issue.id, repository.id))
+      .toEqual([issueDoc, sharedDoc, repositoryDoc]);
+    expect(supportingNodes(graphWithRelations, issue.id)).toEqual([evidence]);
+  });
+
   it('uses structured source text when Markdown is absent', () => {
     const item = { ...node('person', 'Person'), rawContent: '', sourceFile: { path: 'person.yaml', raw: 'name: Ada', format: 'yaml' as const } };
     expect(topicText(item)).toBe('name: Ada');
     expect(topicText({ ...item, sourceFile: undefined, data: { name: 'Ada' } })).toContain('"name": "Ada"');
     expect(topicText({ ...item, sourceFile: undefined })).toBe('No text is available for this topic.');
+  });
+
+  it('searches structured topic text displayed by the reader', () => {
+    const person = {
+      ...node('ada', 'Ada Lovelace'),
+      rawContent: '',
+      data: { '@type': 'person', name: 'Ada Lovelace' },
+    };
+    expect(filterChapters([{ ...chapters[0], nodes: [person] }], 'person')[0].nodes).toEqual([person]);
   });
 
   it('makes the missing integration explicit instead of displaying invented knowledge', () => {

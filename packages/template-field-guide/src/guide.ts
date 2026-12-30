@@ -45,6 +45,11 @@ export function supportingNodes(graph: KBGraph, nodeId: string): KBNode[] {
   return graph.nodes.filter(node => node.parent === nodeId);
 }
 
+export function topicContextNode(graph: KBGraph, node: KBNode): KBNode {
+  if (node.nodeType !== 'section' || !node.parent) return node;
+  return graph.nodes.find(candidate => candidate.id === node.parent) ?? node;
+}
+
 export function findChapter(chapters: GuideChapter[], nodeId: string, fallback: string): string {
   return chapters.find(chapter => chapter.nodes.some(node => node.id === nodeId))?.id ?? fallback;
 }
@@ -54,6 +59,22 @@ export function relatedNodes(graph: KBGraph, nodeId: string): KBNode[] {
   return (graph.related[nodeId] ?? [])
     .map(id => nodes.get(id))
     .filter((node): node is KBNode => node !== undefined && node.id !== nodeId);
+}
+
+export function relatedNodesWithContext(graph: KBGraph, nodeId: string, contextNodeId = nodeId): KBNode[] {
+  const evidenceIds = new Set(supportingNodes(graph, nodeId).map(node => node.id));
+  const excludedIds = new Set([nodeId, contextNodeId, ...evidenceIds]);
+  const seenIds = new Set(excludedIds);
+  const candidates = [
+    ...relatedNodes(graph, nodeId),
+    ...(contextNodeId === nodeId ? [] : relatedNodes(graph, contextNodeId)),
+  ];
+
+  return candidates.filter(node => {
+    if (seenIds.has(node.id)) return false;
+    seenIds.add(node.id);
+    return true;
+  });
 }
 
 export function topicText(node: KBNode): string {
@@ -72,7 +93,7 @@ export function filterChapters(chapters: GuideChapter[], query: string): GuideCh
       ...chapter,
       nodes: chapter.nodes.filter(node => {
         const reference = node.source.type === 'issue' ? `#${node.source.number}` : '';
-        return [node.title, node.rawContent, reference].some(value => value.toLocaleLowerCase().includes(term));
+        return [node.title, topicText(node), reference].some(value => value.toLocaleLowerCase().includes(term));
       }),
     }))
     .filter(chapter => chapter.nodes.length > 0);

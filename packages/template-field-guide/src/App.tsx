@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import type { KBNode } from '@anokye-labs/kbexplorer-core';
-import { buildGuideChapters, filterChapters, findChapter, relatedNodes, supportingNodes, topicText, type GuideState } from './guide';
+import { buildGuideChapters, filterChapters, findChapter, relatedNodesWithContext, supportingNodes, topicContextNode, topicText, type GuideState } from './guide';
 import { templateDescriptor } from './template';
 
 interface AppProps {
@@ -79,18 +79,12 @@ export function App({ state = { status: 'unavailable' }, onRetry }: AppProps) {
   const matchingTopicCount = filteredChapters.reduce((count, item) => count + item.nodes.length, 0);
   const chapter = chapters.find(item => item.id === chapterId);
   const selectedNode = graph?.nodes.find(node => node.id === nodeId);
-  const contextNode = selectedNode?.parent
-    ? graph?.nodes.find(node => node.id === selectedNode.parent) ?? selectedNode
-    : selectedNode;
-  const evidence = graph && selectedNode && contextNode?.id === selectedNode.id
+  const contextNode = graph && selectedNode ? topicContextNode(graph, selectedNode) : selectedNode;
+  const evidence = graph && selectedNode
     ? supportingNodes(graph, selectedNode.id)
     : [];
-  const evidenceIds = new Set(contextNode && graph
-    ? supportingNodes(graph, contextNode.id).map(node => node.id)
-    : []);
-  const nextSteps = contextNode && graph
-    ? relatedNodes(graph, contextNode.id)
-      .filter(node => node.id !== contextNode.id && !evidenceIds.has(node.id))
+  const nextSteps = graph && selectedNode
+    ? relatedNodesWithContext(graph, selectedNode.id, contextNode?.id)
     : [];
 
   return (

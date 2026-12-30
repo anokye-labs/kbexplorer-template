@@ -179,11 +179,59 @@ test('home and chapter layouts match visual baselines', async ({ page }) => {
   });
 });
 
-test('initial chapters become interactive within the 5-second budget', async ({ page }) => {
-  const startedAt = Date.now();
-  await page.goto('/');
-  await expect(page.locator('.chapter-card').first()).toBeVisible({ timeout: 5000 });
-  expect(Date.now() - startedAt, 'first chapter should be visible after loading the configured graph').toBeLessThan(5000);
+test('fully loaded chapters meet the desktop and mobile 4x CPU/Fast 3G budgets', async ({ browser }) => {
+  test.setTimeout(180000);
+  const profiles = [
+    { name: 'desktop', viewport: { width: 1280, height: 800 }, budgetMs: 2500 },
+    { name: 'mobile', viewport: { width: 390, height: 844 }, budgetMs: 3500 },
+  ];
+  const medians: { name: string; budgetMs: number; runs: number[]; medianMs: number }[] = [];
+
+  for (const profile of profiles) {
+    const runs: number[] = [];
+    for (let run = 0; run < 5; run++) {
+      const context = await browser.newContext({
+        baseURL: 'http://127.0.0.1:4176',
+        viewport: profile.viewport,
+      });
+      try {
+        const page = await context.newPage();
+        const cdp = await context.newCDPSession(page);
+        await cdp.send('Network.enable');
+        await cdp.send('Network.emulateNetworkConditions', {
+          offline: false,
+          latency: 150,
+          downloadThroughput: 200 * 1024,
+          uploadThroughput: 75 * 1024,
+          connectionType: 'cellular3g',
+        });
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+        await page.goto('/');
+        await expect(page.getByRole('heading', { name: 'Find your way through the knowledge base.' })).toBeVisible({ timeout: 30000 });
+        await expect(page.getByRole('searchbox', { name: 'Find a topic' })).toBeVisible({ timeout: 30000 });
+        await expect(page.locator('.chapter-card').first()).toBeVisible({ timeout: 30000 });
+        runs.push(await page.evaluate(() => performance.now()));
+      } finally {
+        await context.close();
+      }
+    }
+
+    const sortedRuns = [...runs].sort((a, b) => a - b);
+    medians.push({
+      name: profile.name,
+      budgetMs: profile.budgetMs,
+      runs,
+      medianMs: sortedRuns[2],
+    });
+  }
+
+  const overBudget = medians.filter(result => result.medianMs > result.budgetMs);
+  expect(
+    overBudget,
+    `Five-run results: ${medians.map(result =>
+      `${result.name} ${result.medianMs.toFixed(0)}ms / ${result.budgetMs}ms (runs: ${result.runs.map(value => value.toFixed(0)).join(', ')}ms)`,
+    ).join('; ')}`,
+  ).toEqual([]);
 });
 
 test('long unbroken chapter and topic titles stay within mobile containers', async ({ page }) => {
