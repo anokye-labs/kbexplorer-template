@@ -26,6 +26,7 @@ import {
   findForbiddenPresentationSpecifiers,
   validateFixtureSearch,
   validateFixtureNodes,
+  findForbiddenDomTokens,
 } from '../scripts/validate-cross-template-contract.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -113,6 +114,10 @@ describe('cross-template contract matrix', () => {
       expect(resolveTemplateFixtureProvider(fixture, 'ready').nodes).toEqual(fixture.nodes);
       expect(resolveTemplateFixtureProvider(fixture, 'error', 'Provider unavailable').status)
         .toBe('error');
+      expect(resolveTemplateFixtureProvider(
+        { ...fixture, nodes: [] },
+        'ready',
+      ).status).toBe('empty');
     });
 
     it(`${key} consumes only the public presentation boundary`, () => {
@@ -206,6 +211,21 @@ describe('cross-template contract matrix', () => {
       file,
       root,
     )).toEqual(['@anokye-labs/kbexplorer-template-brief']);
+  });
+
+  it('rejects DOM assumptions in presentation sources', () => {
+    expect(findForbiddenDomTokens(`
+      export function readGlobal() { return window.location.href; }
+    `)).toEqual(['window']);
+    expect(findForbiddenDomTokens(`
+      const value = import.meta.env.VITE_KB_LOCAL;
+      const element = document.querySelector('main');
+      const node = new HTMLElement();
+    `)).toEqual(['import.meta.env', 'document', 'HTMLElement']);
+    expect(findForbiddenDomTokens(`
+      interface WindowOptions { window: string; }
+      function render(windowName: string) { return windowName; }
+    `)).toEqual([]);
   });
 
   it('rejects incomplete repository identity, duplicate nodes, missing repository nodes, and invalid kinds', () => {

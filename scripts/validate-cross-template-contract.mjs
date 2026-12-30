@@ -175,6 +175,59 @@ export function findIdentifierNames(source, names) {
   return [...found];
 }
 
+export function findForbiddenDomTokens(source, forbiddenTokens = [
+  'window',
+  'document',
+  'HTMLElement',
+  'import.meta.env',
+]) {
+  const sourceFile = ts.createSourceFile('source.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const found = new Set();
+  const declarationParents = new Set([
+    ts.SyntaxKind.VariableDeclaration,
+    ts.SyntaxKind.Parameter,
+    ts.SyntaxKind.PropertySignature,
+    ts.SyntaxKind.PropertyDeclaration,
+    ts.SyntaxKind.PropertyAssignment,
+    ts.SyntaxKind.EnumMember,
+    ts.SyntaxKind.MethodDeclaration,
+    ts.SyntaxKind.FunctionDeclaration,
+    ts.SyntaxKind.ClassDeclaration,
+    ts.SyntaxKind.InterfaceDeclaration,
+    ts.SyntaxKind.TypeAliasDeclaration,
+    ts.SyntaxKind.TypeParameter,
+    ts.SyntaxKind.ImportClause,
+    ts.SyntaxKind.ImportSpecifier,
+    ts.SyntaxKind.ImportEqualsDeclaration,
+    ts.SyntaxKind.BindingElement,
+  ]);
+  const visit = node => {
+    if (ts.isIdentifier(node) && forbiddenTokens.includes(node.text)) {
+      const parentKind = node.parent?.kind;
+      if (
+        !declarationParents.has(parentKind) ||
+        (ts.isVariableDeclaration(node.parent) && node.parent.name !== node &&
+          ts.isParameter(node.parent) && node.parent.name !== node)
+      ) {
+        found.add(node.text);
+      }
+    }
+    if (
+      forbiddenTokens.includes('import.meta.env') &&
+      ts.isPropertyAccessExpression(node) &&
+      ts.isMetaProperty(node.expression) &&
+      node.expression.keywordToken === ts.SyntaxKind.ImportKeyword &&
+      node.expression.name.text === 'meta' &&
+      node.name.text === 'env'
+    ) {
+      found.add('import.meta.env');
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return [...found];
+}
+
 export function validateFixtureEdges(fixture) {
   const nodeIds = new Set(fixture.nodes.map(node => node.id));
   for (const edge of fixture.edges) {
