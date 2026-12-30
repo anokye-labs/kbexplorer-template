@@ -142,6 +142,33 @@ describe('Atlas relocation mappings', () => {
       .toMatchObject({ type: 'file', path: 'src/generated/repo-manifest.json' });
   });
 
+  it.each([
+    ['broad', configRaw],
+    ['shipped', readFileSync(new URL('../content/config.yaml', import.meta.url), 'utf8')],
+  ])('handles the root-generated manifest before the Atlas copy exists with %s mappings', async (_label, config) => {
+    const manifest = fixture(config);
+    manifest.tree = manifest.tree.filter(item =>
+      item.path !== 'packages/template-atlas/src/generated/repo-manifest.json',
+    );
+    manifest.tree.push({ path: 'packages/template-atlas/src', type: 'tree' });
+    const { graph } = await buildKnowledgeBaseFromManifest(manifest, buildConfigFromManifest(manifest));
+    expect(graph.nodes.find(node => node.id === 'file-src/views/ReadingView.tsx')?.source)
+      .toMatchObject({ type: 'file', path: 'packages/template-atlas/src/views/ReadingView.tsx' });
+  });
+
+  it('still rejects other root source collisions before the Atlas manifest copy exists', async () => {
+    const manifest = fixture(configRaw);
+    manifest.tree = manifest.tree.filter(item =>
+      item.path !== 'packages/template-atlas/src/generated/repo-manifest.json',
+    );
+    manifest.tree.push(
+      { path: 'packages/template-atlas/src', type: 'tree' },
+      { path: 'src/views/Other.tsx', type: 'blob' },
+    );
+    await expect(buildKnowledgeBaseFromManifest(manifest, buildConfigFromManifest(manifest)))
+      .rejects.toThrow(/pathMappings collision/);
+  });
+
   it('does not treat a directory named like the generated copy as the duplicate file', async () => {
     const manifest = fixture(configRaw);
     manifest.tree = manifest.tree.map(item =>

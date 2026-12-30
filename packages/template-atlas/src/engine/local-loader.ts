@@ -114,11 +114,14 @@ export async function buildKnowledgeBaseFromManifest(
 ): Promise<{ graph: KBGraph; config: KBConfig; themeFileRaw: string | null }> {
   const pathMappings = pathMappingsForConfig(config);
   const generatedCopy = 'packages/template-atlas/src/generated/repo-manifest.json';
-  // The build copies the root-generated manifest into Atlas; keep one graph
-  // entry without masking collisions with any other root source files.
   const generatedRoot = 'src/generated/repo-manifest.json';
+  const generatedCopyEntry = manifest.tree.find(item => item.path === generatedCopy);
+  // The root-generated artifact must not create a directory collision before
+  // the build has copied it into Atlas. Preserve other root source collisions.
   const excludeTreeFiles = pathMappings.length &&
-    manifest.tree.some(item => item.type === 'blob' && item.path === generatedCopy) &&
+    (!generatedCopyEntry || generatedCopyEntry.type === 'blob') &&
+    manifest.tree.some(item => item.path === 'packages/template-atlas/src' ||
+      item.path.startsWith('packages/template-atlas/src/')) &&
     manifest.tree.some(item => item.type === 'blob' && item.path === generatedRoot) &&
     toLogicalPath(generatedCopy, pathMappings) === generatedRoot
     ? [generatedRoot]
