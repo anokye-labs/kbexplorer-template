@@ -1,4 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { templateDescriptor as atlasDescriptor } from '../../packages/template-atlas/src/template';
+import { templateDescriptor as briefDescriptor } from '../../packages/template-brief/src/template';
+import { templateDescriptor as fieldGuideDescriptor } from '../../packages/template-field-guide/src/template';
 
 async function verifyTemplate(page: import('@playwright/test').Page, url: string, heading: string, summary: string) {
   await page.goto(url);
@@ -16,8 +19,8 @@ test('Atlas exposes its public descriptor journey without overflow', async ({ pa
   await verifyTemplate(
     page,
     'http://127.0.0.1:4175/',
-    'Repository Atlas',
-    'Scaffolded atlas presentation template consuming shared contracts only.',
+    atlasDescriptor.title,
+    atlasDescriptor.summary,
   );
 });
 
@@ -25,8 +28,8 @@ test('Brief exposes its public descriptor journey without overflow', async ({ pa
   await verifyTemplate(
     page,
     'http://127.0.0.1:4174/',
-    'Execution Briefing.',
-    'A clear line from current work to the evidence behind it.',
+    `${briefDescriptor.title}.`,
+    briefDescriptor.summary,
   );
 });
 
@@ -34,7 +37,7 @@ test('Field Guide exposes its public descriptor journey without overflow', async
   await verifyTemplate(
     page,
     'http://127.0.0.1:4176/',
-    'Guided Field Guide',
-    'Scaffolded field-guide presentation template consuming shared contracts only.',
+    fieldGuideDescriptor.title,
+    fieldGuideDescriptor.summary,
   );
 });

@@ -116,7 +116,9 @@ test('has no WCAG 2.2 A/AA accessibility violations', async ({ page }) => {
   expect(results.violations).toEqual([]);
 });
 
-test('CDP profile records desktop render and interaction signals', async ({ browser, browserName }, testInfo) => {
+// These hard thresholds gate the local CDP profile; they are not evidence of
+// the separately agreed live-data Fast 3G/4× CPU performance budgets.
+test('gating CDP profile: desktop render and interaction thresholds', async ({ browser, browserName }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop-chromium', 'Desktop CDP profile runs once');
   test.skip(browserName !== 'chromium', 'CDP network and CPU emulation are Chromium-only');
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -161,7 +163,7 @@ test('CDP profile records desktop render and interaction signals', async ({ brow
   await context.close();
 });
 
-test('CDP profile records mobile first-content and viewport signals', async ({ browser, browserName }, testInfo) => {
+test('gating CDP profile: mobile first-content and viewport thresholds', async ({ browser, browserName }, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile-chromium', 'Mobile CDP profile runs once');
   test.skip(browserName !== 'chromium', 'CDP network and CPU emulation are Chromium-only');
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
