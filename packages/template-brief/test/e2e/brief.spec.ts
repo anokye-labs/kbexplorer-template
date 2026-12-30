@@ -116,7 +116,8 @@ test('has no WCAG 2.2 A/AA accessibility violations', async ({ page }) => {
   expect(results.violations).toEqual([]);
 });
 
-test('CDP profile records desktop render and interaction signals', async ({ browser, browserName }) => {
+test('CDP profile records desktop render and interaction signals', async ({ browser, browserName }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-chromium', 'Desktop CDP profile runs once');
   test.skip(browserName !== 'chromium', 'CDP network and CPU emulation are Chromium-only');
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
@@ -160,7 +161,8 @@ test('CDP profile records desktop render and interaction signals', async ({ brow
   await context.close();
 });
 
-test('CDP profile records mobile first-content and viewport signals', async ({ browser, browserName }) => {
+test('CDP profile records mobile first-content and viewport signals', async ({ browser, browserName }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile-chromium', 'Mobile CDP profile runs once');
   test.skip(browserName !== 'chromium', 'CDP network and CPU emulation are Chromium-only');
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();

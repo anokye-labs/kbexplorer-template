@@ -1,0 +1,109 @@
+{
+  "schemaVersion": "kbx.template-fixture.v1",
+  "repo": {
+    "owner": "anokye-labs",
+    "name": "kbexplorer-template",
+    "nodeId": "repo:anokye-labs/kbexplorer-template"
+  },
+  "nodes": [
+    {
+      "id": "repo:anokye-labs/kbexplorer-template",
+      "kind": "repo",
+      "title": "kbexplorer-template"
+    },
+    {
+      "id": "file:README.md",
+      "kind": "file",
+      "path": "README.md",
+      "title": "Repository overview"
+    },
+    {
+      "id": "file:content/style-system.md",
+      "kind": "file",
+      "path": "content/style-system.md",
+      "title": "Style System",
+      "searchText": "responsive layout viewport units design tokens"
+    },
+    {
+      "id": "issue:553",
+      "kind": "issue",
+      "number": 553,
+      "state": "open",
+      "title": "Define multi-template web experience"
+    },
+    {
+      "id": "issue:554",
+      "kind": "issue",
+      "number": 554,
+      "state": "open",
+      "title": "Define three web template experience briefs"
+    },
+    {
+      "id": "issue:58",
+      "kind": "issue",
+      "number": 58,
+      "state": "closed",
+      "title": "Cluster group collapse",
+      "searchText": "responsive layout cluster collapse"
+    },
+    {
+      "id": "pr:65",
+      "kind": "pr",
+      "number": 65,
+      "state": "open",
+      "title": "chore(deps-dev): Bump eslint from 9.39.4 to 10.2.0"
+    }
+  ],
+  "edges": [
+    {
+      "from": "repo:anokye-labs/kbexplorer-template",
+      "to": "file:README.md",
+      "type": "reads"
+    },
+    {
+      "from": "repo:anokye-labs/kbexplorer-template",
+      "to": "file:content/style-system.md",
+      "type": "contains"
+    },
+    {
+      "from": "repo:anokye-labs/kbexplorer-template",
+      "to": "issue:553",
+      "type": "has_issue"
+    },
+    {
+      "from": "issue:553",
+      "to": "issue:554",
+      "type": "blocks"
+    },
+    {
+      "from": "file:content/style-system.md",
+      "to": "pr:65",
+      "type": "related"
+    }
+  ],
+  "search": {
+    "term": "responsive layout",
+    "expectedMatch": [
+      "file:content/style-system.md",
+      "issue:58"
+    ]
+  },
+  "states": {
+    "loading": {
+      "scenario": "TWIN_SCENARIO=slow",
+      "expectedBehavior": "skeleton or spinner until data resolves"
+    },
+    "ready": {
+      "scenario": "default twin",
+      "expectedBehavior": "orienting content and working primary navigation"
+    },
+    "empty": {
+      "scenario": "TWIN_SCENARIO=empty-repo",
+      "expectedBehavior": "empty-state copy with a clear recovery action"
+    },
+    "validation-failure": {
+      "scenario": "TWIN_SCENARIO=missing-repo",
+      "expectedBehavior": "error banner and retry/back action without blank-screen fallback"
+    }
+  }
+}
