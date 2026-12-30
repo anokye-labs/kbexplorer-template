@@ -365,6 +365,9 @@ The [link assessment](spec-link-assessment) tool already provides graph health a
 Releases are cut as immutable git tags (`vX.Y.Z`) with matching GitHub Releases.
 Host repos that vendor this template should **pin to a tag**, not track `main`.
 
+- **[docs/template-authoring.md](docs/template-authoring.md)** — public
+  presentation boundary, clean-room fourth-template scaffold, compatibility,
+  release, and independent rollback guidance.
 - **[CHANGELOG.md](CHANGELOG.md)** — notable changes per release.
 - **[docs/compatibility.md](docs/compatibility.md)** — template ↔ kbexplorer CLI
   compatibility matrix and the pinning contract (`kbexplorer doctor` treats a

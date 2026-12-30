@@ -9,6 +9,11 @@ repo — and the contract a host repository follows when it vendors the template
 > branch. A tag-pinned install is reproducible and is treated as **satisfied** by
 > `kbexplorer doctor` (no branch-tracking warning).
 
+> **Issue #560 dependency:** the three-template browser, accessibility, visual,
+> responsive, and performance gates are still being completed. Entries below
+> describe the currently verified package/tag pinning and CLI contract, not
+> a claim that the full fourth-presentation gate suite has passed.
+
 ---
 
 ## Template ↔ CLI compatibility matrix
