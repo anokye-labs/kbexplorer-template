@@ -132,6 +132,54 @@ private and npm resolves it through the root workspace, not a registry.
    ranges above mirror current workspace conventions; they are not a verified
    compatibility matrix or reproducible without the resulting lockfile.
 
+   Add `tsconfig.json`:
+
+   ```json
+   {
+     "compilerOptions": {
+       "target": "ES2023",
+       "module": "ESNext",
+       "moduleResolution": "bundler",
+       "jsx": "react-jsx",
+       "strict": true,
+       "skipLibCheck": true,
+       "paths": {
+         "@anokye-labs/kbexplorer-template-contracts":
+           ["../template-contracts/src/index.ts"]
+       },
+       "noEmit": true
+     },
+     "include": ["src/**/*.ts", "src/**/*.tsx", "test/**/*.ts"]
+   }
+   ```
+
+   Add `vite.config.ts` and `index.html`:
+
+   ```ts
+   import { defineConfig } from 'vite';
+   import react from '@vitejs/plugin-react';
+
+   export default defineConfig({
+     plugins: [react()],
+     build: { outDir: 'dist', emptyOutDir: true },
+   });
+   ```
+
+   ```html
+   <!doctype html>
+   <html lang="en">
+     <head>
+       <meta charset="UTF-8" />
+       <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+       <title>Template example</title>
+     </head>
+     <body>
+       <div id="root"></div>
+       <script type="module" src="/src/main.tsx"></script>
+     </body>
+   </html>
+   ```
+
 2. Add a descriptor using the private workspace contracts package.
 
    ```ts
@@ -157,15 +205,58 @@ private and npm resolves it through the root workspace, not a registry.
    `../template-contracts/src/index.ts` in the workspace's TypeScript `paths`
    so its types resolve without relying on a prebuilt `dist`.
 
-3. Build the presentation from public graph data.
+   Add `src/template.ts`, `src/App.tsx`, and `src/main.tsx`:
 
    ```ts
+   // src/template.ts
+   import type { TemplateDescriptor } from
+     '@anokye-labs/kbexplorer-template-contracts';
+
+   export const templateDescriptor: TemplateDescriptor = {
+     key: 'atlas',
+     route: '/example',
+     title: 'Example Presentation',
+     summary: 'A clean-room presentation scaffold.',
+   };
+   ```
+
+   ```tsx
+   // src/App.tsx
    import type { KBGraph } from '@anokye-labs/kbexplorer-core';
+   import { templateDescriptor } from './template';
 
    export function App({ graph }: { graph: KBGraph }) {
-     return <main>{graph.nodes.map(node => <p key={node.id}>{node.title}</p>)}</main>;
+     return (
+       <main>
+         <h1>{templateDescriptor.title}</h1>
+         {graph.nodes.map(node => <p key={node.id}>{node.title}</p>)}
+       </main>
+     );
    }
    ```
+
+   ```tsx
+   // src/main.tsx
+   import { StrictMode } from 'react';
+   import { createRoot } from 'react-dom/client';
+   import type { KBGraph } from '@anokye-labs/kbexplorer-core';
+   import { App } from './App';
+
+   const graph: KBGraph = {
+     nodes: [],
+     edges: [],
+     clusters: [],
+     related: {},
+   };
+
+   createRoot(document.getElementById('root')!).render(
+     <StrictMode>
+       <App graph={graph} />
+     </StrictMode>,
+   );
+   ```
+
+3. Build the presentation from public graph data.
 
    For browser loading, use the published Engine browser entry point and keep
    data acquisition in the application entry point. Do not add imports from
@@ -188,6 +279,18 @@ private and npm resolves it through the root workspace, not a registry.
    template sources. The current contract test in
    `packages/template-brief/test/presentation-boundary.test.ts` is the reference
    shape.
+
+   ```ts
+   // test/template.test.ts
+   import { describe, expect, it } from 'vitest';
+   import { templateDescriptor } from '../src/template';
+
+   describe('example template', () => {
+     it('has a local descriptor', () => {
+       expect(templateDescriptor.route).toBe('/example');
+     });
+   });
+   ```
 
 5. From the repository root, validate the prototype workspace.
 
@@ -251,10 +354,15 @@ For a host repo that vendors the template as a submodule:
 
 ```sh
 git -C .kbexplorer fetch --tags
-git -C .kbexplorer checkout v0.4.2
+git -C .kbexplorer checkout --detach v0.4.2
+test "$(git -C .kbexplorer describe --tags --exact-match)" = "v0.4.2"
 git add .kbexplorer
 git commit -m "chore: roll back kbexplorer-template to v0.4.2"
 ```
+
+That example restores the gitlink and verifies that the submodule is at the
+exact tag commit. Replace `v0.4.2` with the previously verified matrix and
+lockfile state; do not use `git checkout` on the host repo itself.
 
 For CLI bootstrap, re-run initialization or update the vendored ref to a matrix
 row that was already verified:
@@ -263,16 +371,28 @@ row that was already verified:
 npx @anokye-labs/kbexplorer init --ref v0.4.2
 ```
 
+Then run `npx @anokye-labs/kbexplorer doctor` in the host repository and require
+the template pin check to pass.
+
 For a workspace-local template package, roll back by restoring the lockfile,
 package range, and template-tag pin together, then run:
 
 ```sh
-npm install
+# Restore a known-good host-repository state, including package.json,
+# package-lock.json, and a vendored .kbexplorer gitlink.
+git restore --source=<known-good-commit> -- package.json package-lock.json .kbexplorer
+npm ci
 npm run validate
 npm run build
 npm run lint
 npm run coverage
 ```
+
+The restore commit must be a commit that was verified with the target template
+tag and package lock. `<known-good-commit>` is not a placeholder for `main`;
+replace it with the SHA of that verified state. For an upgrade that is
+partially installed, remove generated dependencies only with normal package
+manager commands: `npm ci` is the reproducible restore step.
 
 After rollback, verify:
 
