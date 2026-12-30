@@ -228,6 +228,29 @@ describe('cross-template contract matrix', () => {
     `)).toEqual([]);
   });
 
+  it('detects DOM references in declaration initializers and defaults but not declaration names', () => {
+    for (const [source, token] of [
+      ['const root = document;', 'document'],
+      ['function f(root = window) {}', 'window'],
+      ['const value = { root: document };', 'document'],
+      ['class Example { root = window; }', 'window'],
+      ['const { root = document } = value;', 'document'],
+      ['enum Example { Root = window }', 'window'],
+    ]) {
+      expect(findForbiddenDomTokens(source), source).toEqual([token]);
+    }
+    for (const source of [
+      'const document = 1;',
+      'function f(window: string) {}',
+      'interface Options { window: string; }',
+      'const value = { document: 1 };',
+      'class Example { window = 1; }',
+      'const { value: document } = source;',
+    ]) {
+      expect(findForbiddenDomTokens(source), source).toEqual([]);
+    }
+  });
+
   it('rejects incomplete repository identity, duplicate nodes, missing repository nodes, and invalid kinds', () => {
     const cases: Array<[(broken: TemplateFixture) => void, string]> = [
       [broken => { broken.repo.owner = ''; }, 'repository identity is incomplete'],

@@ -204,11 +204,7 @@ export function findForbiddenDomTokens(source, forbiddenTokens = [
   const visit = node => {
     if (ts.isIdentifier(node) && forbiddenTokens.includes(node.text)) {
       const parentKind = node.parent?.kind;
-      if (
-        !declarationParents.has(parentKind) ||
-        (ts.isVariableDeclaration(node.parent) && node.parent.name !== node &&
-          ts.isParameter(node.parent) && node.parent.name !== node)
-      ) {
+      if (!declarationParents.has(parentKind) || node.parent.name !== node) {
         found.add(node.text);
       }
     }
