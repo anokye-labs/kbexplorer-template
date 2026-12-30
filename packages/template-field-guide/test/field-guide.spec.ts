@@ -101,6 +101,20 @@ test('failed repository retrieval shows an error and retry loads through the Eng
   await expect(page.getByLabel('Find a topic')).toBeVisible({ timeout: 5000 });
 });
 
+test('retry recovers after a transient browser Engine chunk failure', async ({ page }) => {
+  let engineChunkRequests = 0;
+  await page.route('**/assets/browser-*.js', route => {
+    engineChunkRequests += 1;
+    return engineChunkRequests === 1 ? route.abort() : route.continue();
+  });
+
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toBeVisible();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('searchbox', { name: 'Find a topic' })).toBeVisible({ timeout: 30000 });
+  expect(engineChunkRequests).toBeGreaterThan(1);
+});
+
 test('loads available repository content when only metadata retrieval fails', async ({ page }) => {
   let metadataRequests = 0;
   await page.route('http://127.0.0.1:3456/repos/anokye-labs/kbexplorer-template', route => {
