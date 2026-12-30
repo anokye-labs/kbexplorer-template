@@ -215,4 +215,19 @@ describe('cross-template contract matrix', () => {
       atlasRoot,
     )).toEqual(['../../template-brief/src/template']);
   });
+
+  it('rejects bare sibling-template package imports', () => {
+    const atlasRoot = join(REPO_ROOT, 'packages', 'template-atlas');
+    const atlasApp = join(atlasRoot, 'src', 'App.tsx');
+    expect(findForbiddenPresentationSpecifiers(
+      "import '@anokye-labs/kbexplorer-template-brief';",
+      atlasApp,
+      atlasRoot,
+    )).toEqual(['@anokye-labs/kbexplorer-template-brief']);
+    expect(findForbiddenPresentationSpecifiers(
+      "import '@anokye-labs/kbexplorer-template-atlas';",
+      atlasApp,
+      atlasRoot,
+    )).toEqual([]);
+  });
 });

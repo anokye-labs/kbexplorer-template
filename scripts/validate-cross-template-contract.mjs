@@ -79,11 +79,16 @@ export function findForbiddenPresentationSpecifiers(source, fromFile = null, tem
     ) {
       return true;
     }
-    if (
-      specifier.startsWith('@anokye-labs/kbexplorer-template-') &&
-      specifier !== '@anokye-labs/kbexplorer-template-contracts' &&
-      (specifier.includes('/src/') || specifier.includes('/test/'))
-    ) {
+    if (specifier.startsWith('@anokye-labs/kbexplorer-template-')) {
+      if (specifier === '@anokye-labs/kbexplorer-template-contracts') return false;
+      if (templateRoot) {
+        const templateName = templateRoot.replace(/\\/g, '/').split('/').pop();
+        const selfPackage = `@anokye-labs/kbexplorer-${templateName}`;
+        if (specifier === selfPackage) return false;
+        if (specifier.startsWith(`${selfPackage}/`)) {
+          return specifier.includes('/src/') || specifier.includes('/test/');
+        }
+      }
       return true;
     }
     if (!fromFile || !specifier.startsWith('.')) return false;
