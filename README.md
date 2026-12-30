@@ -370,6 +370,10 @@ Host repos that vendor this template should **pin to a tag**, not track `main`.
   compatibility matrix and the pinning contract (`kbexplorer doctor` treats a
   tag-pinned install as satisfied).
 
+## Publishing
+
+The template app package itself is private and never published. Releases for the `@anokye-labs/kbexplorer-view-kit` workspace package are staged to npm through `.github/workflows/publish-view-kit.yml` using GitHub Actions OIDC Trusted Publishing (`npm stage publish --workspace @anokye-labs/kbexplorer-view-kit --access public --provenance`) with no stored npm tokens. Pushing a `view-kit-v*` tag matching `packages/view-kit/package.json` stages the package; it stays unpublished until a maintainer approves it on npmjs.com with two-factor authentication (2FA). Direct `npm publish` and token-based publishing are not used.
+
 ## License
 
 [MIT](LICENSE)
