@@ -4,6 +4,8 @@
 
 React 19 + TypeScript + Vite 8, `@fluentui/react-components` v9, `vis-network` for graph canvas, hosted on Azure Static Web Apps. Content fetched from GitHub API at runtime.
 
+Two TypeScript versions are installed on purpose. `@typescript/native` is TypeScript 7 and provides the `tsc` command. `typescript` is TypeScript 6, which `typescript-eslint` and `tests/workspace-boundary.test.ts` still need. Both packages include a `tsc`, and npm picks one by package name, so keep the name `@typescript/native`.
+
 ## Critical Rules
 
 ### No Pixels for Sizing

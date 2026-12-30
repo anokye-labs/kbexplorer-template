@@ -217,7 +217,7 @@ const useStyles = makeStyles({
   footer: {
     textAlign: 'center',
     padding: '3rem 5vw',
-    opacity: 0.4,
+    color: tokens.colorNeutralForeground2,
     fontSize: '0.85rem',
   },
 })
