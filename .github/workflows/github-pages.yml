@@ -56,8 +56,8 @@ jobs:
         env:
           TEMPLATE_MATRIX_TARGET: ${{ matrix.workspace }}
 
-      - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Install Playwright browser engines
+        run: npx playwright install --with-deps chromium firefox webkit
 
       - name: Run isolated template browser gate
         run: npm run test:e2e --workspace "${{ matrix.workspace }}" -- --reporter=list,html
@@ -72,7 +72,7 @@ jobs:
             packages/*/playwright-report/
           retention-days: 14
 
-  test:
+  template-browser-contract:
     needs: template-matrix
     runs-on: ubuntu-latest
     steps:
@@ -85,13 +85,46 @@ jobs:
 
       - run: npm ci
 
-      # Generate the root manifest before typecheck/build: kbx reads the host
-      # content and writes src/generated/repo-manifest.json. Atlas's Vite adapter
-      # copies it into the workspace before bundling. `--augment` runs the hybrid
-      # mode: a deterministic local FS build (config/theme/content) augmented
-      # with live GitHub API data (authenticated via GH_TOKEN) for repo metadata
-      # and work data — required for the repo-meta and structural (.github
-      # discovery) nodes the E2E suite asserts.
+      - name: Install Playwright browser engines
+        run: npx playwright install --with-deps chromium firefox webkit
+
+      - name: Run shared template browser contract
+        run: npm run test:e2e:templates:shared -- --reporter=list,html
+        env:
+          # Atlas reads the repository manifest instead of the live GitHub API.
+          VITE_KB_LOCAL: 'true'
+
+      - name: Upload shared template Playwright report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: playwright-template-browser-contract
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
+  test:
+    needs: [template-matrix, template-browser-contract]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.12.0
+          cache: npm
+
+      - run: npm ci
+
+      # Generate the root manifest before typecheck/build: it is gitignored, and
+      # direct `tsc -b` has no `prebuild` hook (#448/#449). kbx writes
+      # src/generated/repo-manifest.json, and Atlas's Vite adapter copies it into
+      # the workspace before bundling. `--augment` runs the hybrid mode: a
+      # deterministic local FS build (config/theme/content) augmented with live
+      # GitHub API data (authenticated via GH_TOKEN) for repo metadata and work
+      # data — required for the repo-meta and structural (.github discovery)
+      # nodes the E2E suite asserts.
       - name: Generate manifest
         run: npx kbx manifest --augment anokye-labs/kbexplorer-template
         env:

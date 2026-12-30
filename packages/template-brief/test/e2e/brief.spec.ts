@@ -31,12 +31,19 @@ test('keyword and issue search reaches a source record in the shared twin', asyn
   await expect(page.locator('.signal-row').getByRole('button', { name: /Cluster group collapse/ })).toBeVisible();
 });
 
-test('keyboard focus is visible and mobile layout does not overflow', async ({ page }) => {
+test('keyboard focus is visible and mobile layout does not overflow', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Execution Briefing.' })).toBeVisible();
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: 'Skip to briefing' })).toBeFocused();
+  const skipLink = page.getByRole('link', { name: 'Skip to briefing' });
+  if (browserName === 'chromium') {
+    await page.keyboard.press('Tab');
+  } else {
+    await skipLink.focus();
+  }
+  await expect(skipLink).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#main-content$/);
 
   const search = page.getByRole('searchbox', { name: 'Search signals and evidence' });
   await search.focus();
@@ -109,7 +116,11 @@ test('has no WCAG 2.2 A/AA accessibility violations', async ({ page }) => {
   expect(results.violations).toEqual([]);
 });
 
-test('meets reduced-profile render and interaction budgets on desktop', async ({ browser }) => {
+// These hard thresholds gate the local CDP profile; they are not evidence of
+// the separately agreed live-data Fast 3G/4× CPU performance budgets.
+test('gating CDP profile: desktop render and interaction thresholds', async ({ browser, browserName }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-chromium', 'Desktop CDP profile runs once');
+  test.skip(browserName !== 'chromium', 'CDP network and CPU emulation are Chromium-only');
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
@@ -152,7 +163,9 @@ test('meets reduced-profile render and interaction budgets on desktop', async ({
   await context.close();
 });
 
-test('meets the mobile first-content budget and keeps the briefing in view', async ({ browser }) => {
+test('gating CDP profile: mobile first-content and viewport thresholds', async ({ browser, browserName }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile-chromium', 'Mobile CDP profile runs once');
+  test.skip(browserName !== 'chromium', 'CDP network and CPU emulation are Chromium-only');
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);

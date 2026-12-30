@@ -57,7 +57,8 @@
     "test:templates": "npm run test:template:atlas && npm run test:template:brief && npm run test:template:field-guide",
     "test:cross-template-contract": "vitest run --config vitest.config.ts tests/cross-template-contract.test.ts",
     "validate:cross-template-contract": "node scripts/validate-cross-template-contract.mjs",
-    "test:e2e:templates": "npm run test:e2e --workspace @anokye-labs/kbexplorer-template-atlas && npm run test:e2e --workspace @anokye-labs/kbexplorer-template-brief && npm run test:e2e --workspace @anokye-labs/kbexplorer-template-field-guide"
+    "test:e2e:templates": "npm run test:e2e --workspace @anokye-labs/kbexplorer-template-atlas && npm run test:e2e --workspace @anokye-labs/kbexplorer-template-brief && npm run test:e2e --workspace @anokye-labs/kbexplorer-template-field-guide",
+    "test:e2e:templates:shared": "npm run build:template:atlas && npm run build --workspace @anokye-labs/kbexplorer-template-brief -- --mode test && npm run build:template:field-guide && playwright test --config playwright.templates.config.ts"
   },
   "dependencies": {
     "@anokye-labs/kbexplorer-core": "^0.6.0",
