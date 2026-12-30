@@ -151,26 +151,32 @@ test('keeps journey interaction under 200ms and cumulative layout shift under 0.
 });
 
 test('retry recovers after a transient browser Engine chunk failure', async ({ page }) => {
+  // Fail every attempt until the user retries: some browsers re-import on their own.
+  let failing = true;
   let engineChunkRequests = 0;
   await page.route('**/assets/browser-*.js', route => {
     engineChunkRequests += 1;
-    return engineChunkRequests === 1 ? route.abort() : route.continue();
+    return failing ? route.abort() : route.continue();
   });
 
   await page.goto('/');
   await expect(page.getByRole('alert')).toBeVisible();
+  const requestsBeforeRetry = engineChunkRequests;
+  failing = false;
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('searchbox', { name: 'Find a topic' })).toBeVisible({ timeout: 20000 });
-  expect(engineChunkRequests).toBeGreaterThan(1);
+  expect(engineChunkRequests).toBeGreaterThan(requestsBeforeRetry);
 });
 
 test('retry still reloads when re-fetching a preloaded module stalls', async ({ page }) => {
-  let engineChunkRequests = 0;
+  let refetchStalled = false;
   await page.route('**/assets/browser-*.js', route => {
-    engineChunkRequests += 1;
-    if (engineChunkRequests === 1) return route.abort();
-    // The retry's re-fetch is left unanswered.
-    return engineChunkRequests === 2 ? undefined : route.continue();
+    // Only the retry's re-fetch is a `fetch`; leave it unanswered.
+    if (route.request().resourceType() === 'fetch') {
+      refetchStalled = true;
+      return;
+    }
+    return refetchStalled ? route.continue() : route.abort();
   });
 
   await page.goto('/');
@@ -180,6 +186,7 @@ test('retry still reloads when re-fetching a preloaded module stalls', async ({ 
   const reloaded = page.waitForEvent('load', { timeout: 20000 });
   await retry.click();
   await reloaded;
+  expect(refetchStalled).toBe(true);
   // A browser that kept the failed response offers another retry instead.
   await expect(search.or(retry)).toBeVisible();
   if (await retry.isVisible()) await retry.click();
