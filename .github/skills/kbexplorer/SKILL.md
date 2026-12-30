@@ -47,46 +47,43 @@ npm run dev               # agent starts this
 
 The agent performs these steps in order:
 
-1. **Add the submodule** (agent runs this):
+1. **Run the interactive init wizard** (user answers config questions):
    ```bash
-   git submodule add https://github.com/anokye-labs/kbexplorer.git .kbexplorer
+   npx kbx init --ref v0.4.3
    ```
+   On a fresh install, init adds `.kbx` as a submodule and attempts to pin it to
+   the specified release tag. Check its output for pinning warnings before
+   continuing. If `.kbx` already exists, init skips installation and does not
+   apply `--ref` to the existing checkout.
+   The wizard asks about content mode, title, visual style, theme, and agent runtime.
+   It writes `.env.kbx` and `.kbx.json`, updates an existing `content/config.yaml`,
+   adds npm scripts when `package.json` exists, and attempts to install dependencies.
+   On a fresh repo, `content/config.yaml` can be generated later by `kbx generate`.
 
-2. **Run the interactive init wizard** (user answers config questions):
-   ```bash
-   node .kbexplorer/scripts/init.js
-   ```
-   The wizard asks about content mode, title, visual style, theme, and features.
-   It creates `.env.kbexplorer`, `content/config.yaml`, adds npm scripts, and
-   installs dependencies automatically.
-
-   **Pin to a release tag (reproducible installs).** After adding the submodule,
-   check it out at an immutable tag rather than leaving it on `main`:
-   ```bash
-   git -C .kbexplorer checkout v0.2.0    # see docs/compatibility.md for valid tags
-   git add .kbexplorer && git commit -m "chore: pin kbexplorer to v0.2.0"
-   ```
+   **Pin to a release tag (reproducible installs).** Pass an immutable tag to
+   `--ref` during init so the checkout and recorded source agree.
    A tag-pinned checkout is reproducible and is treated as **satisfied** by
-   `kbexplorer doctor` (no branch-tracking warning). See the
+   `kbx doctor` (no branch-tracking warning). See the
    [compatibility matrix](../../../docs/compatibility.md) for which template tag
    works with which CLI version.
 
-3. **Start the explorer** (agent runs this):
+2. **Start the explorer** (agent runs this):
    ```bash
-   npm run kb:dev
+   npx kbx dev
    ```
 
-4. **Validate with playwright-cli** (agent does this — MANDATORY):
+3. **Validate with playwright-cli** (agent does this — MANDATORY):
    Navigate to `http://localhost:5173`, take a screenshot, evaluate with vision.
 
 ### What Init Creates
 
 | File | Purpose |
 |------|---------|
-| `.env.kbexplorer` | Vite env vars (`VITE_KB_OWNER`, `VITE_KB_REPO`, etc.) — gitignored |
-| `content/config.yaml` | Full kbexplorer configuration |
-| `package.json` updates | `kb:dev`, `kb:build`, `kb:install` scripts |
-| `.gitignore` update | Ensures `.env.kbexplorer` is ignored |
+| `.env.kbx` | Vite env vars (`VITE_KB_OWNER`, `VITE_KB_REPO`, etc.) — gitignored |
+| `.kbx.json` | Presentation settings and, when installed by init, template source |
+| `content/config.yaml` | Updated with visual and theme settings if it already exists |
+| `package.json` updates | `kb:dev`, `kb:build`, `kb:generate` scripts, if `package.json` exists |
+| `.gitignore` update | Ensures `.env.kbx` is ignored |
 
 ## Content Modes
 
@@ -134,13 +131,13 @@ and feature flags.
 
 ## Commands
 
-After setup, these npm scripts are available:
+If `package.json` exists, init adds these npm scripts:
 
 | Command | Description |
 |---------|-------------|
 | `npm run kb:dev` | Start dev server with hot reload |
 | `npm run kb:build` | Production build to `dist/kb/` |
-| `npm run kb:install` | Install kbexplorer dependencies |
+| `npm run kb:generate` | Generate knowledge base content |
 
 ## Validation with Playwright (REQUIRED)
 
@@ -169,22 +166,15 @@ Inform the user that automated validation requires playwright-cli:
 
 - **Rate limit errors**: GitHub API allows 60 unauthenticated requests/hour. Add a
   `GITHUB_TOKEN` env var for higher limits.
-- **Empty graph**: Verify the `owner` and `repo` in `.env.kbexplorer` are correct.
+- **Empty graph**: Verify the `owner` and `repo` in `.env.kbx` are correct.
   Check that the repo has issues or content files.
-- **Build fails**: Run `npm run kb:install` to ensure dependencies are installed.
+- **Build fails**: Run `npm install` inside `.kbx/` to ensure dependencies are installed.
 - **Config not loading**: Ensure `content/config.yaml` exists in the target repo
   at the expected path.
-- **`doctor` warns "Template tracks branch …"**: the vendored checkout is on a
-  moving branch instead of a release tag. Pin it to an immutable tag to clear the
-  warning:
-  ```bash
-  git -C .kbexplorer fetch --tags
-  git -C .kbexplorer checkout v0.2.0
-  git add .kbexplorer && git commit -m "chore: pin kbexplorer to v0.2.0"
-  ```
-  Re-run `kbexplorer doctor` — the branch-tracking check now reports satisfied.
-  See [`docs/compatibility.md`](../../../docs/compatibility.md) for the full
-  pinning contract and the template ↔ CLI compatibility matrix.
+- **`doctor` warns "Template tracks branch …"**: the source record tracks a
+  moving branch. Follow the [pinning procedure](../../../docs/compatibility.md#how-kbx-doctor-treats-a-pinned-install)
+  to update both the submodule checkout and `.kbx.json`, then verify them and
+  re-run `npx kbx doctor --offline`.
 
 ## Content Generation
 
