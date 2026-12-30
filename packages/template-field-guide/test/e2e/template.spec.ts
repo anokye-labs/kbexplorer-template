@@ -164,6 +164,28 @@ test('retry recovers after a transient browser Engine chunk failure', async ({ p
   expect(engineChunkRequests).toBeGreaterThan(1);
 });
 
+test('retry still reloads when re-fetching a preloaded module stalls', async ({ page }) => {
+  let engineChunkRequests = 0;
+  await page.route('**/assets/browser-*.js', route => {
+    engineChunkRequests += 1;
+    if (engineChunkRequests === 1) return route.abort();
+    // The retry's re-fetch is left unanswered.
+    return engineChunkRequests === 2 ? undefined : route.continue();
+  });
+
+  await page.goto('/');
+  const retry = page.getByRole('button', { name: 'Try again' });
+  const search = page.getByRole('searchbox', { name: 'Find a topic' });
+  await expect(retry).toBeVisible();
+  const reloaded = page.waitForEvent('load', { timeout: 20000 });
+  await retry.click();
+  await reloaded;
+  // A browser that kept the failed response offers another retry instead.
+  await expect(search.or(retry)).toBeVisible();
+  if (await retry.isVisible()) await retry.click();
+  await expect(search).toBeVisible({ timeout: 20000 });
+});
+
 test('keeps the loading state visible while live repository data is delayed', async ({ page }) => {
   let releaseRequest!: () => void;
   let requestStarted!: () => void;

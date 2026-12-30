@@ -11,8 +11,12 @@ export class ModuleLoadError extends Error {
 
 export async function reloadAfterModuleFailure(): Promise<void> {
   // WebKit keeps a failed module response across reloads unless it is re-fetched first.
+  // The time limit (headers and body) ensures a stalled request cannot prevent the reload.
   const preloads = document.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]');
-  await Promise.allSettled(Array.from(preloads, link => fetch(link.href, { cache: 'reload' })));
+  await Promise.allSettled(Array.from(preloads, async link => {
+    const response = await fetch(link.href, { cache: 'reload', signal: AbortSignal.timeout(10_000) });
+    await response.arrayBuffer();
+  }));
   window.location.reload();
 }
 
