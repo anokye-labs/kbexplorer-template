@@ -25,6 +25,7 @@ const filters: { id: BriefFilter; label: string }[] = [
   { id: 'evidence', label: 'Evidence' },
   { id: 'closed', label: 'Closed' },
 ];
+const SIGNAL_PAGE_SIZE = 40;
 
 function getSourceRef(item: BriefItem): string {
   if (item.sourceNumber) return `#${item.sourceNumber}`;
@@ -206,6 +207,7 @@ export function App({
   const stats = getBriefStats(items);
   const [filter, setFilter] = useState<BriefFilter>('all');
   const [query, setQuery] = useState('');
+  const [visibleCount, setVisibleCount] = useState(SIGNAL_PAGE_SIZE);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const filteredItems = filterBriefItems(items, filter, query);
   const selectedItem = items.find(item => item.id === selectedId) ?? filteredItems[0] ?? null;
@@ -305,7 +307,7 @@ export function App({
                   aria-label="Search signals and evidence"
                   placeholder="Search signals, issues, or docs"
                   value={query}
-                  onChange={event => setQuery(event.target.value)}
+                  onChange={event => { setQuery(event.target.value); setVisibleCount(SIGNAL_PAGE_SIZE); }}
                 />
                 <kbd aria-hidden="true">/</kbd>
               </label>
@@ -316,7 +318,7 @@ export function App({
                     type="button"
                     aria-pressed={filter === option.id}
                     key={option.id}
-                    onClick={() => setFilter(option.id)}
+                    onClick={() => { setFilter(option.id); setVisibleCount(SIGNAL_PAGE_SIZE); }}
                   >
                     {option.label}
                     {option.id === 'blocked' ? <span className="filter-count">{stats.blocked}</span> : null}
@@ -326,16 +328,23 @@ export function App({
             </div>
 
             {filteredItems.length ? (
-              <ol className="signal-list">
-                {filteredItems.map(item => (
-                  <SignalCard
-                    key={item.id}
-                    item={item}
-                    selected={selectedItem?.id === item.id}
-                    onSelect={() => setSelectedId(item.id)}
-                  />
-                ))}
-              </ol>
+              <>
+                <ol className="signal-list">
+                  {filteredItems.slice(0, visibleCount).map(item => (
+                    <SignalCard
+                      key={item.id}
+                      item={item}
+                      selected={selectedItem?.id === item.id}
+                      onSelect={() => setSelectedId(item.id)}
+                    />
+                  ))}
+                </ol>
+                {visibleCount < filteredItems.length ? (
+                  <button className="button show-more-signals" type="button" onClick={() => setVisibleCount(count => count + SIGNAL_PAGE_SIZE)}>
+                    Show more signals
+                  </button>
+                ) : null}
+              </>
             ) : (
               <div className="no-results" role="status">
                 <span className="no-results-mark" aria-hidden="true">∅</span>

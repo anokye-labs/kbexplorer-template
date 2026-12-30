@@ -10,8 +10,8 @@ npm run test --workspace @anokye-labs/kbexplorer-template-brief
 npm run test:e2e --workspace @anokye-labs/kbexplorer-template-brief
 ```
 
-`App` accepts the public `KBGraph` type along with `loading`, `ready`, or `error` state, so the presentation can be tested independently from data acquisition. The browser entrypoint loads the repository graph; the unit suite uses a deterministic contract fixture.
+`App` accepts the public `KBGraph` type along with `loading`, `ready`, or `error` state, so the presentation can be tested independently from data acquisition. The unit suite uses a deterministic contract fixture.
 
 ## Engine loading integration
 
-This workspace consumes `@anokye-labs/kbexplorer-engine@^0.2.0` through the documented `@anokye-labs/kbexplorer-engine/browser` entrypoint. It forwards only the public `VITE_GH_API_BASE` setting through `EngineEnv` for the local GitHub twin; it does not import Engine internals or embed private tokens.
+Brief builds a graph from `src/generated/repo-manifest.json` using the public Engine `ManifestSource` and `loadKnowledgeBase` APIs. Generate an augmented manifest before a production build to include GitHub work items, as with Atlas. When no manifest exists, the build generates a local filesystem snapshot instead. Set `VITE_KB_HOST_ROOT` to use a host repository's manifest and content. The graph is bundled as a lazy-loaded asset; visitors make no GitHub API requests and the snapshot changes only on rebuild. Test-mode builds use the checked-in GitHub twin fixture for work items.
