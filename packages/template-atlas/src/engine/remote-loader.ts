@@ -12,11 +12,12 @@
  */
 import type { KBGraph, KBConfig, SourceConfig } from '../types'
 import { DEFAULT_CONFIG } from '../types'
-import { GitHubApiSource, type ResolutionPreset } from '@anokye-labs/kbexplorer-engine/sources'
+import { GitHubApiSource, fetchTree, type ResolutionPreset } from '@anokye-labs/kbexplorer-engine/sources'
 import { loadKnowledgeBase } from './loader'
 import type { EngineEnv } from '@anokye-labs/kbexplorer-engine'
 import { localStorageCacheStore } from '../api/github'
 import { browserWasmLocateFile } from './store/browser-wasm'
+import { applicablePathMappings, pathMappingsForConfig } from './path-mappings'
 
 export type { ResolutionPreset }
 
@@ -37,12 +38,26 @@ export async function loadRemoteKnowledgeBase(
     ghSource.resolveConfig(),
     ghSource.resolveThemeFileRaw(),
   ])
+  let pathMappings = pathMappingsForConfig(config)
+  if (pathMappings.some(mapping => mapping.to === 'public')) {
+    // `summary` stays tree-free; without a tree a host overlay cannot be ruled out, so drop `public`.
+    const tree = preset === 'summary'
+      ? undefined
+      : await fetchTree(source, undefined, env, localStorageCacheStore).catch((error: unknown) => {
+          console.warn('[kbexplorer] Repository tree unavailable; loading without the `public` path mapping.', error)
+          return undefined
+        })
+    pathMappings = tree
+      ? applicablePathMappings(pathMappings, tree)
+      : pathMappings.filter(mapping => mapping.to !== 'public')
+  }
   const result = await loadKnowledgeBase(
     ghSource,
     config,
     env,
     {
       ...(typeof env?.BASE_URL === 'string' ? { importBaseUrl: env.BASE_URL } : {}),
+      pathMappings,
       graphStore: { locateFile: browserWasmLocateFile },
     },
   )

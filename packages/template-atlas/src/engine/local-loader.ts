@@ -12,6 +12,8 @@ import { ManifestSource, type RepoManifest } from '@anokye-labs/kbexplorer-engin
 import { loadKnowledgeBase } from './loader';
 import type { EngineEnv } from '@anokye-labs/kbexplorer-engine';
 import { browserWasmLocateFile } from './store/browser-wasm';
+import { toLogicalPath } from '@anokye-labs/kbexplorer-engine';
+import { applicablePathMappings, pathMappingsForConfig } from './path-mappings';
 
 // ── Manifest Types ─────────────────────────────────────────
 
@@ -22,8 +24,7 @@ import { browserWasmLocateFile } from './store/browser-wasm';
  * The manifest-generation script and this local (manifest-import) loader
  * remain template-side; only the interface itself travels — re-exported
  * here (thin re-export idiom, same as `access.ts`/`NodeLayer`) so every
- * existing template import path (`'../local-loader'` /
- * `'../../src/engine/local-loader'`) keeps resolving unchanged.
+ * existing app-local import path (`'../local-loader'`) keeps resolving unchanged.
  */
 export type { RepoManifest };
 
@@ -111,12 +112,27 @@ export async function buildKnowledgeBaseFromManifest(
   config: KBConfig,
   env?: EngineEnv,
 ): Promise<{ graph: KBGraph; config: KBConfig; themeFileRaw: string | null }> {
+  const pathMappings = applicablePathMappings(pathMappingsForConfig(config), manifest.tree);
+  const generatedCopy = 'packages/template-atlas/src/generated/repo-manifest.json';
+  const generatedRoot = 'src/generated/repo-manifest.json';
+  const generatedCopyEntry = manifest.tree.find(item => item.path === generatedCopy);
+  // The root-generated artifact must not create a directory collision before
+  // the build has copied it into Atlas. Preserve other root source collisions.
+  const excludeTreeFiles = pathMappings.length &&
+    (!generatedCopyEntry || generatedCopyEntry.type === 'blob') &&
+    manifest.tree.some(item => item.path === 'packages/template-atlas/src' ||
+      item.path.startsWith('packages/template-atlas/src/')) &&
+    manifest.tree.some(item => item.type === 'blob' && item.path === generatedRoot) &&
+    toLogicalPath(generatedCopy, pathMappings) === generatedRoot
+    ? [generatedRoot]
+    : [];
   const result = await loadKnowledgeBase(
-    new ManifestSource(manifest, config),
+    new ManifestSource(manifest, config, { excludeTreeFiles }),
     config,
     env,
     {
       ...(typeof env?.BASE_URL === 'string' ? { importBaseUrl: env.BASE_URL } : {}),
+      ...(pathMappings.length ? { pathMappings } : {}),
       graphStore: { locateFile: browserWasmLocateFile },
     },
   );

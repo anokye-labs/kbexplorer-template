@@ -7,7 +7,7 @@ derived: true
 connections: []
 ---
 
-NodeVisual (`src/components/NodeVisual.tsx`) is the reusable card component that represents a single knowledge graph node across multiple surfaces in the UI. It displays the node's emoji icon colored by cluster, the title, and optional metadata — and it is clickable for navigation.
+NodeVisual (`packages/template-atlas/src/components/NodeVisual.tsx`) is the reusable card component that represents a single knowledge graph node across multiple surfaces in the UI. It displays the node's emoji icon colored by cluster, the title, and optional metadata — and it is clickable for navigation.
 
 ## Where It Appears
 

@@ -21,10 +21,26 @@ export default defineConfig({
     { name: 'tablet-webkit', use: { browserName: 'webkit', viewport: { width: 768, height: 1024 } } },
     { name: 'mobile-webkit', use: { browserName: 'webkit', viewport: { width: 390, height: 844 } } },
   ],
-  webServer: {
-    command: 'npm run preview -- --host 127.0.0.1 --port 4175 --strictPort',
-    url: 'http://127.0.0.1:4175',
-    reuseExistingServer: !process.env.CI,
-    timeout: 60000,
-  },
+  webServer: [
+    {
+      command: 'node ../../twins/github/server.js',
+      url: 'http://127.0.0.1:3457/health',
+      env: { TWIN_PORT: '3457' },
+      reuseExistingServer: false,
+      timeout: 10000,
+    },
+    {
+      // The local loader imports the generated manifest statically, so a clean checkout needs one first.
+      command: 'npm run prebuild && npm run dev -- --host 127.0.0.1 --port 4175 --strictPort',
+      url: 'http://127.0.0.1:4175',
+      env: {
+        VITE_GH_API_BASE: 'http://127.0.0.1:3457',
+        VITE_KB_OWNER: 'anokye-labs',
+        VITE_KB_REPO: 'kbexplorer-template',
+        VITE_KB_BRANCH: 'main',
+      },
+      reuseExistingServer: false,
+      timeout: 180000,
+    },
+  ],
 });

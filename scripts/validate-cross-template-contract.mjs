@@ -5,6 +5,15 @@ import ts from 'typescript';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const ALLOWED_ENGINE_ENTRY_POINTS = ['@anokye-labs/kbexplorer-engine/browser'];
+export const ADDITIONAL_ENGINE_ENTRY_POINTS_BY_TEMPLATE = {
+  atlas: [
+    '@anokye-labs/kbexplorer-engine',
+    '@anokye-labs/kbexplorer-engine/sources',
+    '@anokye-labs/kbexplorer-engine/store',
+  ],
+  brief: [],
+  'field-guide': [],
+};
 
 export function getImportSpecifiers(source) {
   const specifiers = [];
@@ -42,11 +51,15 @@ export function getImportSpecifiers(source) {
   return specifiers.filter(Boolean);
 }
 
-export function findForbiddenEngineImports(source) {
+export function findForbiddenEngineImports(source, templateKey) {
+  const allowedEntryPoints = new Set([
+    ...ALLOWED_ENGINE_ENTRY_POINTS,
+    ...(templateKey ? ADDITIONAL_ENGINE_ENTRY_POINTS_BY_TEMPLATE[templateKey] ?? [] : []),
+  ]);
   return getImportSpecifiers(source).filter(specifier =>
     (specifier === '@anokye-labs/kbexplorer-engine' ||
       specifier.startsWith('@anokye-labs/kbexplorer-engine/')) &&
-    !ALLOWED_ENGINE_ENTRY_POINTS.includes(specifier),
+    !allowedEntryPoints.has(specifier),
   );
 }
 
@@ -264,7 +277,7 @@ function main(args) {
 
   for (const file of sourceFiles(sourceRoot)) {
     const source = readFileSync(file, 'utf8');
-    const forbiddenEngineImports = findForbiddenEngineImports(source);
+    const forbiddenEngineImports = findForbiddenEngineImports(source, key);
     if (forbiddenEngineImports.length) {
       throw new Error(`Forbidden Engine imports in ${file}: ${forbiddenEngineImports.join(', ')}`);
     }

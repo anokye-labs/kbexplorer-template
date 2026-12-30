@@ -7,7 +7,7 @@ derived: true
 connections: []
 ---
 
-The cache system (embedded in `src/api/github.ts`) reduces GitHub API calls by storing responses in `localStorage` with TTL-based expiration. It is tightly integrated with the [GitHub API client](github-api) because cache key formats depend on API URL patterns.
+The cache system (embedded in `packages/template-atlas/src/api/github.ts`) reduces GitHub API calls by storing responses in `localStorage` with TTL-based expiration. It is tightly integrated with the [GitHub API client](github-api) because cache key formats depend on API URL patterns.
 
 ## How It Works
 

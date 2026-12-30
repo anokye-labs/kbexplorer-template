@@ -95,12 +95,12 @@ No edits to the core unions or render switches are required.
 
 ## Operational notes
 
-- `CACHE_VERSION` in `src/api/github.ts` is bumped whenever the cached node/edge shape changes (the JSON-LD fields bumped it to **13**); stale caches self-clear on load.
+- `CACHE_VERSION` in `packages/template-atlas/src/api/github.ts` is bumped whenever the cached node/edge shape changes (the JSON-LD fields bumped it to **13**); stale caches self-clear on load.
 - An off-by-default demo seam, `injectDemoEntities()` (enabled via `?demo=entities` or `localStorage['kbe-demo-entities']`), seeds person/team entities and `leads`/`staffs`/`reports-to` edges for end-to-end verification without polluting real graphs.
 
 ## The full registry today
 
-Two providers populate the registry at runtime, and the [viewer registry](ui-node-types) (`src/views/viewers/registry.ts`) maps each `entityType` — or, failing that, the JSON-LD `@type` — to a renderer. Resolution precedence is `entityType` → `@type` (array entries tried in order) → the mandatory `GenericStructuredView`, so coverage is never zero.
+Two providers populate the registry at runtime, and the [viewer registry](ui-node-types) (`packages/template-atlas/src/views/viewers/registry.ts`) maps each `entityType` — or, failing that, the JSON-LD `@type` — to a renderer. Resolution precedence is `entityType` → `@type` (array entries tried in order) → the mandatory `GenericStructuredView`, so coverage is never zero.
 
 The [content-model spine](content-model-ingestion) registers via `registerContentModelTypes()`:
 

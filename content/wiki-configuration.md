@@ -40,6 +40,21 @@ structuredContent:
 
 The path is repo-relative and defaults to top-level `content-model/`. Local manifest generation and remote/runtime loading both use this value.
 
+Atlas can opt into Engine path mappings when files have moved but their graph
+identities must remain stable. Each mapping translates a physical repository
+path prefix (`from`) to its logical prefix (`to`); source links continue to use
+physical paths. Both local and remote loading use the same mappings, and
+conflicting logical paths are rejected. The one exception is a mapping onto
+`public`: when the repository has its own `public/` overlay, that mapping is
+skipped and the mapped assets keep their physical identities. Repositories
+without this setting are not remapped.
+
+```yaml
+pathMappings:
+  - from: packages/template-atlas/src
+    to: src
+```
+
 ## HUD Configuration
 
 The [HUD](hud) dock position and layer toggle states persist in localStorage. Minimap adapts to dock orientation.

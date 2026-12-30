@@ -70,10 +70,10 @@
     {
       "id": "source-editor",
       "label": "Source Editor dialog",
-      "url": "/#/node/readme",
+      "url": "/#/node/xbox.com%2Fpeople%2Fada",
       "setup": null,
       "action": "open-source-editor",
-      "waitFor": ".kb-prose",
+      "waitFor": "[data-testid=\"edit-source-trigger\"]",
       "settleMs": 2000,
       "skipIfNotFound": true
     }

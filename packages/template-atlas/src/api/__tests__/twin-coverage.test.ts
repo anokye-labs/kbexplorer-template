@@ -20,7 +20,7 @@ import { GITHUB_ENDPOINT_PATTERNS } from '@anokye-labs/kbexplorer-engine/sources
  */
 describe('twin API surface coverage', () => {
   it('twin server has routes for every GITHUB_ENDPOINT_PATTERNS entry', () => {
-    const serverJs = readFileSync(resolve(__dirname, '../../../twins/github/server.js'), 'utf8');
+    const serverJs = readFileSync(resolve(__dirname, '../../../../../twins/github/server.js'), 'utf8');
 
     expect(GITHUB_ENDPOINT_PATTERNS.length).toBeGreaterThan(0);
 

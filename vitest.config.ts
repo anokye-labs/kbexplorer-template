@@ -5,7 +5,7 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     include: [
-      'src/**/__tests__/**/*.test.ts',
+      'packages/template-atlas/src/**/__tests__/**/*.test.ts',
       'scripts/**/__tests__/**/*.test.js',
       'twins/**/__tests__/**/*.test.{js,mjs,ts}',
       'tests/**/*.test.{js,mjs,ts}',
@@ -16,8 +16,8 @@ export default defineConfig({
     testTimeout: 10000,
     coverage: {
       provider: 'v8',
-      include: ['src/**/*.{ts,tsx}', 'packages/*/src/**/*.{ts,tsx}'],
-      exclude: ['**/__tests__/**', '**/*.test.{ts,tsx}', '**/*.d.ts', 'src/generated/**'],
+      include: ['packages/*/src/**/*.{ts,tsx}'],
+      exclude: ['**/__tests__/**', '**/*.test.{ts,tsx}', '**/*.d.ts', '**/generated/**'],
       reporter: ['text-summary', 'json-summary'],
       // Floors measured on main (Dec 2026), rounded down. Never lower them; raise
       // them when coverage rises.
@@ -27,10 +27,10 @@ export default defineConfig({
         functions: 39,
         lines: 46,
         // Pure-logic modules already at 100%: keep them there.
-        'src/theme/color.ts': { 100: true },
-        'src/landing/resolveLanding.ts': { 100: true },
-        'src/representation/registry.ts': { 100: true },
-        'src/engine/providers/rich-markdown/shims/path.ts': { 100: true },
+        'packages/template-atlas/src/theme/color.ts': { 100: true },
+        'packages/template-atlas/src/landing/resolveLanding.ts': { 100: true },
+        'packages/template-atlas/src/representation/registry.ts': { 100: true },
+        'packages/template-atlas/src/engine/providers/rich-markdown/shims/path.ts': { 100: true },
       },
     },
   },

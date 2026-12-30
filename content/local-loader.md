@@ -7,7 +7,7 @@ derived: true
 connections: []
 ---
 
-The local loader (`src/engine/local-loader.ts`) enables kbexplorer to run entirely offline by reading from a pre-built manifest instead of calling the [GitHub API](github-api) at runtime. This eliminates rate limiting, reduces startup latency, and makes the app work in CI environments — it was the central feature of the local mode initiative ([#29–#37](https://github.com/anokye-labs/kbexplorer-template/issues/32), delivered in [PR #38](https://github.com/anokye-labs/kbexplorer-template/pull/38)).
+The local loader (`packages/template-atlas/src/engine/local-loader.ts`) enables kbexplorer to run entirely offline by reading from a pre-built manifest instead of calling the [GitHub API](github-api) at runtime. This eliminates rate limiting, reduces startup latency, and makes the app work in CI environments — it was the central feature of the local mode initiative ([#29–#37](https://github.com/anokye-labs/kbexplorer-template/issues/32), delivered in [PR #38](https://github.com/anokye-labs/kbexplorer-template/pull/38)).
 
 ## Mode Detection
 

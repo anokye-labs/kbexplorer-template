@@ -101,7 +101,7 @@ The [build scripts](build-scripts) run TypeScript type-checking (`tsc -b`) befor
 npm run build
 ```
 
-Output is written to `dist/`.
+The repository-root build writes the CLI-compatible app bundle to `dist/`. Building the Atlas workspace directly writes to `packages/template-atlas/dist/`.
 
 ### Lint
 
@@ -303,12 +303,12 @@ The GitHub Actions workflow (`.github/workflows/azure-static-web-apps.yml`) trig
 
 ## Architecture
 
-**The core data-pipeline / graph-domain implementation lives upstream, not in this repo.** Manifest generation, catalogue building, content derivation/enrichment, and graph validation/assessment are implemented in [`@anokye-labs/kbexplorer-engine`](https://github.com/anokye-labs/kbexplorer-engine) and invoked through the [`kbx`](https://github.com/anokye-labs/kbexplorer-cli) CLI (package `@anokye-labs/kbx`) — see the `prebuild`, `validate`, `validate:drift`, `assess`, `derive`, and `compare` scripts in `package.json`. This repo keeps only **thin adapters/shims** over the engine package under `src/engine/*` (loaders, provider wiring, demo/type registration) plus the UI itself; `scripts/` holds only presentation, build, and test tooling (icon manifest, Vite build wrapper, visual-regression capture/audit/verify, runtime-graph black-box audit, dev/test harnesses) — never graph/catalogue logic.
+**The core data-pipeline / graph-domain implementation lives upstream, not in this repo.** Manifest generation, catalogue building, content derivation/enrichment, and graph validation/assessment are implemented in [`@anokye-labs/kbexplorer-engine`](https://github.com/anokye-labs/kbexplorer-engine) and invoked through the [`kbx`](https://github.com/anokye-labs/kbexplorer-cli) CLI (package `@anokye-labs/kbx`) — see the `prebuild`, `validate`, `validate:drift`, `assess`, `derive`, and `compare` scripts in `package.json`. The baseline UI lives in `packages/template-atlas/`; its `src/engine/*` files remain only **thin adapters/shims** over the Engine package (loaders, provider wiring, demo/type registration). `scripts/` holds presentation, build, and test tooling — never graph/catalogue logic.
 
 The [application shell](app-shell) boots the UI and sets up routing. The [KB loader](kb-loader) hook fetches content — either from the [GitHub API client](github-api) at runtime or from a pre-built [manifest](manifest-generator) in [local mode](local-loader).
 
 ```
-src/
+packages/template-atlas/src/
 ├── api/          GitHub API client with localStorage caching
 ├── engine/       Thin adapters/loaders over @anokye-labs/kbexplorer-engine
 ├── components/   HUD, NodeVisual, LoadingScreen, ErrorScreen
@@ -320,12 +320,12 @@ src/
 packages/
 ├── view-kit/             Published presentation primitives
 ├── template-contracts/   Shared template descriptor + boundary policy contract
-├── template-atlas/       Repository Atlas template workspace (`/atlas`)
+├── template-atlas/       Repository Atlas baseline app, assets, and tests
 ├── template-brief/       Execution Briefing template workspace (`/brief`)
 └── template-field-guide/ Guided Field Guide template workspace (`/field-guide`)
 ```
 
-The three template workspaces are independently buildable/testable and must stay presentation-only: no imports from `src/engine/*`, no sibling-template `src/*` coupling, and no DOM assumptions inside shared contracts.
+The three workspaces are independently buildable/testable and must stay presentation-only: no imports from another template's source, no copied Engine domain logic, and no DOM assumptions inside shared contracts. Atlas consumes the published KBX contracts documented in [`packages/template-atlas/README.md`](packages/template-atlas/README.md); its host content and content model remain at the repository root to preserve current runtime paths.
 
 **Data flow:** The [KB loader](kb-loader) fetches content via the [GitHub API client](github-api) with [localStorage caching](cache-system) → the [content pipeline](content-pipeline) normalizes it into `KBNode[]` using the [type system](type-system) → the [graph engine](graph-engine) computes [typed edges](spec-typed-edges), clusters, and related nodes → the [overview grid](overview-view), [constellation graph](graph-network), and [reading view](reading-view) render the `KBGraph`.
 

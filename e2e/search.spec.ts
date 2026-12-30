@@ -126,7 +126,7 @@ test.describe('Search palette', () => {
 test.describe('Search feature flag (features.search: false)', () => {
   const manifestPath = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
-    '../src/generated/repo-manifest.json',
+    '../packages/template-atlas/src/generated/repo-manifest.json',
   );
 
   /** The committed manifest with its configRaw patched to opt out of search. */

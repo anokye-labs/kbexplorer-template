@@ -22,7 +22,7 @@
        omitted.) */
     "paths": {
       "@anokye-labs/kbexplorer-provider-rich-markdown/lib": [
-        "./src/engine/providers/rich-markdown/rich-markdown-lib.d.ts"
+        "./packages/template-atlas/src/engine/providers/rich-markdown/rich-markdown-lib.d.ts"
       ]
     },
 
@@ -34,5 +34,8 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true
   },
-  "include": ["src/**/__tests__/**/*.ts", "src/**/__tests__/**/*.tsx"]
+  "include": [
+    "packages/template-atlas/src/**/__tests__/**/*.ts",
+    "packages/template-atlas/src/**/__tests__/**/*.tsx"
+  ]
 }

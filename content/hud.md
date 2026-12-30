@@ -7,7 +7,7 @@ derived: true
 connections: []
 ---
 
-The HUD (`src/components/HUD.tsx`) is the persistent sidebar that provides orientation and navigation throughout kbexplorer. It contains the minimap constellation, related node panels, layer toggles, cluster collapse controls, and docking options. It is always visible regardless of which view is active — this is what makes it a heads-up display rather than a simple sidebar.
+The HUD (`packages/template-atlas/src/components/HUD.tsx`) is the persistent sidebar that provides orientation and navigation throughout kbexplorer. It contains the minimap constellation, related node panels, layer toggles, cluster collapse controls, and docking options. It is always visible regardless of which view is active — this is what makes it a heads-up display rather than a simple sidebar.
 
 ## Minimap
 

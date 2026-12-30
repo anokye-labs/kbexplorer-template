@@ -65,6 +65,35 @@ providers:
   `config.options`.
 - `cluster` / `name` — surfaced on `config` for your factory to use.
 
+### Publishing provider media
+
+Put files that must be available to a deployed Atlas site in the host's
+`public/` directory. They are served relative to the site's base URL, including
+files selected dynamically by providers. In local mode, node `image` and
+`sprite` paths use that base; remote mode resolves them through the configured
+GitHub source instead. Host public files take precedence over Atlas's public
+defaults at the same path; files elsewhere in the host are not automatically
+published. A host public file that collides with generated build output fails
+the build. Hidden files and Vite-denied paths are rejected, and public-directory
+symlinks must stay within that directory; `public/` itself cannot redirect to
+another location.
+
+Missing configured branding or theme files emit a warning and remain
+unavailable; they do not abort local production builds. Unsafe paths and
+missing dependencies of existing stylesheets still fail the build.
+
+Local images referenced by the repository README and authored nodes are also
+discovered from the Engine manifest for local-mode builds. During development,
+current local authored content and the README are checked even when an older
+manifest exists. If the configured content directory is absent, development
+uses the Engine's root-level Markdown fallback and tracks subsequent changes.
+Once a document has been observed locally, development uses only its current
+in-scope content, not a stale manifest copy. Manifest-only entries remain
+available; a document already missing at startup cannot be distinguished from
+an intentionally manifest-only entry. Remote-mode production builds do not
+copy non-public host assets based on the local manifest; publish
+browser-relative media in `public/`.
+
 ## The render half (lenses)
 
 A provider has two halves. The **data half** above (its `.` entry) depends only
@@ -125,7 +154,7 @@ rely on those nodes existing in `existingNodes` when its `resolve` runs.
 
 ## Example
 
-See [`src/engine/providers/examples/glossary-provider.ts`](../src/engine/providers/examples/glossary-provider.ts)
+See [`src/engine/providers/examples/glossary-provider.ts`](../packages/template-atlas/src/engine/providers/examples/glossary-provider.ts)
 for a complete, runnable **local** provider, and
 [`examples/quotes-provider/`](../examples/quotes-provider/) for the same contract
 published as a **third-party npm package** (loaded by a bare specifier).

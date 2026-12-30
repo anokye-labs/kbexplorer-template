@@ -21,14 +21,14 @@ nodes:
     emoji: PaintBrush
     cluster: visual
     display: tree
-    directory: src/styles
+    directory: packages/template-atlas/src/styles
 
   - id: react-hooks
     title: React Hooks
     emoji: LinkMultiple
     cluster: engine
     display: code
-    glob: src/hooks/*.ts
+    glob: packages/template-atlas/src/hooks/*.ts
     each: file
     titleFrom: filename
 
@@ -39,5 +39,6 @@ nodes:
     display: code
     files:
       - tsconfig.json
-      - tsconfig.app.json
+      - packages/template-atlas/tsconfig.json
       - tsconfig.node.json
+      - tsconfig.test.json

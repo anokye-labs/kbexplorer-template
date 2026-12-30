@@ -127,7 +127,7 @@ const useStyles = makeStyles({
     fontSize: '0.8rem',
     textTransform: 'uppercase' as const,
     letterSpacing: '0.1em',
-    opacity: 0.5,
+    color: tokens.colorNeutralForeground2,
   },
 
   // Sections
@@ -217,7 +217,7 @@ const useStyles = makeStyles({
   footer: {
     textAlign: 'center',
     padding: '3rem 5vw',
-    opacity: 0.4,
+    color: tokens.colorNeutralForeground2,
     fontSize: '0.85rem',
   },
 })

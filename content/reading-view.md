@@ -7,7 +7,7 @@ derived: true
 connections: []
 ---
 
-The reading view (`src/views/ReadingView.tsx`) is the immersive content reader that displays a single node's full content with navigation controls. Introduced in [PR #7](https://github.com/anokye-labs/kbexplorer-template/pull/7) and refreshed with Fluent 2 in [PR #22](https://github.com/anokye-labs/kbexplorer-template/pull/22), this is where users spend most of their time — reading, following connections, and building understanding.
+The reading view (`packages/template-atlas/src/views/ReadingView.tsx`) is the immersive content reader that displays a single node's full content with navigation controls. Introduced in [PR #7](https://github.com/anokye-labs/kbexplorer-template/pull/7) and refreshed with Fluent 2 in [PR #22](https://github.com/anokye-labs/kbexplorer-template/pull/22), this is where users spend most of their time — reading, following connections, and building understanding.
 
 ## Layout
 

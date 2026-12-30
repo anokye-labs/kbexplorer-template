@@ -16,12 +16,15 @@ const neutralFixture = JSON.parse(readFileSync(
   'utf8',
 )) as TemplateFixture;
 
-describe('template descriptor', () => {
-  it('declares the full descriptor contract', () => {
+describe('Repository Atlas template descriptor', () => {
+  it('uses the approved baseline key and route', () => {
     expect(templateDescriptor.key).toBe('atlas');
-    expect(templateDescriptor.route.startsWith('/')).toBe(true);
-    expect(templateDescriptor.title.length).toBeGreaterThan(0);
-    expect(templateDescriptor.summary.length).toBeGreaterThan(0);
+    expect(templateDescriptor.route).toBe('/atlas');
+  });
+
+  it('describes the existing repository explorer', () => {
+    expect(templateDescriptor.title).toBe('Repository Atlas');
+    expect(templateDescriptor.summary).toContain('baseline KBX repository explorer');
   });
 
   it('conforms to and searches the shared neutral fixture', () => {

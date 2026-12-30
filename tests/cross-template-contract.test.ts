@@ -17,6 +17,7 @@ import {
   type TemplateKey,
 } from '../packages/template-contracts/src';
 import {
+  ADDITIONAL_ENGINE_ENTRY_POINTS_BY_TEMPLATE,
   ALLOWED_ENGINE_ENTRY_POINTS,
   findForbiddenEngineImports,
   validateFixtureEdges,
@@ -74,6 +75,31 @@ describe('cross-template contract matrix', () => {
     }
   });
 
+  it('allows only declared Engine package exports for each template', () => {
+    const enginePackage = JSON.parse(
+      readFileSync(
+        resolve(REPO_ROOT, 'node_modules', '@anokye-labs', 'kbexplorer-engine', 'package.json'),
+        'utf8',
+      ),
+    ) as { exports: Record<string, unknown> };
+    const engineRoot = '@anokye-labs/kbexplorer-engine';
+    const publishedEntryPoints = new Set(
+      Object.keys(enginePackage.exports).map(path =>
+        path === '.' ? engineRoot : `${engineRoot}${path.slice(1)}`,
+      ),
+    );
+
+    expect(ALLOWED_ENGINE_ENTRY_POINTS).toEqual(PRESENTATION_BOUNDARY_POLICY.allowedEngineEntryPoints);
+    expect(ADDITIONAL_ENGINE_ENTRY_POINTS_BY_TEMPLATE)
+      .toEqual(PRESENTATION_BOUNDARY_POLICY.additionalEngineEntryPointsByTemplate);
+    for (const entryPoint of [
+      ...ALLOWED_ENGINE_ENTRY_POINTS,
+      ...Object.values(ADDITIONAL_ENGINE_ENTRY_POINTS_BY_TEMPLATE).flat(),
+    ]) {
+      expect(publishedEntryPoints, `${entryPoint} is a published Engine export`).toContain(entryPoint);
+    }
+  });
+
   for (const key of targets) {
     it(`${key} loads provider content and resolves fixture navigation`, () => {
       const loaded = loadTemplateFixture(fixture);
@@ -93,7 +119,7 @@ describe('cross-template contract matrix', () => {
       const templateRoot = join(REPO_ROOT, 'packages', `template-${key}`);
       for (const file of sourceFiles(join(templateRoot, 'src'))) {
         const source = readFileSync(file, 'utf8');
-        expect(findForbiddenEngineImports(source), `${file} imports non-public Engine entry points`).toEqual([]);
+        expect(findForbiddenEngineImports(source, key), `${file} imports non-public Engine entry points`).toEqual([]);
         expect(
           findForbiddenPresentationSpecifiers(source, file, templateRoot),
           `${file} imports forbidden presentation sources`,
@@ -165,6 +191,9 @@ describe('cross-template contract matrix', () => {
     ]) {
       expect(findForbiddenEngineImports(source)).toHaveLength(1);
     }
+    expect(findForbiddenEngineImports("import x from '@anokye-labs/kbexplorer-engine/sources'", 'atlas')).toEqual([]);
+    expect(findForbiddenEngineImports("import x from '@anokye-labs/kbexplorer-engine/sources'", 'brief')).toHaveLength(1);
+    expect(findForbiddenEngineImports("import x from '@anokye-labs/kbexplorer-engine/internal'", 'atlas')).toHaveLength(1);
     expect(findForbiddenEngineImports("import x from '@anokye-labs/kbexplorer-engine/browser'")).toEqual([]);
     expect(findForbiddenEngineImports("// import '@anokye-labs/kbexplorer-engine/internal'")).toEqual([]);
   });

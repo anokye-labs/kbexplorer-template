@@ -15,7 +15,7 @@
  *   node scripts/capture-review.mjs [--surfaces-file <path>] [--out-dir <path>] [--skip-build]
  *
  * Options:
- *   --skip-build   Skip the local-mode build step (use when dist/ is already current)
+ *   --skip-build   Skip the local-mode build step (use when the repository-root dist/ is current)
  */
 
 import { chromium } from 'playwright';
@@ -74,7 +74,7 @@ async function buildLocalMode() {
     proc.on('error', rej);
   });
 
-  // Step 2: vite build with VITE_KB_LOCAL=true
+  // Step 2: build Atlas with the repository-root compatibility output.
   const viteBin = process.platform === 'win32'
     ? join(repoRoot, 'node_modules', '.bin', 'vite.cmd')
     : join(repoRoot, 'node_modules', '.bin', 'vite');

@@ -16,7 +16,7 @@ import { resolve } from 'node:path';
  */
 
 // ── Load DTU fixtures ─────────────────────────────────────
-const FIXTURES = resolve(__dirname, '../../../twins/github/fixtures');
+const FIXTURES = resolve(__dirname, '../../../../../twins/github/fixtures');
 const treeFixture = JSON.parse(readFileSync(resolve(FIXTURES, 'tree.json'), 'utf8'));
 const issuesFixture = JSON.parse(readFileSync(resolve(FIXTURES, 'issues.json'), 'utf8'));
 
@@ -102,6 +102,19 @@ describe('github.ts re-exports the engine GitHub client', () => {
 
 // ── localStorageCacheStore adapter behavior (template-side, STEP B) ───
 describe('localStorageCacheStore', () => {
+  it.each(['45', '46', '47'])('invalidates version %s cached data after graph and cache key changes', async (version) => {
+    mockStorage.set('kbe:version', version);
+    mockStorage.set('kbe:graph', 'stale');
+    mockStorage.set('unrelated', 'preserved');
+    vi.resetModules();
+
+    await import('../github');
+
+    expect(mockStorage.get('kbe:graph')).toBeUndefined();
+    expect(mockStorage.get('kbe:version')).toBe('48');
+    expect(mockStorage.get('unrelated')).toBe('preserved');
+  });
+
   it('returns a previously set value', () => {
     github.localStorageCacheStore.set('test-key', { hello: 'world' });
     expect(github.localStorageCacheStore.get('test-key')).toEqual({ hello: 'world' });

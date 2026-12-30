@@ -3,10 +3,10 @@
 > The supported **bring-your-own (BYO)** contract for supplying `person` nodes to the
 > content-model engine. An external pipeline — e.g. a Microsoft Graph org snapshot
 > plus announced-reorg deltas — can emit files that conform to this contract and they
-> will pass validation and render in the bespoke [`PersonView`](../src/views/viewers/PersonView.tsx).
+> will pass validation and render in the bespoke [`PersonView`](../packages/template-atlas/src/views/viewers/PersonView.tsx).
 >
 > Read alongside the [Work-Graph Vocabulary](work-graph-vocabulary.md) (the §2.4 `person`
-> shape and §4 resolution rules) and the [content-model ingestion pipeline README](../src/engine/content-model/README.md).
+> shape and §4 resolution rules) and the [content-model ingestion pipeline README](../packages/template-atlas/src/engine/content-model/README.md).
 >
 > **Accuracy promise:** every field below is read by code in this repo. Do not invent
 > fields — unknown keys are *carried through* verbatim (see §7) but are not interpreted.
@@ -71,7 +71,7 @@ not shown.
 
 `PersonView` also renders an **"Active work"** section from `login`, `activeIssues` and
 `activePRs`. **A BYO feed must not supply these** — they are injected at graph-build time by
-the [`PersonProvider`](../src/engine/providers/person-provider.ts) from live GitHub activity
+the [`PersonProvider`](../packages/template-atlas/src/engine/providers/person-provider.ts) from live GitHub activity
 (see §8). If you hand-write them they will simply be overwritten when the descriptor is
 matched to a GitHub login, or render stale data if it is not.
 
@@ -233,7 +233,7 @@ context declares the `person` prefix. The graph-validation gate surfaces these c
 ## 8. Bridging to live GitHub work
 
 A `person` descriptor and a **work-derived** person node are reconciled by the
-[`PersonProvider`](../src/engine/providers/person-provider.ts), which runs after the content
+[`PersonProvider`](../packages/template-atlas/src/engine/providers/person-provider.ts), which runs after the content
 model is built:
 
 - It scans **open** issues and PRs and groups them by GitHub `login` (author or assignee).

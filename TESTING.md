@@ -76,7 +76,7 @@ npm test
 ```
 
 **Template test files** (selected by `vitest.config.ts` include globs):
-- `src/**/__tests__/**/*.test.ts` — engine, providers, theming, hooks, API,
+- `packages/template-atlas/src/**/__tests__/**/*.test.ts` — engine, providers, theming, hooks, API,
   search, types, content-model, viewers (~44 test files)
 - `scripts/**/__tests__/**/*.test.js` — manifest generation, twin-fixture
   validation
@@ -299,6 +299,9 @@ and on-demand via `workflow_dispatch`. Never on the PR gate.
 ```bash
 npm run capture:review
 npm run verify:visual
+
+# Skip the build only when the repository-root dist/ has the current fixture inputs:
+npm run capture:review -- --skip-build
 ```
 
 For intentional baseline updates, dispatch the Visual Regression workflow with

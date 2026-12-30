@@ -7,7 +7,7 @@ derived: true
 connections: []
 ---
 
-The style system (`src/styles/hud.css` and related CSS files) provides the layout and visual polish layer for kbexplorer's custom components. While Fluent UI handles component-level styling, the style system manages layout grids, the HUD sidebar, graph overlays, and prose typography.
+The style system (`packages/template-atlas/src/styles/hud.css` and related CSS files) provides the layout and visual polish layer for kbexplorer's custom components. While Fluent UI handles component-level styling, the style system manages layout grids, the HUD sidebar, graph overlays, and prose typography.
 
 ## Architecture
 

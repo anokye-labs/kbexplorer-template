@@ -7,7 +7,7 @@ derived: true
 connections: []
 ---
 
-The theme system (`src/hooks/useTheme.ts`) provides three visual modes — dark, light, and sepia — that propagate through every surface in kbexplorer via Fluent UI's `FluentProvider` and CSS token system. Theme choice persists in localStorage and can be cycled with the `t` [keyboard shortcut](keyboard-nav).
+The theme system (`packages/template-atlas/src/hooks/useTheme.ts`) provides three visual modes — dark, light, and sepia — that propagate through every surface in kbexplorer via Fluent UI's `FluentProvider` and CSS token system. Theme choice persists in localStorage and can be cycled with the `t` [keyboard shortcut](keyboard-nav).
 
 ## Three Themes
 

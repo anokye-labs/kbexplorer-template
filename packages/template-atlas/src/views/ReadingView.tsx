@@ -26,6 +26,7 @@ import { IconGallery } from '../components/IconGallery';
 import { resolveViewer } from './viewers';
 import { SourceEditor } from './SourceEditor';
 import { canEditSource } from '@anokye-labs/kbexplorer-engine';
+import { fileNodeIdForPath } from '../engine/path-mappings';
 import {
   diagramLanguageFromClassName,
   getDiagramRenderPlan,
@@ -810,10 +811,10 @@ export function ReadingView({ graph, config, nodeId, theme }: ReadingViewProps) 
   function linkifyContent(html: string): string {
     // 1. Convert <code>src/path/file.ts</code> to clickable links when matching file node exists
     let result = html.replace(
-      /<code>((?:src|scripts|content|public)\/[\w./-]+\.\w+)<\/code>/g,
+      /<code>((?:src|scripts|content|public|packages)\/[\w./-]+\.\w+)<\/code>/g,
       (_match, filePath: string) => {
-        const fileNodeId = `file-${filePath}`;
-        if (nodeIds.has(fileNodeId)) {
+        const fileNodeId = fileNodeIdForPath(filePath, graph.nodes);
+        if (fileNodeId) {
           return `<a href="#/node/${encodeURIComponent(fileNodeId)}" class="kb-file-link"><code>${filePath}</code></a>`;
         }
         return `<code>${filePath}</code>`;
