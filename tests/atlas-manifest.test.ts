@@ -804,6 +804,70 @@ describe('Atlas host content assets', () => {
     await expect.poll(() => status('assets/intro.png')).toBe(200);
   });
 
+  it('tracks root-level authored media when the content directory is absent', async () => {
+    const { root, contentRoot } = contentFixture();
+    rmSync(contentRoot, { recursive: true });
+    const manifest = join(root, 'manifest.json');
+    const document = join(root, 'guide.md');
+    const publicGuide = '---\nid: guide\nimage: assets/guide.png\n---\nPublic';
+    writeFileSync(document, publicGuide);
+    writeFileSync(manifest, JSON.stringify({ authoredContent: { 'guide.md': publicGuide } }));
+    writeFileSync(join(root, 'first.md'), '---\nid: first\nimage: assets/first.png\n---\nFirst');
+    writeFileSync(join(root, 'assets', 'guide.png'), 'guide');
+    writeFileSync(join(root, 'assets', 'first.png'), 'first');
+    writeFileSync(join(root, 'assets', 'added.png'), 'added');
+    const server = await createServer({
+      configFile: false, root: join(root, 'app'), plugins: [hostContentAssetsPlugin(contentRoot, manifest)],
+      server: { port: 0 }, logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const status = async (path: string) =>
+      (await fetch(new URL(path, server.resolvedUrls!.local[0]), { headers: { accept: 'image/png' } })).status;
+    expect(await status('assets/guide.png')).toBe(200);
+    expect(await status('assets/first.png')).toBe(200);
+    writeFileSync(document, '---\nid: guide\naccess:\n  visibility: private\nimage: assets/guide.png\n---\nPrivate');
+    await expect.poll(() => status('assets/guide.png')).toBe(404);
+    writeFileSync(join(root, 'added.md'), '---\nid: added\nimage: assets/added.png\n---\nAdded');
+    await expect.poll(() => status('assets/added.png')).toBe(200);
+    writeFileSync(document, publicGuide);
+    await expect.poll(() => status('assets/guide.png')).toBe(200);
+    rmSync(document);
+    await expect.poll(() => status('assets/guide.png')).toBe(404);
+    writeFileSync(document, publicGuide);
+    await expect.poll(() => status('assets/guide.png')).toBe(200);
+  });
+
+  it('switches to root-level content when the content directory is removed during development', async () => {
+    const { root, contentRoot } = contentFixture();
+    const guide = '---\nid: guide\nimage: assets/guide.png\n---\nGuide';
+    const manifest = join(root, 'manifest.json');
+    writeFileSync(join(contentRoot, 'guide.md'), guide);
+    writeFileSync(manifest, JSON.stringify({ authoredContent: { 'content/guide.md': guide } }));
+    writeFileSync(join(root, 'assets', 'guide.png'), 'guide');
+    writeFileSync(join(root, 'assets', 'root.png'), 'root');
+    writeFileSync(join(root, 'assets', 'replacement.png'), 'replacement');
+    const server = await createServer({
+      configFile: false, root: join(root, 'app'), plugins: [hostContentAssetsPlugin(contentRoot, manifest)],
+      server: { port: 0 }, logLevel: 'silent',
+    });
+    servers.push(server);
+    await server.listen();
+    const status = async (path: string) =>
+      (await fetch(new URL(path, server.resolvedUrls!.local[0]), { headers: { accept: 'image/png' } })).status;
+    expect(await status('assets/guide.png')).toBe(200);
+    rmSync(contentRoot, { recursive: true });
+    await expect.poll(() => status('assets/guide.png')).toBe(404);
+    writeFileSync(join(root, 'root.md'), '---\nid: root\nimage: assets/root.png\n---\nRoot');
+    await expect.poll(() => status('assets/root.png')).toBe(200);
+    mkdirSync(contentRoot);
+    writeFileSync(join(contentRoot, 'replacement.md'), '---\nid: replacement\nimage: assets/replacement.png\n---\nReplacement');
+    await expect.poll(() => status('assets/replacement.png')).toBe(200);
+    await expect.poll(() => status('assets/root.png')).toBe(404);
+    writeFileSync(join(contentRoot, 'replacement.md'), '---\nid: replacement\naccess:\n  visibility: private\nimage: assets/replacement.png\n---\nPrivate');
+    await expect.poll(() => status('assets/replacement.png')).toBe(404);
+  });
+
   it('revokes filesystem module access when authored media becomes private', async () => {
     const { root, contentRoot } = contentFixture();
     const document = join(contentRoot, 'guide.md');

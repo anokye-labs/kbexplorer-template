@@ -85,8 +85,12 @@ missing dependencies of existing stylesheets still fail the build.
 Local images referenced by the repository README and authored nodes are also
 discovered from the Engine manifest for local-mode builds. During development,
 current local authored content and the README are checked even when an older
-manifest exists. Remote-mode production builds do not copy non-public host
-assets based on the local manifest; publish browser-relative media in `public/`.
+manifest exists. If the configured content directory is absent, development
+uses the Engine's root-level Markdown fallback and tracks subsequent changes.
+Manifest-only entries remain available in development; a document already
+missing at startup cannot be distinguished from an intentionally manifest-only
+entry. Remote-mode production builds do not copy non-public host assets based
+on the local manifest; publish browser-relative media in `public/`.
 
 ## The render half (lenses)
 

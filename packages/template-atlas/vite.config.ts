@@ -1,4 +1,4 @@
-import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import { execSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -300,8 +300,12 @@ export function hostContentAssetsPlugin(
     authoredContent: {}, readme: null,
   };
   let localContent: Promise<ContentAssetSnapshot> | undefined;
+  let rootWatcher: FSWatcher | undefined;
+  let rootWatcherFailed = false;
+  let previousRootScan: boolean | undefined;
   const warnedMissingAssets = new Set<string>();
   const removedLocalPaths = new Set<string>();
+  const observedLocalPaths = new Set<string>();
   const linkedWorkspaceRoots: string[] = [];
   const mediaExtensions = new Set([
     '.apng', '.avif', '.bmp', '.gif', '.ico', '.jpeg', '.jpg', '.png', '.svg', '.webp',
@@ -578,12 +582,21 @@ export function hostContentAssetsPlugin(
     }
     let content = manifestContent;
     if (command === 'serve') {
+      const rootScan = resolvedContentRoot === hostRoot || !existsSync(resolvedContentRoot);
+      if (rootScan !== previousRootScan || rootWatcherFailed) localContent = undefined;
+      previousRootScan = rootScan;
       const pending = localContent ??= new FileSystemSource(hostRoot, {
-        contentPath: relative(hostRoot, resolvedContentRoot).split(sep).join('/'),
+        contentPath: rootScan ? '' : relative(hostRoot, resolvedContentRoot).split(sep).join('/'),
         includeFileTree: false,
       }).getRepoData().then(data => collectContentAssets(data.authoredContent, data.readme));
       try {
         const live = await pending;
+        for (const path of Object.keys(live.authoredContent)) observedLocalPaths.add(path);
+        if (live.readme !== null) observedLocalPaths.add('README.md');
+        for (const path of observedLocalPaths) {
+          if (existsSync(resolve(hostRoot, path))) removedLocalPaths.delete(path);
+          else removedLocalPaths.add(path);
+        }
         content = {
           authoredContent: {
             ...Object.fromEntries(Object.entries(manifestContent.authoredContent).filter(([path]) =>
@@ -750,6 +763,30 @@ export function hostContentAssetsPlugin(
     },
     configureServer(server) {
       server.watcher.add([resolvedContentRoot, join(hostRoot, 'README.md')]);
+      rootWatcher = watch(hostRoot, (_event, filename) => {
+        if (!filename) {
+          localContent = undefined;
+          return;
+        }
+        const path = resolve(hostRoot, filename.toString());
+        const isRootMarkdown = dirname(path) === hostRoot && extname(path) === '.md';
+        const affectsContentRoot = isInside(path, resolvedContentRoot);
+        if (!isRootMarkdown && !affectsContentRoot) return;
+        localContent = undefined;
+        if (isRootMarkdown) {
+          const localPath = relative(hostRoot, path).split(sep).join('/');
+          if (existsSync(path)) removedLocalPaths.delete(localPath);
+          else removedLocalPaths.add(localPath);
+        } else if (existsSync(resolvedContentRoot)) {
+          server.watcher.add(resolvedContentRoot);
+        }
+      });
+      rootWatcher.on('error', error => {
+        rootWatcherFailed = true;
+        localContent = undefined;
+        config.logger.error(`[kbexplorer] Root content watcher failed: ${String(error)}`);
+      });
+      server.httpServer?.once('close', () => rootWatcher?.close());
       server.watcher.on('all', (event, path) => {
         if (isInside(resolvedContentRoot, resolve(path)) || resolve(path) === join(hostRoot, 'README.md')) {
           const localPath = relative(hostRoot, resolve(path)).split(sep).join('/');
@@ -918,6 +955,8 @@ export function hostContentAssetsPlugin(
       });
     },
     async closeBundle() {
+      rootWatcher?.close();
+      rootWatcher = undefined;
       if (command !== 'build' || config.env.VITE_KB_LOCAL !== 'true') return;
       const environmentConfig = { ...config.environments.client, ...config };
       const isAllowed = (path: string) =>
