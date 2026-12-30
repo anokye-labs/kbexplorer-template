@@ -238,7 +238,20 @@ raw GitHub payload, or engine context object. It hands the renderer the final
 ### Guided Field Guide boundary
 
 `packages/template-field-guide` loads its graph through the documented
-`@anokye-labs/kbexplorer-engine/browser` entry. `src/engine.ts` builds the
+`@anokye-labs/kbexplorer-engine` entries, at build time when it can and at
+runtime otherwise.
+
+**Bundled content (production).** When `src/generated/repo-manifest.json` (written
+by `kbx manifest`) exists, `vite build` runs `snapshot.ts`, which feeds it to the
+Engine's `ManifestSource` and `loadKnowledgeBase` and emits the graph as a hashed
+JSON asset. The page fetches only that asset: no GitHub API calls, so rate limits
+cannot break it, and it shows the content of the repository the manifest was
+generated from. `VITE_KB_LOCAL=true` makes a missing manifest fail the build.
+`snapshot.ts` is Node-only build code and the only file allowed to use the
+Engine's root and `/sources` entries.
+
+**Live loading (no manifest, and `--mode test`).** `src/engine.ts` uses the
+`/browser` entry and builds the
 configuration from `DEFAULT_CONFIG` plus `VITE_KB_OWNER`, `VITE_KB_REPO`,
 `VITE_KB_BRANCH`, and `VITE_KB_PATH`; an explicitly empty path selects
 repo-aware loading instead of authored-content loading. `VITE_GH_API_BASE` may

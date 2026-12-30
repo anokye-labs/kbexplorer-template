@@ -1,0 +1,18 @@
+{
+  "generatedAt": "2026-01-01T00:00:00.000Z",
+  "configRaw": "title: Bundled Field Guide\n",
+  "tree": [
+    { "path": "content", "type": "tree" },
+    { "path": "content/bundled-orientation.md", "type": "blob" }
+  ],
+  "readme": null,
+  "issues": [],
+  "pullRequests": [],
+  "commits": [],
+  "releases": [],
+  "branches": [],
+  "repoMetadata": null,
+  "authoredContent": {
+    "content/bundled-orientation.md": "---\nid: bundled-orientation\ntitle: Bundled orientation\ncluster: basics\n---\n\nContent shipped with the build reaches rate-limited visitors.\n"
+  }
+}

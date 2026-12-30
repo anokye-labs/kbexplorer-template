@@ -68,6 +68,9 @@ const resolveSpecifier = (fromFile: string, specifier: string): string | null =>
 const templatePackageNameFromRoot = (templateRoot: string): string =>
   `@anokye-labs/kbexplorer-${toRepoRelative(templateRoot).replace('packages/', '')}`;
 
+const isBuildTimeModule = (templateRoot: string, filePath: string): boolean =>
+  PRESENTATION_BOUNDARY_POLICY.buildTimeModules.some(name => filePath === join(templateRoot, name));
+
 const isForbiddenTemplateImport = (templateRoot: string, fromFile: string, specifier: string): boolean => {
   if (specifier === 'src/engine' || specifier.startsWith('src/engine/')) return true;
   if (specifier.includes('/src/engine/')) return true;
@@ -75,6 +78,10 @@ const isForbiddenTemplateImport = (templateRoot: string, fromFile: string, speci
     specifier === '@anokye-labs/kbexplorer-engine' ||
     specifier.startsWith('@anokye-labs/kbexplorer-engine/')
   ) {
+    if (
+      isBuildTimeModule(templateRoot, fromFile) &&
+      PRESENTATION_BOUNDARY_POLICY.buildTimeEngineEntryPoints.some(entryPoint => entryPoint === specifier)
+    ) return false;
     const additional = Object.entries(PRESENTATION_BOUNDARY_POLICY.additionalEngineEntryPointsByTemplate)
       .find(([key]) => templateRoot === join(REPO_ROOT, 'packages', `template-${key}`))?.[1] ?? [];
     if (additional.some(entryPoint => entryPoint === specifier)) return false;
@@ -109,6 +116,8 @@ const isForbiddenTemplateImport = (templateRoot: string, fromFile: string, speci
 
   const resolved = resolveSpecifier(fromFile, specifier);
   if (!resolved) return false;
+  // Browser source must not pull Node-only build code into the bundle.
+  if (fromFile.startsWith(join(templateRoot, 'src')) && isBuildTimeModule(templateRoot, resolved)) return true;
 
   const resolvedRelative = toRepoRelative(resolved);
   if (
@@ -150,6 +159,9 @@ describe('template workspace dependency boundaries', () => {
   });
 
   it('flags representative forbidden imports', () => {
+    const fieldGuideBuild = join(FIELD_GUIDE_ROOT, 'snapshot.ts');
+    expect(isForbiddenTemplateImport(FIELD_GUIDE_ROOT, fieldGuideBuild, '@anokye-labs/kbexplorer-engine/sources')).toBe(false);
+    expect(isForbiddenTemplateImport(FIELD_GUIDE_ROOT, join(FIELD_GUIDE_ROOT, 'src', 'engine.ts'), '../snapshot')).toBe(true);
     const atlasRoot = TEMPLATE_ROOTS[0];
     const atlasSourceFile = join(atlasRoot, 'src', 'App.tsx');
 

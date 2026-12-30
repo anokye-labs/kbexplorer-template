@@ -35,13 +35,19 @@ export function createRetryableLoader<T>(loader: () => Promise<T>): () => Promis
     return attempt;
   };
 
-  void load();
+  if (!import.meta.env.VITE_FIELD_GUIDE_SNAPSHOT) void load();
   return load;
 }
 
 const loadBrowserEngine = createRetryableLoader(() =>
   import('@anokye-labs/kbexplorer-engine/browser'),
 );
+
+async function loadBundledGraph(fileName: string): Promise<KBGraph> {
+  const response = await fetch(`${import.meta.env.BASE_URL}${fileName}`);
+  if (!response.ok) throw new Error(`Guide content could not be downloaded (HTTP ${response.status}).`);
+  return await response.json() as KBGraph;
+}
 
 function createConfig(defaultConfig: KBConfig): KBConfig {
   const contentPath = import.meta.env.VITE_KB_PATH;
@@ -65,6 +71,10 @@ function createEngineEnv(): EngineEnv {
 }
 
 export async function loadGuideGraph(): Promise<KBGraph> {
+  // Built with content: serve it without touching the GitHub API or its rate limit.
+  const bundled = import.meta.env.VITE_FIELD_GUIDE_SNAPSHOT;
+  if (bundled) return loadBundledGraph(bundled);
+
   const { DEFAULT_CONFIG, GitHubApiSource, loadKnowledgeBase } = await loadBrowserEngine();
   const config = createConfig(DEFAULT_CONFIG);
   const env = createEngineEnv();

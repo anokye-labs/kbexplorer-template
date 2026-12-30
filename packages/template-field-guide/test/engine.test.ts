@@ -44,6 +44,7 @@ describe('Field Guide Engine adapter', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
   });
 
   it('retries a failed browser-module preload on the next load attempt', async () => {
@@ -76,6 +77,16 @@ describe('Field Guide Engine adapter', () => {
       resolvedConfig,
       { VITE_GH_API_BASE: 'https://api.example.test' },
     );
+  });
+
+  it('serves bundled content without calling the GitHub API', async () => {
+    vi.stubEnv('VITE_FIELD_GUIDE_SNAPSHOT', 'assets/snapshot.json');
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(graph)));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(loadGuideGraph()).resolves.toEqual(graph);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/assets/snapshot.json');
+    expect(engine.GitHubApiSource).not.toHaveBeenCalled();
   });
 
   it('rejects unavailable repository metadata instead of accepting an empty graph', async () => {
