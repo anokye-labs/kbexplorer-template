@@ -388,6 +388,9 @@ describe('cross-template contract matrix', () => {
       const { document: value } = source;
       const { root = window } = source;
     `)).toEqual(['window']);
+    expect(findForbiddenDomTokens(`
+      const { document: value } = source;
+    `)).toEqual([]);
 
     const contractsRoot = join(REPO_ROOT, 'packages', 'template-contracts', 'src');
     for (const file of sourceFiles(contractsRoot)) {
