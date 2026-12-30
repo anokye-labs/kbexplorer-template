@@ -20,10 +20,17 @@
 
 import { chromium } from 'playwright';
 import http from 'node:http';
-import { spawn } from 'child_process';
+import { spawn } from 'node:child_process';
 import { readFileSync, mkdirSync, writeFileSync, statSync, existsSync } from 'fs';
 import { resolve, dirname, join, relative, sep } from 'path';
 import { fileURLToPath } from 'url';
+import { replayPagesBadge } from './replay-visual-fixtures.mjs';
+import { stopPreview } from './stop-preview.mjs';
+import { validateWikipediaFixture } from './validate-wikipedia-fixture.mjs';
+import {
+  lookupWikipediaSummaryFixture,
+  routeWikipediaSummaryApi,
+} from './wikipedia-summary-route.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
@@ -54,18 +61,16 @@ function parseArgs() {
 async function buildLocalMode() {
   console.log('[capture] Building app in local mode (VITE_KB_LOCAL=true)…');
 
-  // Step 1: kbx manifest
-  const kbxBin = process.platform === 'win32'
-    ? join(repoRoot, 'node_modules', '.bin', 'kbx.cmd')
-    : join(repoRoot, 'node_modules', '.bin', 'kbx');
+  // Step 1: build the manifest from the committed twin fixture pin.
+  const nodeBin = process.execPath;
 
   await new Promise((res, rej) => {
     const proc = spawn(
-      kbxBin,
-      ['manifest'],
-      { cwd: repoRoot, stdio: 'inherit', shell: process.platform === 'win32', env: { ...process.env } },
+      nodeBin,
+      [join(repoRoot, 'scripts', 'vr-manifest.mjs')],
+      { cwd: repoRoot, stdio: 'inherit', shell: false, env: { ...process.env } },
     );
-    proc.on('close', code => code === 0 ? res() : rej(new Error(`kbx manifest exited ${code}`)));
+    proc.on('close', code => code === 0 ? res() : rej(new Error(`vr-manifest exited ${code}`)));
     proc.on('error', rej);
   });
 
@@ -82,7 +87,7 @@ async function buildLocalMode() {
         cwd: repoRoot,
         stdio: 'inherit',
         shell: process.platform === 'win32',
-        env: { ...process.env, VITE_KB_LOCAL: 'true' },
+        env: { ...process.env, VITE_KB_LOCAL: 'true', VITE_KB_SKIP_REGEN: '1' },
       },
     );
     proc.on('close', code => code === 0 ? res() : rej(new Error(`vite build exited ${code}`)));
@@ -170,7 +175,7 @@ async function startPreview(preferredPort) {
   ]);
 
   if (!actualPort) {
-    proc.kill();
+    stopPreview(proc);
     throw new Error('Vite preview server did not emit a port within 12s');
   }
 
@@ -180,7 +185,7 @@ async function startPreview(preferredPort) {
   // Verify it's actually responding
   const ready = await pollHttp(baseUrl, 8000);
   if (!ready) {
-    proc.kill();
+    stopPreview(proc);
     throw new Error(`Vite preview server did not respond at ${baseUrl}`);
   }
   console.log(`[capture] Server ready at ${baseUrl}`);
@@ -259,6 +264,16 @@ function checkSize(path) {
 
 async function main() {
   const { surfacesFile, outDir, baselinesDir, skipBuild, updateBaselines } = parseArgs();
+  const manifest = JSON.parse(readFileSync(surfacesFile, 'utf-8'));
+  const { surfaces, themes, viewports } = manifest;
+  const wikipediaFixture = validateWikipediaFixture(JSON.parse(
+    readFileSync(resolve(repoRoot, 'tests', 'golden', 'fixtures', 'wikipedia.json'), 'utf-8'),
+  ));
+  const pagesBadgeSvg = readFileSync(
+    resolve(repoRoot, 'tests', 'golden', 'fixtures', 'github-pages-badge.svg'),
+    'utf-8',
+  );
+  const missingWikipediaUrls = new Set();
 
   // Build the app in local mode unless explicitly skipped
   if (!skipBuild) {
@@ -271,9 +286,6 @@ async function main() {
   } else {
     console.log('[capture] Skipping build (--skip-build). Using existing dist/.');
   }
-
-  const manifest = JSON.parse(readFileSync(surfacesFile, 'utf-8'));
-  const { surfaces, themes, viewports } = manifest;
 
   mkdirSync(outDir, { recursive: true });
   mkdirSync(resolve(repoRoot, 'review'), { recursive: true });
@@ -288,19 +300,37 @@ async function main() {
     process.exit(1);
   }
 
-  const browser = await chromium.launch({ headless: true });
+  let browser;
   const report = { capturedAt: new Date().toISOString(), surfaces: [] };
 
   let totalCaptured = 0;
   let totalSkipped = 0;
 
   try {
+    browser = await chromium.launch({ headless: true });
     // Outer loop: theme × viewport — create one context per combo, reuse for all surfaces
     for (const theme of themes) {
       for (const vp of viewports) {
         const context = await browser.newContext({
           viewport: { width: vp.width, height: vp.height },
         });
+        await routeWikipediaSummaryApi(context, async (route) => {
+          const { url, entry } = lookupWikipediaSummaryFixture(
+            wikipediaFixture,
+            route.request().url(),
+          );
+          if (!entry) {
+            missingWikipediaUrls.add(url);
+            await route.abort('blockedbyclient');
+            return;
+          }
+          await route.fulfill({
+            status: entry.status ?? 200,
+            contentType: 'application/json',
+            body: JSON.stringify(entry.json),
+          });
+        });
+        await replayPagesBadge(context, pagesBadgeSvg);
         const page = await context.newPage();
 
         // Prime localStorage once for this (theme, viewport) context
@@ -359,7 +389,12 @@ async function main() {
             // state (e.g. the full-screen MAP overlay opened for the
             // constellation surface) would otherwise leak into every
             // subsequent capture and mislabel the surface.
+            // Park the pointer off-page too: a click from an earlier surface
+            // (the MAP button for constellation) leaves the mouse over the
+            // same spot, and older Chromium kept that :hover across
+            // navigations, which froze a hovered button into the baselines.
             const targetUrl = `${baseUrl}${surface.url}`;
+            await page.mouse.move(-1, -1);
             await page.goto('about:blank');
             await page.goto(targetUrl, { waitUntil: 'networkidle', timeout: 25000 });
 
@@ -423,20 +458,20 @@ async function main() {
       }
     }
   } finally {
-    await browser.close();
-    if (previewProc) {
-      previewProc.kill();
-      // On Windows, also kill child processes
-      if (process.platform === 'win32') {
-        try {
-          const { execSync } = await import('child_process');
-          execSync(`taskkill /F /T /PID ${previewProc.pid} 2>nul`, { stdio: 'ignore' });
-        } catch { /* ignore */ }
-      }
+    try {
+      await browser?.close();
+    } finally {
+      if (previewProc) stopPreview(previewProc);
     }
   }
 
   // Write report
+  if (missingWikipediaUrls.size) {
+    throw new Error(
+      `[capture] Wikipedia recordings are missing for:\n${[...missingWikipediaUrls].join('\n')}\n` +
+      'Add them with node tests/golden/fixtures/record-wikipedia.mjs <summary-url> [summary-url ...].',
+    );
+  }
   const reportPath = resolve(repoRoot, 'review', 'capture-report.json');
   report.summary = {
     totalSurfaces: surfaces.length,

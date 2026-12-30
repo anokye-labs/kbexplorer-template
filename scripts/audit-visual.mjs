@@ -35,8 +35,9 @@
  *
  * Boot sequence
  * -------------
- * 1. (unless --skip-build) `kbx manifest` then
- *    `vite build` with VITE_KB_LOCAL=true.
+ * 1. (unless --skip-build) build from the pinned fixture manifest by default.
+ *    `--worktree` opts into current-checkout files with the committed GitHub
+ *    twin, while `--live-github` opts into live GitHub augmentation.
  * 2. Start vite preview, parse the actual bound port from its stdout.
  * 3. Launch headless chromium, run the checks, print a report.
  *
@@ -46,6 +47,9 @@
  *   npm run audit:visual:strict                  # same, fails CI on any HIGH
  *   node scripts/audit-visual.mjs --skip-build
  *   node scripts/audit-visual.mjs --base-url http://127.0.0.1:5173
+ *   node scripts/audit-visual.mjs --fixture-manifest
+ *   node scripts/audit-visual.mjs --worktree
+ *   node scripts/audit-visual.mjs --live-github
  *   node scripts/audit-visual.mjs --fail-on=map-label-coverage,legend-cluster-count
  *
  * The script depends on `window.__kbeNetworks[slot]` being populated by
@@ -56,36 +60,22 @@
 import { chromium } from 'playwright';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { dirname, resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { manifestCommand, parseAuditArgs } from './audit-visual-options.mjs';
+import { replayPagesBadge } from './replay-visual-fixtures.mjs';
+import { stopPreview } from './stop-preview.mjs';
+import { validateWikipediaFixture } from './validate-wikipedia-fixture.mjs';
+import {
+  lookupWikipediaSummaryFixture,
+  routeWikipediaSummaryApi,
+} from './wikipedia-summary-route.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, '..');
 
-// ── CLI args ─────────────────────────────────────────────────
-
-function parseArgs(argv) {
-  const opts = {
-    skipBuild: false,
-    baseUrl: null,
-    failOn: new Set(),
-    verbose: false,
-  };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === '--skip-build') opts.skipBuild = true;
-    else if (a === '--base-url' && argv[i + 1]) opts.baseUrl = argv[++i];
-    else if (a === '--verbose') opts.verbose = true;
-    else if (a.startsWith('--fail-on=')) {
-      for (const id of a.slice('--fail-on='.length).split(',')) {
-        if (id.trim()) opts.failOn.add(id.trim());
-      }
-    }
-  }
-  return opts;
-}
-
-const opts = parseArgs(process.argv.slice(2));
+const opts = parseAuditArgs(process.argv.slice(2));
 
 // ── Build + preview helpers ──────────────────────────────────
 
@@ -95,18 +85,12 @@ function viteBin() {
     : join(repoRoot, 'node_modules', '.bin', 'vite');
 }
 
-function kbxBin() {
-  return process.platform === 'win32'
-    ? join(repoRoot, 'node_modules', '.bin', 'kbx.cmd')
-    : join(repoRoot, 'node_modules', '.bin', 'kbx');
-}
-
 function runCmd(cmd, args, env) {
   return new Promise((res, rej) => {
     const proc = spawn(cmd, args, {
       cwd: repoRoot,
       stdio: 'inherit',
-      shell: process.platform === 'win32',
+      shell: process.platform === 'win32' && cmd.endsWith('.cmd'),
       env: { ...process.env, ...(env ?? {}) },
     });
     proc.on('close', code => code === 0 ? res() : rej(new Error(`${cmd} exited ${code}`)));
@@ -116,8 +100,8 @@ function runCmd(cmd, args, env) {
 
 async function buildLocalMode() {
   console.log('[audit-visual] Building local-mode bundle…');
-  await runCmd(kbxBin(), ['manifest']);
-  await runCmd(viteBin(), ['build'], { VITE_KB_LOCAL: 'true' });
+  await runCmd(process.execPath, manifestCommand(opts, repoRoot));
+  await runCmd(viteBin(), ['build'], { VITE_KB_LOCAL: 'true', VITE_KB_SKIP_REGEN: '1' });
 }
 
 async function pollHttp(url, maxMs = 20000) {
@@ -167,11 +151,11 @@ async function startPreview(preferredPort = 4399) {
     portPromise,
     new Promise(res => setTimeout(() => res(null), 12000)),
   ]);
-  if (!port) { proc.kill(); throw new Error('vite preview did not emit a port'); }
+  if (!port) { await stopPreview(proc); throw new Error('vite preview did not emit a port'); }
   const base = `http://localhost:${port}`;
   await new Promise(r => setTimeout(r, 400));
   if (!await pollHttp(base, 8000)) {
-    proc.kill();
+    await stopPreview(proc);
     throw new Error(`vite preview did not respond at ${base}`);
   }
   console.log(`[audit-visual] Preview ready at ${base}`);
@@ -318,6 +302,16 @@ async function probeCanvasPixels(page, slot) {
 // ── Main audit ───────────────────────────────────────────────
 
 async function main() {
+  const wikipediaFixture = !opts.baseUrl
+    ? validateWikipediaFixture(JSON.parse(await readFile(
+      join(repoRoot, 'tests', 'golden', 'fixtures', 'wikipedia.json'),
+      'utf-8',
+    )))
+    : null;
+  const pagesBadgeSvg = await readFile(
+    join(repoRoot, 'tests', 'golden', 'fixtures', 'github-pages-badge.svg'),
+    'utf-8',
+  );
   if (!opts.skipBuild && !opts.baseUrl) await buildLocalMode();
 
   let server = null;
@@ -327,11 +321,33 @@ async function main() {
     baseUrl = server.baseUrl;
   }
 
-  const browser = await chromium.launch({ headless: true });
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  const page = await ctx.newPage();
+  let browser = null;
+  const missingWikipediaUrls = new Set();
 
   try {
+    browser = await chromium.launch({ headless: true });
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await replayPagesBadge(ctx, pagesBadgeSvg);
+    if (wikipediaFixture) {
+      await routeWikipediaSummaryApi(ctx, async (route) => {
+        const { url, entry } = lookupWikipediaSummaryFixture(
+          wikipediaFixture,
+          route.request().url(),
+        );
+        if (!entry) {
+          missingWikipediaUrls.add(url);
+          await route.abort('blockedbyclient');
+          return;
+        }
+        await route.fulfill({
+          status: entry.status ?? 200,
+          contentType: 'application/json',
+          body: JSON.stringify(entry.json),
+        });
+      });
+    }
+    const page = await ctx.newPage();
+
     // ── Check 1: HUD related-links on repo-meta ────────────
     // After the fix, every issue/PR/branch/commit is tracked-in repo-meta.
     // Before the fix, repo-meta showed ~14 related items; now it should
@@ -621,10 +637,21 @@ async function main() {
       }
     }
   } finally {
-    await browser.close();
-    if (server) {
-      try { server.proc.kill(); } catch { /* */ }
+    try {
+      await browser?.close();
+    } finally {
+      if (server) await stopPreview(server.proc);
+      // Logged here so it shows even when another error is propagating.
+      if (missingWikipediaUrls.size) {
+        console.error(
+          `[audit-visual] Wikipedia recordings are missing for:\n${[...missingWikipediaUrls].join('\n')}\n` +
+          'Add them with node tests/golden/fixtures/record-wikipedia.mjs <summary-url> [summary-url ...].',
+        );
+      }
     }
+  }
+  if (missingWikipediaUrls.size) {
+    throw new Error('[audit-visual] Wikipedia recordings are missing (listed above).');
   }
 
   // ── Report ────────────────────────────────────────────────
