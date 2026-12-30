@@ -21,18 +21,16 @@ const templates = [
   },
 ] as const;
 
-test('all available templates expose their public descriptor journey without overflow', async ({ page }) => {
-  for (const template of templates) {
-    await test.step(template.name, async () => {
-      await page.goto(template.url);
-      await expect(page.getByRole('heading', { name: template.heading, exact: false }).first()).toBeVisible();
-      await expect(page.getByText(template.summary, { exact: false }).first()).toBeVisible();
+for (const template of templates) {
+  test(`${template.name} exposes its public descriptor journey without overflow`, async ({ page }) => {
+    await page.goto(template.url);
+    await expect(page.getByRole('heading', { name: template.heading, exact: false }).first()).toBeVisible();
+    await expect(page.getByText(template.summary, { exact: false }).first()).toBeVisible();
 
-      const widths = await page.evaluate(() => ({
-        document: document.documentElement.scrollWidth,
-        viewport: document.documentElement.clientWidth,
-      }));
-      expect(widths.document).toBeLessThanOrEqual(widths.viewport);
-    });
-  }
-});
+    const widths = await page.evaluate(() => ({
+      document: document.documentElement.scrollWidth,
+      viewport: document.documentElement.clientWidth,
+    }));
+    expect(widths.document).toBeLessThanOrEqual(widths.viewport);
+  });
+}

@@ -1,0 +1,288 @@
+import { describe, expect, it } from 'vitest';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  CROSS_TEMPLATE_CONTRACT,
+  loadTemplateFixture,
+  PRESENTATION_BOUNDARY_POLICY,
+  resolveTemplateFixtureNeighbors,
+  resolveTemplateFixtureProvider,
+  TEMPLATE_JOURNEYS,
+  TEMPLATE_KEYS,
+  validateTemplateDescriptor,
+  validateTemplateFixture,
+  type TemplateDescriptor,
+  type TemplateFixture,
+  type TemplateKey,
+} from '../packages/template-contracts/src';
+import {
+  ALLOWED_ENGINE_ENTRY_POINTS,
+  findForbiddenEngineImports,
+  validateFixtureEdges,
+  extractTemplateDescriptor,
+  findIdentifierNames,
+  findForbiddenPresentationSpecifiers,
+  validateFixtureSearch,
+  validateFixtureNodes,
+} from '../scripts/validate-cross-template-contract.mjs';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const FIXTURE_PATH = join(REPO_ROOT, 'packages', 'template-contracts', 'fixtures', 'template-fixture.v1.json');
+const fixture = JSON.parse(readFileSync(FIXTURE_PATH, 'utf8')) as TemplateFixture;
+
+const targetWorkspace = process.env.TEMPLATE_MATRIX_TARGET;
+const targets: TemplateKey[] = targetWorkspace
+  ? [targetWorkspace.endsWith('atlas') ? 'atlas' : targetWorkspace.endsWith('brief') ? 'brief' : 'field-guide']
+  : [...TEMPLATE_KEYS];
+
+const descriptorSources: Record<TemplateKey, string> = {
+  atlas: join(REPO_ROOT, 'packages', 'template-atlas', 'src', 'template.ts'),
+  brief: join(REPO_ROOT, 'packages', 'template-brief', 'src', 'template.ts'),
+  'field-guide': join(REPO_ROOT, 'packages', 'template-field-guide', 'src', 'template.ts'),
+};
+
+function extractDescriptor(source: string): TemplateDescriptor {
+  const descriptor = extractTemplateDescriptor(source);
+  return {
+    key: (descriptor.key ?? '') as TemplateKey,
+    route: (descriptor.route ?? '') as `/${string}`,
+    title: descriptor.title ?? '',
+    summary: descriptor.summary ?? '',
+  };
+}
+
+function sourceFiles(directory: string): string[] {
+  if (!existsSync(directory)) return [];
+  return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) return sourceFiles(path);
+    return /\.(?:ts|tsx|js|jsx|mjs|cjs)$/.test(entry.name) ? [path] : [];
+  });
+}
+
+describe('cross-template contract matrix', () => {
+  it('uses the published contract and neutral fixture for every template', () => {
+    expect(validateTemplateFixture(fixture).valid).toBe(true);
+    expect(CROSS_TEMPLATE_CONTRACT.fixtureSchemaVersion).toBe(fixture.schemaVersion);
+    expect(TEMPLATE_JOURNEYS).toHaveLength(5);
+
+    for (const key of targets) {
+      const descriptor = extractDescriptor(readFileSync(descriptorSources[key], 'utf8'));
+      expect(descriptor.key).toBe(key);
+      expect(validateTemplateDescriptor(descriptor), key).toEqual({ valid: true, errors: [] });
+    }
+  });
+
+  for (const key of targets) {
+    it(`${key} loads provider content and resolves fixture navigation`, () => {
+      const loaded = loadTemplateFixture(fixture);
+      expect(loaded.nodesById.get('issue:553')?.title)
+        .toBe('Define multi-template web experience');
+      expect(resolveTemplateFixtureNeighbors(
+        fixture,
+        'repo:anokye-labs/kbexplorer-template',
+      ).map(node => node.id)).toContain('issue:553');
+      expect(resolveTemplateFixtureProvider(fixture, 'loading').status).toBe('loading');
+      expect(resolveTemplateFixtureProvider(fixture, 'ready').nodes).toEqual(fixture.nodes);
+      expect(resolveTemplateFixtureProvider(fixture, 'error', 'Provider unavailable').status)
+        .toBe('error');
+    });
+
+    it(`${key} consumes only the public presentation boundary`, () => {
+      const templateRoot = join(REPO_ROOT, 'packages', `template-${key}`);
+      for (const file of sourceFiles(join(templateRoot, 'src'))) {
+        const source = readFileSync(file, 'utf8');
+        expect(findForbiddenEngineImports(source), `${file} imports non-public Engine entry points`).toEqual([]);
+        expect(
+          findForbiddenPresentationSpecifiers(source, file, templateRoot),
+          `${file} imports forbidden presentation sources`,
+        ).toEqual([]);
+      }
+    });
+
+    it(`${key} does not duplicate another template's domain projection`, () => {
+      const templateRoot = join(REPO_ROOT, 'packages', `template-${key}`);
+      for (const file of sourceFiles(join(templateRoot, 'src'))) {
+        const source = readFileSync(file, 'utf8');
+        if (key !== 'brief') {
+          expect(
+            findIdentifierNames(
+              source,
+              ['buildBriefItems', 'filterBriefItems', 'getBriefStats', 'resolvePresentationState'],
+            ),
+            `${file} copied the Brief domain projection`,
+          ).toEqual([]);
+        }
+      }
+    });
+  }
+
+  it('detects a deliberate cross-template contract break', () => {
+    const brokenDescriptor = extractDescriptor(
+      readFileSync(descriptorSources.atlas, 'utf8'),
+    );
+    expect(validateTemplateDescriptor({ ...brokenDescriptor, route: '/wrong' }).valid).toBe(false);
+    const atlasSource = readFileSync(descriptorSources.atlas, 'utf8');
+    for (const replacement of ["key: 'brief'", '']) {
+      const changed = atlasSource.replace("key: 'atlas'", replacement);
+      expect(extractDescriptor(changed).key).not.toBe('atlas');
+    }
+
+    const brokenFixture = structuredClone(fixture);
+    brokenFixture.nodes = [];
+    expect(validateTemplateFixture(brokenFixture).valid).toBe(false);
+  });
+
+  it('rejects missing edge endpoints in standalone validation', () => {
+    for (const endpoint of ['from', 'to'] as const) {
+      const brokenFixture = structuredClone(fixture);
+      brokenFixture.edges[0][endpoint] = 'missing:node';
+      expect(() => validateFixtureEdges(brokenFixture)).toThrow('missing:node');
+    }
+  });
+
+  it('rejects fixture search expectations that the node data cannot satisfy', () => {
+    const brokenFixture = structuredClone(fixture);
+    brokenFixture.search.term = 'not present';
+    expect(() => validateFixtureSearch(brokenFixture)).toThrow('not present');
+    brokenFixture.search.term = 'responsive layout';
+    brokenFixture.search.expectedMatch = ['missing:node'];
+    expect(() => validateFixtureSearch(brokenFixture))
+      .toThrow('Fixture search expected match is missing from fixture nodes: missing:node');
+  });
+
+  it('rejects non-public Engine imports in standalone validation', () => {
+    expect(ALLOWED_ENGINE_ENTRY_POINTS).toEqual(PRESENTATION_BOUNDARY_POLICY.allowedEngineEntryPoints);
+    for (const source of [
+      "import x from '@anokye-labs/kbexplorer-engine/internal'",
+      "export * from '@anokye-labs/kbexplorer-engine/internal'",
+      "import('@anokye-labs/kbexplorer-engine/internal')",
+      "require('@anokye-labs/kbexplorer-engine/internal')",
+      "import x = require('@anokye-labs/kbexplorer-engine/internal')",
+      "import x from '@anokye-labs/kbexplorer-engine'",
+      "type Hidden = import('@anokye-labs/kbexplorer-engine/internal').Hidden",
+    ]) {
+      expect(findForbiddenEngineImports(source)).toHaveLength(1);
+    }
+    expect(findForbiddenEngineImports("import x from '@anokye-labs/kbexplorer-engine/browser'")).toEqual([]);
+    expect(findForbiddenEngineImports("// import '@anokye-labs/kbexplorer-engine/internal'")).toEqual([]);
+  });
+
+  it('rejects forbidden sibling template type queries', () => {
+    const root = join(REPO_ROOT, 'packages', 'template-atlas');
+    const file = join(root, 'src', 'App.tsx');
+    expect(findForbiddenPresentationSpecifiers(
+      "type Hidden = import('@anokye-labs/kbexplorer-template-brief').Hidden",
+      file,
+      root,
+    )).toEqual(['@anokye-labs/kbexplorer-template-brief']);
+  });
+
+  it('rejects incomplete repository identity, duplicate nodes, missing repository nodes, and invalid kinds', () => {
+    const cases: Array<[(broken: TemplateFixture) => void, string]> = [
+      [broken => { broken.repo.owner = ''; }, 'repository identity is incomplete'],
+      [broken => { broken.nodes.push(structuredClone(broken.nodes[1])); }, 'node ids must be unique'],
+      [broken => { broken.repo.nodeId = 'repo:missing'; }, 'repository node is missing: repo:missing'],
+      [broken => { broken.nodes[0].kind = 'unsupported' as TemplateFixture['nodes'][number]['kind']; }, 'Unsupported fixture node kind: unsupported'],
+    ];
+    for (const [mutate, error] of cases) {
+      const broken = structuredClone(fixture);
+      mutate(broken);
+      expect(() => validateFixtureNodes(broken)).toThrow(error);
+    }
+  });
+
+  it('reads descriptor key and route from the AST and ignores comment text', () => {
+    expect(extractTemplateDescriptor(`
+      export const templateDescriptor = {
+        key: 'atlas',
+        route: '/atlas',
+        title: 'Atlas',
+        summary: 'Map',
+      };
+    `)).toEqual({ key: 'atlas', route: '/atlas', title: 'Atlas', summary: 'Map' });
+    expect(extractTemplateDescriptor(`
+      // key: 'brief'
+      export const templateDescriptor = {
+        route: '/atlas',
+        title: 'Atlas',
+        summary: 'Map',
+      };
+    `)).toEqual({ key: null, route: '/atlas', title: 'Atlas', summary: 'Map' });
+    const descriptor = extractDescriptor(`
+      // title: 'Old title'
+      // summary: 'Old summary'
+      export const templateDescriptor = { key: 'atlas', route: '/atlas', title: '', summary: '' };
+    `);
+    expect(validateTemplateDescriptor(descriptor).errors).toEqual(['title must not be empty', 'summary must not be empty']);
+  });
+
+  it('uses AST identifiers instead of substring matching for duplicate projections', () => {
+    const names = ['buildBriefItems', 'filterBriefItems', 'getBriefStats', 'resolvePresentationState'];
+    expect(findIdentifierNames("export function buildBriefItems() {}", names)).toEqual(['buildBriefItems']);
+    expect(findIdentifierNames("// buildBriefItems\nconst safe = 1;", names)).toEqual([]);
+  });
+
+  it('does not flag comment or string text as forbidden presentation imports', () => {
+    expect(findForbiddenPresentationSpecifiers(`
+      // import '../../../src/engine/index'
+      const explanation = "src/representation/targets";
+      import '@anokye-labs/kbexplorer-template-contracts';
+    `)).toEqual([]);
+    expect(findForbiddenPresentationSpecifiers(`
+      import '../../../src/engine/index';
+      import '@anokye-labs/kbexplorer-template-brief/src/template';
+    `)).toHaveLength(2);
+  });
+
+  it('rejects relative sibling-template imports by resolved path', () => {
+    const atlasRoot = join(REPO_ROOT, 'packages', 'template-atlas');
+    const atlasApp = join(atlasRoot, 'src', 'App.tsx');
+    expect(findForbiddenPresentationSpecifiers(
+      "import { templateDescriptor } from '../../template-brief/src/template';",
+      atlasApp,
+      atlasRoot,
+    )).toEqual(['../../template-brief/src/template']);
+  });
+
+  it('rejects bare sibling-template package imports', () => {
+    const atlasRoot = join(REPO_ROOT, 'packages', 'template-atlas');
+    const atlasApp = join(atlasRoot, 'src', 'App.tsx');
+    expect(findForbiddenPresentationSpecifiers(
+      "import '@anokye-labs/kbexplorer-template-brief';",
+      atlasApp,
+      atlasRoot,
+    )).toEqual(['@anokye-labs/kbexplorer-template-brief']);
+    expect(findForbiddenPresentationSpecifiers(
+      "import '@anokye-labs/kbexplorer-template-atlas';",
+      atlasApp,
+      atlasRoot,
+    )).toEqual([]);
+  });
+
+  it('derives the allowed bare self package from the workspace package root', () => {
+    const atlasRoot = join(REPO_ROOT, 'packages', 'template-atlas');
+    const atlasApp = join(atlasRoot, 'src', 'App.tsx');
+    expect(findForbiddenPresentationSpecifiers(
+      "import '@anokye-labs/kbexplorer-template-atlas';",
+      atlasApp,
+      atlasRoot,
+    )).toEqual([]);
+    expect(findForbiddenPresentationSpecifiers(
+      "import '@anokye-labs/kbexplorer-template-atlas';",
+      atlasApp,
+      join(atlasRoot, 'src'),
+    )).toEqual([]);
+  });
+
+  it('allows relative imports from the shared contracts package', () => {
+    const atlasRoot = join(REPO_ROOT, 'packages', 'template-atlas');
+    const atlasApp = join(atlasRoot, 'src', 'App.tsx');
+    expect(findForbiddenPresentationSpecifiers(
+      "import type { TemplateDescriptor } from '../../template-contracts/src';",
+      atlasApp,
+      atlasRoot,
+    )).toEqual([]);
+  });
+});
