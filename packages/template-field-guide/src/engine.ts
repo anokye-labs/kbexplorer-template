@@ -1,7 +1,26 @@
 import type { EngineEnv } from '@anokye-labs/kbexplorer-engine/browser';
 import type { KBConfig, KBGraph } from '@anokye-labs/kbexplorer-core';
 
-const browserEngine = import('@anokye-labs/kbexplorer-engine/browser');
+export function createRetryableLoader<T>(loader: () => Promise<T>): () => Promise<T> {
+  let pending: Promise<T> | undefined;
+  const load = () => {
+    if (pending) return pending;
+
+    const attempt = loader();
+    pending = attempt;
+    void attempt.catch(() => {
+      if (pending === attempt) pending = undefined;
+    });
+    return attempt;
+  };
+
+  void load();
+  return load;
+}
+
+const loadBrowserEngine = createRetryableLoader(() =>
+  import('@anokye-labs/kbexplorer-engine/browser'),
+);
 
 function createConfig(defaultConfig: KBConfig): KBConfig {
   const contentPath = import.meta.env.VITE_KB_PATH;
@@ -25,7 +44,7 @@ function createEngineEnv(): EngineEnv {
 }
 
 export async function loadGuideGraph(): Promise<KBGraph> {
-  const { DEFAULT_CONFIG, GitHubApiSource, loadKnowledgeBase } = await browserEngine;
+  const { DEFAULT_CONFIG, GitHubApiSource, loadKnowledgeBase } = await loadBrowserEngine();
   const config = createConfig(DEFAULT_CONFIG);
   const env = createEngineEnv();
   const source = new GitHubApiSource(config.source, 'standard', env);
