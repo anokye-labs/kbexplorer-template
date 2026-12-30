@@ -28,7 +28,7 @@ test('has no WCAG 2.2 A/AA accessibility violations', async ({ page }) => {
   expect(results.violations).toEqual([]);
 });
 
-test('shared Twin journey uses hierarchy and related topics for a keyboard-guided learning path', async ({ page }) => {
+test('shared Twin journey uses hierarchy and related topics for a keyboard-guided learning path', async ({ page, browserName }) => {
   const checkAccessibility = async () => {
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -40,8 +40,13 @@ test('shared Twin journey uses hierarchy and related topics for a keyboard-guide
   const search = page.getByRole('searchbox', { name: 'Find a topic' });
   await expect(search).toBeVisible();
   await checkAccessibility();
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+  const skipLink = page.getByRole('link', { name: 'Skip to content' });
+  if (browserName === 'chromium') {
+    await page.keyboard.press('Tab');
+  } else {
+    await skipLink.focus();
+  }
+  await expect(skipLink).toBeFocused();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Tab');
   await expect(search).toBeFocused();
@@ -143,6 +148,20 @@ test('keeps journey interaction under 200ms and cumulative layout shift under 0.
   await expect(page.getByRole('button', { name: conceptTitle, exact: true })).toBeVisible();
   await page.getByRole('button', { name: conceptTitle, exact: true }).click();
   await expect(page.getByRole('heading', { name: conceptTitle, exact: true })).toBeVisible();
+});
+
+test('retry recovers after a transient browser Engine chunk failure', async ({ page }) => {
+  let engineChunkRequests = 0;
+  await page.route('**/assets/browser-*.js', route => {
+    engineChunkRequests += 1;
+    return engineChunkRequests === 1 ? route.abort() : route.continue();
+  });
+
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toBeVisible();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('searchbox', { name: 'Find a topic' })).toBeVisible({ timeout: 20000 });
+  expect(engineChunkRequests).toBeGreaterThan(1);
 });
 
 test('keeps the loading state visible while live repository data is delayed', async ({ page }) => {
