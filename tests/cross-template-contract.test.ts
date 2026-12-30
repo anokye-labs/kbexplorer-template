@@ -24,6 +24,7 @@ import {
   findIdentifierNames,
   findForbiddenPresentationSpecifiers,
   validateFixtureSearch,
+  validateFixtureNodes,
 } from '../scripts/validate-cross-template-contract.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -43,13 +44,11 @@ const descriptorSources: Record<TemplateKey, string> = {
 
 function extractDescriptor(source: string): TemplateDescriptor {
   const descriptor = extractTemplateDescriptor(source);
-  const titleMatch = source.match(/title:\s*['"`]([^'"`]+)['"`]/);
-  const summaryMatch = source.match(/summary:\s*['"`]([^'"`]+)['"`]/);
   return {
     key: (descriptor.key ?? '') as TemplateKey,
     route: (descriptor.route ?? '') as `/${string}`,
-    title: titleMatch?.[1] ?? '',
-    summary: summaryMatch?.[1] ?? '',
+    title: descriptor.title ?? '',
+    summary: descriptor.summary ?? '',
   };
 }
 
@@ -162,11 +161,36 @@ describe('cross-template contract matrix', () => {
       "require('@anokye-labs/kbexplorer-engine/internal')",
       "import x = require('@anokye-labs/kbexplorer-engine/internal')",
       "import x from '@anokye-labs/kbexplorer-engine'",
+      "type Hidden = import('@anokye-labs/kbexplorer-engine/internal').Hidden",
     ]) {
       expect(findForbiddenEngineImports(source)).toHaveLength(1);
     }
     expect(findForbiddenEngineImports("import x from '@anokye-labs/kbexplorer-engine/browser'")).toEqual([]);
     expect(findForbiddenEngineImports("// import '@anokye-labs/kbexplorer-engine/internal'")).toEqual([]);
+  });
+
+  it('rejects forbidden sibling template type queries', () => {
+    const root = join(REPO_ROOT, 'packages', 'template-atlas');
+    const file = join(root, 'src', 'App.tsx');
+    expect(findForbiddenPresentationSpecifiers(
+      "type Hidden = import('@anokye-labs/kbexplorer-template-brief').Hidden",
+      file,
+      root,
+    )).toEqual(['@anokye-labs/kbexplorer-template-brief']);
+  });
+
+  it('rejects incomplete repository identity, duplicate nodes, missing repository nodes, and invalid kinds', () => {
+    const cases: Array<[(broken: TemplateFixture) => void, string]> = [
+      [broken => { broken.repo.owner = ''; }, 'repository identity is incomplete'],
+      [broken => { broken.nodes.push(structuredClone(broken.nodes[1])); }, 'node ids must be unique'],
+      [broken => { broken.repo.nodeId = 'repo:missing'; }, 'repository node is missing: repo:missing'],
+      [broken => { broken.nodes[0].kind = 'unsupported' as TemplateFixture['nodes'][number]['kind']; }, 'Unsupported fixture node kind: unsupported'],
+    ];
+    for (const [mutate, error] of cases) {
+      const broken = structuredClone(fixture);
+      mutate(broken);
+      expect(() => validateFixtureNodes(broken)).toThrow(error);
+    }
   });
 
   it('reads descriptor key and route from the AST and ignores comment text', () => {
@@ -177,7 +201,7 @@ describe('cross-template contract matrix', () => {
         title: 'Atlas',
         summary: 'Map',
       };
-    `)).toEqual({ key: 'atlas', route: '/atlas' });
+    `)).toEqual({ key: 'atlas', route: '/atlas', title: 'Atlas', summary: 'Map' });
     expect(extractTemplateDescriptor(`
       // key: 'brief'
       export const templateDescriptor = {
@@ -185,7 +209,13 @@ describe('cross-template contract matrix', () => {
         title: 'Atlas',
         summary: 'Map',
       };
-    `)).toEqual({ key: null, route: '/atlas' });
+    `)).toEqual({ key: null, route: '/atlas', title: 'Atlas', summary: 'Map' });
+    const descriptor = extractDescriptor(`
+      // title: 'Old title'
+      // summary: 'Old summary'
+      export const templateDescriptor = { key: 'atlas', route: '/atlas', title: '', summary: '' };
+    `);
+    expect(validateTemplateDescriptor(descriptor).errors).toEqual(['title must not be empty', 'summary must not be empty']);
   });
 
   it('uses AST identifiers instead of substring matching for duplicate projections', () => {

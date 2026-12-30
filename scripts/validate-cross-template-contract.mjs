@@ -23,6 +23,10 @@ export function getImportSpecifiers(source) {
     ) {
       specifiers.push(node.moduleReference.expression.text);
     }
+    if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) &&
+      ts.isStringLiteralLike(node.argument.literal)) {
+      specifiers.push(node.argument.literal.text);
+    }
     if (ts.isCallExpression(node) && node.arguments.length === 1) {
       const [arg] = node.arguments;
       if (ts.isStringLiteralLike(arg) && (
@@ -127,7 +131,7 @@ export function extractTemplateDescriptor(source) {
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
-  if (!descriptor) return { key: null, route: null };
+  if (!descriptor) return { key: null, route: null, title: null, summary: null };
 
   const values = {};
   for (const property of descriptor.properties) {
@@ -139,7 +143,12 @@ export function extractTemplateDescriptor(source) {
       values[property.name.text] = property.initializer.text;
     }
   }
-  return { key: values.key ?? null, route: values.route ?? null };
+  return {
+    key: values.key ?? null,
+    route: values.route ?? null,
+    title: values.title ?? null,
+    summary: values.summary ?? null,
+  };
 }
 
 export function findIdentifierNames(source, names) {
@@ -158,6 +167,20 @@ export function validateFixtureEdges(fixture) {
   for (const edge of fixture.edges) {
     if (!nodeIds.has(edge.from)) throw new Error(`Fixture edge source is missing: ${edge.from}`);
     if (!nodeIds.has(edge.to)) throw new Error(`Fixture edge target is missing: ${edge.to}`);
+  }
+}
+
+export function validateFixtureNodes(fixture) {
+  if (!fixture.repo?.owner || !fixture.repo.name || !fixture.repo.nodeId) {
+    throw new Error('Fixture repository identity is incomplete');
+  }
+  const nodeIds = new Set(fixture.nodes.map(node => node.id));
+  if (nodeIds.size !== fixture.nodes.length) throw new Error('Fixture node ids must be unique');
+  if (!nodeIds.has(fixture.repo.nodeId)) throw new Error(`Fixture repository node is missing: ${fixture.repo.nodeId}`);
+  for (const node of fixture.nodes) {
+    if (!['repo', 'file', 'issue', 'pr'].includes(node.kind)) {
+      throw new Error(`Unsupported fixture node kind: ${node.kind}`);
+    }
   }
 }
 
@@ -216,6 +239,7 @@ function main(args) {
   if (!fixture.nodes?.length || !fixture.edges?.length) {
     throw new Error('Neutral fixture must contain nodes and edges');
   }
+  validateFixtureNodes(fixture);
   validateFixtureEdges(fixture);
   if (!fixture.search?.term || !fixture.search.expectedMatch?.length) {
     throw new Error('Neutral fixture must define a keyword search contract');

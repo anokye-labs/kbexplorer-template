@@ -68,6 +68,30 @@ describe('template contracts', () => {
     expect(validateTemplateFixture(broken).valid).toBe(false);
   });
 
+  it('rejects unsupported node kinds while accepting every supported kind', () => {
+    for (const kind of ['repo', 'file', 'issue', 'pr'] as const) {
+      const fixture = structuredClone(fixtureJson);
+      fixture.nodes[0].kind = kind;
+      expect(validateTemplateFixture(fixture)).toEqual({ valid: true, errors: [] });
+    }
+
+    const fixture = structuredClone(fixtureJson);
+    fixture.nodes[0].kind = 'unsupported' as TemplateFixture['nodes'][number]['kind'];
+    expect(validateTemplateFixture(fixture)).toEqual({
+      valid: false,
+      errors: [`unsupported fixture node kind: unsupported (${fixture.nodes[0].id})`],
+    });
+  });
+
+  it('rejects a repository node id that is absent from fixture nodes', () => {
+    const fixture = structuredClone(fixtureJson);
+    fixture.repo.nodeId = 'repo:missing';
+    expect(validateTemplateFixture(fixture)).toEqual({
+      valid: false,
+      errors: ['fixture repository node is missing: repo:missing'],
+    });
+  });
+
   it('validates every template descriptor and detects route/key drift', () => {
     for (const [key, route] of [
       ['atlas', '/atlas'],

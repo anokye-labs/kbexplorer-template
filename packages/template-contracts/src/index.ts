@@ -28,6 +28,10 @@ export interface TemplateFixtureNode {
   searchText?: string;
 }
 
+const TEMPLATE_FIXTURE_NODE_KINDS: readonly TemplateFixtureNode['kind'][] = [
+  'repo', 'file', 'issue', 'pr',
+];
+
 export interface TemplateFixtureEdge {
   from: string;
   to: string;
@@ -234,6 +238,14 @@ export function validateTemplateFixture(fixture: TemplateFixture): TemplateContr
 
   const nodeIds = new Set(fixture.nodes.map(node => node.id));
   if (nodeIds.size !== fixture.nodes.length) errors.push('fixture node ids must be unique');
+  if (fixture.repo.nodeId && !nodeIds.has(fixture.repo.nodeId)) {
+    errors.push(`fixture repository node is missing: ${fixture.repo.nodeId}`);
+  }
+  for (const node of fixture.nodes) {
+    if (!TEMPLATE_FIXTURE_NODE_KINDS.includes(node.kind)) {
+      errors.push(`unsupported fixture node kind: ${node.kind} (${node.id})`);
+    }
+  }
   for (const edge of fixture.edges) {
     if (!nodeIds.has(edge.from)) errors.push(`fixture edge source is missing: ${edge.from}`);
     if (!nodeIds.has(edge.to)) errors.push(`fixture edge target is missing: ${edge.to}`);
