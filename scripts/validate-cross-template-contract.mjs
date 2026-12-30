@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
@@ -46,18 +46,63 @@ export function findForbiddenEngineImports(source) {
   );
 }
 
-export function findForbiddenPresentationSpecifiers(source) {
-  return getImportSpecifiers(source).filter(specifier =>
-    specifier === 'src/engine' ||
-    specifier.startsWith('src/engine/') ||
-    specifier.includes('/src/engine/') ||
-    specifier === 'src/representation/targets' ||
-    specifier.startsWith('src/representation/targets/') ||
-    specifier.includes('/src/representation/targets/') ||
-    (specifier.startsWith('@anokye-labs/kbexplorer-template-') &&
+export function resolveImportSpecifier(fromFile, specifier) {
+  if (!specifier.startsWith('.')) return null;
+  const basePath = resolve(dirname(fromFile), specifier);
+  const candidates = [
+    basePath,
+    `${basePath}.ts`,
+    `${basePath}.tsx`,
+    `${basePath}.js`,
+    `${basePath}.jsx`,
+    `${basePath}.mjs`,
+    `${basePath}.cjs`,
+    join(basePath, 'index.ts'),
+    join(basePath, 'index.tsx'),
+    join(basePath, 'index.js'),
+    join(basePath, 'index.jsx'),
+    join(basePath, 'index.mjs'),
+    join(basePath, 'index.cjs'),
+  ];
+  return candidates.find(candidate => existsSync(candidate)) ?? basePath;
+}
+
+export function findForbiddenPresentationSpecifiers(source, fromFile = null, templateRoot = null) {
+  return getImportSpecifiers(source).filter(specifier => {
+    if (
+      specifier === 'src/engine' ||
+      specifier.startsWith('src/engine/') ||
+      specifier.includes('/src/engine/') ||
+      specifier === 'src/representation/targets' ||
+      specifier.startsWith('src/representation/targets/') ||
+      specifier.includes('/src/representation/targets/')
+    ) {
+      return true;
+    }
+    if (
+      specifier.startsWith('@anokye-labs/kbexplorer-template-') &&
       specifier !== '@anokye-labs/kbexplorer-template-contracts' &&
-      (specifier.includes('/src/') || specifier.includes('/test/'))),
-  );
+      (specifier.includes('/src/') || specifier.includes('/test/'))
+    ) {
+      return true;
+    }
+    if (!fromFile || !specifier.startsWith('.')) return false;
+
+    const resolved = resolveImportSpecifier(fromFile, specifier);
+    if (templateRoot && resolved.startsWith(templateRoot)) return false;
+    if (resolved.startsWith(join(repoRoot, 'src')) && resolved !== join(repoRoot, 'src')) return true;
+    if (resolved === join(repoRoot, 'src')) return true;
+
+    const packagesRoot = join(repoRoot, 'packages');
+    if (resolved.startsWith(packagesRoot)) {
+      const relative = resolved.slice(packagesRoot.length + 1).split(sep).join('/');
+      const siblingTemplate = relative.startsWith('template-') &&
+        templateRoot &&
+        !resolved.startsWith(templateRoot);
+      return siblingTemplate;
+    }
+    return false;
+  });
 }
 
 export function extractTemplateDescriptor(source) {
@@ -120,6 +165,10 @@ export function findFixtureMatches(fixture) {
 export function validateFixtureSearch(fixture) {
   const actual = findFixtureMatches(fixture);
   const expected = fixture.search.expectedMatch;
+  const nodeIds = new Set(fixture.nodes.map(node => node.id));
+  for (const id of expected) {
+    if (!nodeIds.has(id)) throw new Error(`Fixture search expected match is missing from fixture nodes: ${id}`);
+  }
   if (
     actual.length !== expected.length ||
     actual.some(id => !expected.includes(id)) ||
@@ -182,7 +231,7 @@ function main(args) {
     if (forbiddenEngineImports.length) {
       throw new Error(`Forbidden Engine imports in ${file}: ${forbiddenEngineImports.join(', ')}`);
     }
-    const forbiddenSpecifiers = findForbiddenPresentationSpecifiers(source);
+    const forbiddenSpecifiers = findForbiddenPresentationSpecifiers(source, file, sourceRoot);
     if (forbiddenSpecifiers.length) {
       throw new Error(`Presentation boundary violation in ${file}: ${forbiddenSpecifiers.join(', ')}`);
     }

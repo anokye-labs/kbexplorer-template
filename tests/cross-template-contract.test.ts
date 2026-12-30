@@ -39,13 +39,12 @@ const descriptorSources: Record<TemplateKey, string> = {
 };
 
 function extractDescriptor(source: string): TemplateDescriptor {
-  const keyMatch = source.match(/key:\s*['"`]([^'"`]+)['"`]/);
-  const routeMatch = source.match(/route:\s*['"`](\/[^'"`]+)['"`]/);
+  const descriptor = extractTemplateDescriptor(source);
   const titleMatch = source.match(/title:\s*['"`]([^'"`]+)['"`]/);
   const summaryMatch = source.match(/summary:\s*['"`]([^'"`]+)['"`]/);
   return {
-    key: (keyMatch?.[1] ?? '') as TemplateKey,
-    route: (routeMatch?.[1] ?? '') as `/${string}`,
+    key: (descriptor.key ?? '') as TemplateKey,
+    route: (descriptor.route ?? '') as `/${string}`,
     title: titleMatch?.[1] ?? '',
     summary: summaryMatch?.[1] ?? '',
   };
@@ -79,7 +78,10 @@ describe('cross-template contract matrix', () => {
       for (const file of sourceFiles(join(templateRoot, 'src'))) {
         const source = readFileSync(file, 'utf8');
         expect(findForbiddenEngineImports(source), `${file} imports non-public Engine entry points`).toEqual([]);
-        expect(findForbiddenPresentationSpecifiers(source), `${file} imports forbidden presentation sources`).toEqual([]);
+        expect(
+          findForbiddenPresentationSpecifiers(source, file, templateRoot),
+          `${file} imports forbidden presentation sources`,
+        ).toEqual([]);
       }
     });
 
@@ -128,6 +130,10 @@ describe('cross-template contract matrix', () => {
     const brokenFixture = structuredClone(fixture);
     brokenFixture.search.term = 'not present';
     expect(() => validateFixtureSearch(brokenFixture)).toThrow('not present');
+    brokenFixture.search.term = 'responsive layout';
+    brokenFixture.search.expectedMatch = ['missing:node'];
+    expect(() => validateFixtureSearch(brokenFixture))
+      .toThrow('Fixture search expected match is missing from fixture nodes: missing:node');
   });
 
   it('rejects non-public Engine imports in standalone validation', () => {
@@ -181,5 +187,15 @@ describe('cross-template contract matrix', () => {
       import '../../../src/engine/index';
       import '@anokye-labs/kbexplorer-template-brief/src/template';
     `)).toHaveLength(2);
+  });
+
+  it('rejects relative sibling-template imports by resolved path', () => {
+    const atlasRoot = join(REPO_ROOT, 'packages', 'template-atlas');
+    const atlasApp = join(atlasRoot, 'src', 'App.tsx');
+    expect(findForbiddenPresentationSpecifiers(
+      "import { templateDescriptor } from '../../template-brief/src/template';",
+      atlasApp,
+      atlasRoot,
+    )).toEqual(['../../template-brief/src/template']);
   });
 });
