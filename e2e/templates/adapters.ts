@@ -19,12 +19,15 @@ export function createAtlasAdapter(page: Page): TemplateBrowserAdapter {
   return {
     async open(fixture) {
       await page.goto('http://127.0.0.1:4175/');
-      await page.getByRole('button', { name: 'Explore the Graph' }).waitFor();
       void fixture;
     },
     async waitReady() {
-      await page.getByRole('button', { name: 'Explore the Graph' }).waitFor();
-      await page.getByRole('button', { name: 'Browse All Nodes' }).waitFor();
+      await page.waitForFunction(() =>
+        Boolean((window as unknown as { __kbeGraph?: { stats?: { nodes?: number } } })
+          .__kbeGraph?.stats?.nodes),
+        undefined,
+        { timeout: 30000 },
+      );
     },
     async search(term) {
       await page.keyboard.press('/');
