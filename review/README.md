@@ -89,12 +89,8 @@ Diff images are written to `review/diffs/` (gitignored) and uploaded as CI artif
 ### Running the gate
 
 ```sh
-# Full end-to-end: build → capture → diff
-npm run capture:review     # builds + captures
-npm run verify:visual      # diffs screenshots vs review/baselines/
-
-# Or skip the build if dist/ is already current
-npm run capture:review -- --skip-build
+# Generate the fixture manifest and build as CI does, then capture and diff
+npm run capture:review
 npm run verify:visual
 ```
 
@@ -104,18 +100,9 @@ the offending surfaces and their diff percentages, and writes a report to
 
 ### Bootstrapping baselines
 
-Run this once (or after an intentional design change) to seed the committed
-reference images:
-
-```sh
-npm run capture:review -- --update-baselines
-git add review/baselines
-git commit -m "chore(review): update visual baselines"
-```
-
-The `--update-baselines` flag copies every freshly-captured screenshot into
-`review/baselines/`. Commit those PNGs; the gate will compare against them on
-the next run.
+After an intentional change, dispatch the Visual Regression workflow with
+`update_baselines=true`. Download the `refreshed-baselines` artifact and
+commit the reviewed PNGs in a separate PR. This uses the CI rendering environment.
 
 ### Where the gate runs
 

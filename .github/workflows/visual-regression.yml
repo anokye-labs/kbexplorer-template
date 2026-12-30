@@ -44,11 +44,10 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       # Step 1 — build the app in local mode
-      - name: Generate manifest
-        run: npx kbx manifest --augment anokye-labs/kbexplorer-template
-        env:
-          VITE_KB_LOCAL: 'true'
-          GH_TOKEN: ${{ github.token }}
+      # Fixed input: GitHub data comes from the committed twin fixtures, not
+      # live GitHub, so every run captures the same graph.
+      - name: Generate manifest (twin fixtures)
+        run: node scripts/vr-manifest.mjs
 
       - name: Build app (local mode)
         run: npx vite build
