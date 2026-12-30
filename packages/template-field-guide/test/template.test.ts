@@ -10,6 +10,9 @@ import {
   validateTemplateFixture,
   type TemplateFixture,
 } from '../../template-contracts/src';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { App } from '../src/App';
 
 const neutralFixture = JSON.parse(readFileSync(
   fileURLToPath(new URL('../../template-contracts/fixtures/template-fixture.v1.json', import.meta.url)),
@@ -34,5 +37,8 @@ describe('template descriptor', () => {
     expect(resolveTemplateFixtureProvider(neutralFixture, 'ready').status).toBe('ready');
     expect(findTemplateFixtureMatches(neutralFixture, neutralFixture.search.term))
       .toEqual(neutralFixture.search.expectedMatch);
+    const html = renderToStaticMarkup(createElement(App));
+    expect(html).toContain(templateDescriptor.title);
+    expect(html).toContain(templateDescriptor.summary);
   });
 });

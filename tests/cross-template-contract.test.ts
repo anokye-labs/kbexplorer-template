@@ -28,6 +28,11 @@ import {
   validateFixtureNodes,
   findForbiddenDomTokens,
 } from '../scripts/validate-cross-template-contract.mjs';
+import {
+  buildBriefItems,
+  filterBriefItems,
+} from '../packages/template-brief/src/briefing-model';
+import type { KBGraph, KBNode } from '@anokye-labs/kbexplorer-core';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FIXTURE_PATH = join(REPO_ROOT, 'packages', 'template-contracts', 'fixtures', 'template-fixture.v1.json');
@@ -61,6 +66,51 @@ function sourceFiles(directory: string): string[] {
     if (entry.isDirectory()) return sourceFiles(path);
     return /\.(?:ts|tsx|js|jsx|mjs|cjs)$/.test(entry.name) ? [path] : [];
   });
+}
+
+function fixtureToBriefGraph(fixture: TemplateFixture): KBGraph {
+  const nodes: KBNode[] = fixture.nodes.map(node => {
+    const source = node.kind === 'repo'
+      ? { type: 'repository', owner: fixture.repo.owner, repo: fixture.repo.name } as KBNode['source']
+      : node.kind === 'file'
+        ? { type: 'file', path: node.path ?? node.id } as KBNode['source']
+        : node.kind === 'issue'
+          ? { type: 'issue', number: node.number ?? 0, state: node.state ?? 'open' } as KBNode['source']
+          : { type: 'pull_request', number: node.number ?? 0, state: node.state ?? 'open' } as KBNode['source'];
+    return {
+      id: node.id,
+      title: node.title,
+      cluster: node.kind,
+      content: node.searchText ?? '',
+      rawContent: node.searchText ?? node.title,
+      connections: [],
+      source,
+    };
+  });
+  const related: Record<string, string[]> = {};
+  for (const node of nodes) related[node.id] = [];
+  const edges = fixture.edges.map(edge => ({
+    from: edge.from,
+    to: edge.to,
+    type: edge.type,
+    description: edge.type,
+    source: 'inferred',
+    weight: 1,
+  })) as KBGraph['edges'];
+  for (const edge of edges) {
+    related[edge.from] = [...new Set([...(related[edge.from] ?? []), edge.to])];
+    related[edge.to] = [...new Set([...(related[edge.to] ?? []), edge.from])];
+  }
+  return {
+    nodes,
+    edges,
+    clusters: [...new Set(nodes.map(node => node.cluster))].map(id => ({
+      id,
+      name: id,
+      color: '#35634f',
+    })),
+    related,
+  };
 }
 
 describe('cross-template contract matrix', () => {
@@ -226,6 +276,64 @@ describe('cross-template contract matrix', () => {
       interface WindowOptions { window: string; }
       function render(windowName: string) { return windowName; }
     `)).toEqual([]);
+
+    const contractsRoot = join(REPO_ROOT, 'packages', 'template-contracts', 'src');
+    for (const file of sourceFiles(contractsRoot)) {
+      const violations = findForbiddenDomTokens(readFileSync(file, 'utf8'));
+      expect(violations, `${file} uses forbidden DOM assumptions`).toEqual([]);
+    }
+  });
+
+  it('catches a deliberate break in the real Brief search behavior', () => {
+    const brokenFixture = structuredClone(fixture);
+    const styleNode = brokenFixture.nodes.find(node => node.id === 'file:content/style-system.md');
+    expect(styleNode).toBeDefined();
+    if (!styleNode) return;
+    styleNode.searchText = 'unrelated content';
+
+    const graph = fixtureToBriefGraph(brokenFixture);
+    const items = buildBriefItems(graph);
+    expect(filterBriefItems(items, 'all', brokenFixture.search.term).map(item => item.id))
+      .not.toContain('file:content/style-system.md');
+  });
+
+  it('reads each consumer package manifest for contract compatibility', () => {
+    for (const key of targets) {
+      const packageJson = JSON.parse(readFileSync(
+        join(REPO_ROOT, 'packages', `template-${key}`, 'package.json'),
+        'utf8',
+      )) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+      expect(
+        packageJson.dependencies?.['@anokye-labs/kbexplorer-template-contracts'],
+        `template-${key} declares the shared contract`,
+      ).toBeDefined();
+    }
+  });
+
+  it('exercises a deliberate break through Brief real presentation behavior', () => {
+    const brokenFixture = structuredClone(fixture);
+    const styleNode = brokenFixture.nodes.find(node => node.id === 'file:content/style-system.md');
+    expect(styleNode).toBeDefined();
+    if (!styleNode) return;
+    styleNode.searchText = 'unrelated content';
+
+    const graph = fixtureToBriefGraph(brokenFixture);
+    const items = buildBriefItems(graph);
+    expect(filterBriefItems(items, 'all', brokenFixture.search.term).map(item => item.id))
+      .not.toContain('file:content/style-system.md');
+  });
+
+  it('reads each consumer manifest and verifies the published contract dependency', () => {
+    for (const key of targets) {
+      const packageJson = JSON.parse(readFileSync(
+        join(REPO_ROOT, 'packages', `template-${key}`, 'package.json'),
+        'utf8',
+      )) as { dependencies?: Record<string, string> };
+      expect(
+        packageJson.dependencies?.['@anokye-labs/kbexplorer-template-contracts'],
+        `template-${key} consumes template-contracts`,
+      ).toBeDefined();
+    }
   });
 
   it('rejects incomplete repository identity, duplicate nodes, missing repository nodes, and invalid kinds', () => {

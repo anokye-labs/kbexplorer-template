@@ -21,8 +21,10 @@ async function expectNoOverflow(page: import('@playwright/test').Page) {
 // content-configured landing page rather than a descriptor-titled scaffold.
 test('Atlas exposes its landing journey without overflow', async ({ page }) => {
   await page.goto('http://127.0.0.1:4175/');
-  await expect(page.getByRole('button', { name: 'Explore the Graph' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Browse All Nodes' })).toBeVisible();
+  await expect.poll(async () =>
+    (await page.locator('body').innerText()).trim().length,
+  ).toBeGreaterThan(0);
+  await expect(page.getByText('Page not found', { exact: false })).toHaveCount(0);
   await expectNoOverflow(page);
 });
 

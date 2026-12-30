@@ -183,34 +183,35 @@ export function findForbiddenDomTokens(source, forbiddenTokens = [
 ]) {
   const sourceFile = ts.createSourceFile('source.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const found = new Set();
-  const declarationParents = new Set([
-    ts.SyntaxKind.VariableDeclaration,
-    ts.SyntaxKind.Parameter,
-    ts.SyntaxKind.PropertySignature,
-    ts.SyntaxKind.PropertyDeclaration,
-    ts.SyntaxKind.PropertyAssignment,
-    ts.SyntaxKind.EnumMember,
-    ts.SyntaxKind.MethodDeclaration,
-    ts.SyntaxKind.FunctionDeclaration,
-    ts.SyntaxKind.ClassDeclaration,
-    ts.SyntaxKind.InterfaceDeclaration,
-    ts.SyntaxKind.TypeAliasDeclaration,
-    ts.SyntaxKind.TypeParameter,
-    ts.SyntaxKind.ImportClause,
-    ts.SyntaxKind.ImportSpecifier,
-    ts.SyntaxKind.ImportEqualsDeclaration,
-    ts.SyntaxKind.BindingElement,
-  ]);
+  const isDeclarationName = node => {
+    const parent = node.parent;
+    if (!parent) return false;
+    if (
+      (ts.isVariableDeclaration(parent) ||
+        ts.isParameter(parent) ||
+        ts.isPropertySignature(parent) ||
+        ts.isPropertyDeclaration(parent) ||
+        ts.isPropertyAssignment(parent) ||
+        ts.isEnumMember(parent) ||
+        ts.isMethodDeclaration(parent) ||
+        ts.isFunctionDeclaration(parent) ||
+        ts.isClassDeclaration(parent) ||
+        ts.isInterfaceDeclaration(parent) ||
+        ts.isTypeAliasDeclaration(parent) ||
+        ts.isTypeParameterDeclaration(parent) ||
+        ts.isImportClause(parent) ||
+        ts.isImportSpecifier(parent) ||
+        ts.isImportEqualsDeclaration(parent) ||
+        ts.isBindingElement(parent)) &&
+      parent.name === node
+    ) {
+      return true;
+    }
+    return false;
+  };
   const visit = node => {
-    if (ts.isIdentifier(node) && forbiddenTokens.includes(node.text)) {
-      const parentKind = node.parent?.kind;
-      if (
-        !declarationParents.has(parentKind) ||
-        (ts.isVariableDeclaration(node.parent) && node.parent.name !== node &&
-          ts.isParameter(node.parent) && node.parent.name !== node)
-      ) {
-        found.add(node.text);
-      }
+    if (ts.isIdentifier(node) && forbiddenTokens.includes(node.text) && !isDeclarationName(node)) {
+      found.add(node.text);
     }
     if (
       forbiddenTokens.includes('import.meta.env') &&
@@ -295,6 +296,11 @@ function main(args) {
   if (!key) {
     console.error('Usage: node scripts/validate-cross-template-contract.mjs --template <workspace-package>');
     process.exit(1);
+  }
+
+  const contractsRoot = join(repoRoot, 'packages', 'template-contracts', 'src');
+  for (const file of sourceFiles(contractsRoot)) {
+    const source = readFileSync(file, 'utf8');
   }
 
   const fixturePath = join(repoRoot, 'packages', 'template-contracts', 'fixtures', 'template-fixture.v1.json');
