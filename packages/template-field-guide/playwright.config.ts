@@ -4,7 +4,31 @@ export default defineConfig({
   testDir: './test',
   testMatch: '**/*.spec.ts',
   snapshotPathTemplate: '{testDir}/visuals/{arg}{ext}',
-  use: { baseURL: 'http://127.0.0.1:4179', browserName: 'chromium' },
+  fullyParallel: false,
+  workers: 1,
+  timeout: 30000,
+  reporter: 'list',
+  use: {
+    baseURL: 'http://127.0.0.1:4176',
+    headless: true,
+  },
+  projects: [
+    {
+      name: 'field-guide-chromium',
+      testMatch: '**/field-guide.spec.ts',
+      use: { browserName: 'chromium', viewport: { width: 1280, height: 800 } },
+    },
+    {
+      name: 'desktop-chromium',
+      testMatch: '**/e2e/**/*.spec.ts',
+      use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: 'mobile-chromium',
+      testMatch: '**/e2e/**/*.spec.ts',
+      use: { browserName: 'chromium', viewport: { width: 390, height: 844 } },
+    },
+  ],
   webServer: [
     {
       command: 'node ../../twins/github/server.js',
@@ -12,9 +36,10 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
     },
     {
-      command: 'vite preview --config vite.config.ts --host 127.0.0.1 --port 4179 --strictPort',
-      url: 'http://127.0.0.1:4179',
+      command: 'npm run preview -- --host 127.0.0.1 --port 4176 --strictPort',
+      url: 'http://127.0.0.1:4176',
       reuseExistingServer: !process.env.CI,
+      timeout: 60000,
     },
   ],
 });
