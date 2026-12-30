@@ -139,5 +139,18 @@ describe('sign-in helper', () => {
     const response = await worker.fetch(send(), { ...env, ...change });
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: 'not_configured' });
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect((await worker.fetch(send(fields, { method: 'OPTIONS' }), { ...env, ...change })).status).toBe(204);
+  });
+
+  it('limits how often one address can ask', async () => {
+    const limit = vi.fn(async () => ({ success: false }));
+    const fetchImpl = github(issued);
+    const request = send();
+    request.headers.set('CF-Connecting-IP', '192.0.2.1');
+    const response = await handleSignIn(request, { ...env, RATE_LIMITER: { limit } }, fetchImpl);
+    expect(response.status).toBe(429);
+    expect(limit).toHaveBeenCalledWith({ key: '192.0.2.1' });
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });

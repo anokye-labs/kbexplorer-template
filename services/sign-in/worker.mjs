@@ -9,12 +9,20 @@
  * handler can run on any host that provides them.
  */
 
+/**
+ * @typedef {object} Env
+ * @property {string} [GITHUB_CLIENT_ID]
+ * @property {string} [GITHUB_CLIENT_SECRET]
+ * @property {string} [SITES]
+ * @property {{ limit(options: { key: string }): Promise<{ success: boolean }> }} [RATE_LIMITER]
+ */
+
 const TOKEN_URL = 'https://github.com/login/oauth/access_token';
 const GITHUB_TIMEOUT_MS = 10_000;
 const MAX_BODY_BYTES = 4096;
 
 /**
- * @param {Record<string, string | undefined>} env
+ * @param {Env} env
  * @returns {{ sites: Set<string>, origins: Set<string> } | null}
  */
 export function readSites(env) {
@@ -33,13 +41,16 @@ export function readSites(env) {
 
 /**
  * @param {Request} request
- * @param {Record<string, string | undefined>} env
+ * @param {Env} env
  * @param {typeof fetch} [fetchImpl]
  * @returns {Promise<Response>}
  */
 export async function handleSignIn(request, env, fetchImpl = fetch) {
   const allowed = readSites(env);
-  if (!allowed) return reply(500, { error: 'not_configured' });
+  if (!allowed) {
+    // No site is known yet. Any page may read this error, and nothing else is answered.
+    return request.method === 'OPTIONS' ? preflight('*') : reply(500, { error: 'not_configured' }, '*');
+  }
 
   const origin = request.headers.get('Origin') ?? '';
   if (!allowed.origins.has(origin)) return reply(403, { error: 'site_not_allowed' });
@@ -47,6 +58,12 @@ export async function handleSignIn(request, env, fetchImpl = fetch) {
   if (new URL(request.url).pathname !== '/token') return reply(404, { error: 'not_found' }, origin);
   if (request.method === 'OPTIONS') return preflight(origin);
   if (request.method !== 'POST') return reply(405, { error: 'method_not_allowed' }, origin);
+
+  // Outside a browser, anyone can send a listed origin, so callers are limited too.
+  const caller = request.headers.get('CF-Connecting-IP');
+  if (env.RATE_LIMITER && caller && !(await env.RATE_LIMITER.limit({ key: caller })).success) {
+    return reply(429, { error: 'too_many_requests' }, origin);
+  }
 
   const clientId = env.GITHUB_CLIENT_ID?.trim();
   const clientSecret = env.GITHUB_CLIENT_SECRET?.trim();
@@ -153,7 +170,7 @@ function reply(status, body, origin) {
 export default {
   /**
    * @param {Request} request
-   * @param {Record<string, string | undefined>} env
+   * @param {Env} env
    */
   fetch: (request, env) => handleSignIn(request, env),
 };

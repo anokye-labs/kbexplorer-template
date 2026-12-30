@@ -35,6 +35,8 @@ The second command asks for the secret. Never put the secret in a file. Until it
 
 A browser tells the helper only the origin of the page that calls it, such as `https://anokye-labs.github.io`. So every page on a listed site's origin is trusted, including other projects on the same github.io address. `SITES` limits where GitHub sends readers back to, not which of those pages can call. A site that needs to be kept apart from its neighbors needs its own domain.
 
+The list only holds back browsers. Any other program can claim a listed origin, though it gains nothing without a reader's unused code and `code_verifier`. To protect GitHub from repeated calls, one network address can ask 30 times a minute. Cloudflare counts this separately and approximately in each of its locations, and refused calls still count toward the account's request quota. On another host, set up its own limit.
+
 ## The endpoint
 
 `POST /token` with JSON:
@@ -53,6 +55,7 @@ A successful answer holds `access_token` and `expires_in` (seconds). GitHub's re
 | 400 | `sign_in_expired` | GitHub no longer accepts the code. Start sign-in again. |
 | 403 | `site_not_allowed` | The page's origin or the return address isn't in `SITES` |
 | 404, 405 | `not_found`, `method_not_allowed` | Wrong address or method |
+| 429 | `too_many_requests` | Too many tries from this network address. Wait a minute. |
 | 500 | `not_configured` | A setting is missing or wrong, or the app's tokens don't expire |
 | 502 | `github_unavailable`, `github_refused` | GitHub didn't answer, or refused for another reason, such as a wrong secret |
 
