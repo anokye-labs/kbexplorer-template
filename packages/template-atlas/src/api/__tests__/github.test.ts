@@ -102,8 +102,8 @@ describe('github.ts re-exports the engine GitHub client', () => {
 
 // ── localStorageCacheStore adapter behavior (template-side, STEP B) ───
 describe('localStorageCacheStore', () => {
-  it('invalidates version 45 cached data after graph path mapping changes', async () => {
-    mockStorage.set('kbe:version', '45');
+  it.each(['45', '46'])('invalidates version %s cached data after graph and cache key changes', async (version) => {
+    mockStorage.set('kbe:version', version);
     mockStorage.set('kbe:graph', 'stale');
     mockStorage.set('unrelated', 'preserved');
     vi.resetModules();
@@ -111,7 +111,7 @@ describe('localStorageCacheStore', () => {
     await import('../github');
 
     expect(mockStorage.get('kbe:graph')).toBeUndefined();
-    expect(mockStorage.get('kbe:version')).toBe('46');
+    expect(mockStorage.get('kbe:version')).toBe('47');
     expect(mockStorage.get('unrelated')).toBe('preserved');
   });
 

@@ -134,6 +134,25 @@ describe('Atlas relocation mappings', () => {
     expect(graph.nodes.find(node => node.id === 'repo-root')?.rawContent).toContain('1 root files');
   });
 
+  it('retains the root manifest when there is no relocated copy', async () => {
+    const manifest = fixture(configRaw);
+    manifest.tree = manifest.tree.filter(item => !item.path.startsWith('packages/'));
+    const { graph } = await buildKnowledgeBaseFromManifest(manifest, buildConfigFromManifest(manifest));
+    expect(graph.nodes.find(node => node.id === 'file-src/generated/repo-manifest.json')?.source)
+      .toMatchObject({ type: 'file', path: 'src/generated/repo-manifest.json' });
+  });
+
+  it('does not treat a directory named like the generated copy as the duplicate file', async () => {
+    const manifest = fixture(configRaw);
+    manifest.tree = manifest.tree.map(item =>
+      item.path === 'packages/template-atlas/src/generated/repo-manifest.json'
+        ? { ...item, type: 'tree' as const }
+        : item,
+    );
+    await expect(buildKnowledgeBaseFromManifest(manifest, buildConfigFromManifest(manifest)))
+      .rejects.toThrow(/pathMappings collision/);
+  });
+
   it('does not remap unrelated repositories without an explicit mapping', async () => {
     const manifest = fixture(null);
     manifest.tree = manifest.tree.filter(item => !item.path.startsWith('src') && !item.path.endsWith('repo-manifest.json'));

@@ -116,25 +116,15 @@ export async function buildKnowledgeBaseFromManifest(
   const generatedCopy = 'packages/template-atlas/src/generated/repo-manifest.json';
   // The build copies the root-generated manifest into Atlas; keep one graph
   // entry without masking collisions with any other root source files.
-  const mappedManifest = pathMappings.length &&
-    manifest.tree.some(item => item.path === generatedCopy) &&
-    manifest.tree.some(item => item.path === 'src/generated/repo-manifest.json') &&
-    toLogicalPath(generatedCopy, pathMappings) === 'src/generated/repo-manifest.json'
-    ? {
-        ...manifest,
-        tree: manifest.tree.filter(item => {
-          if (item.path === 'src/generated/repo-manifest.json') return false;
-          if (item.type !== 'tree' || (item.path !== 'src' && item.path !== 'src/generated')) return true;
-          return manifest.tree.some(other =>
-            other.path.startsWith(`${item.path}/`) &&
-            other.path !== 'src/generated' &&
-            other.path !== 'src/generated/repo-manifest.json',
-          );
-        }),
-      }
-    : manifest;
+  const generatedRoot = 'src/generated/repo-manifest.json';
+  const excludeTreeFiles = pathMappings.length &&
+    manifest.tree.some(item => item.type === 'blob' && item.path === generatedCopy) &&
+    manifest.tree.some(item => item.type === 'blob' && item.path === generatedRoot) &&
+    toLogicalPath(generatedCopy, pathMappings) === generatedRoot
+    ? [generatedRoot]
+    : [];
   const result = await loadKnowledgeBase(
-    new ManifestSource(mappedManifest, config),
+    new ManifestSource(manifest, config, { excludeTreeFiles }),
     config,
     env,
     {
