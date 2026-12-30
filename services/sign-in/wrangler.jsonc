@@ -1,0 +1,18 @@
+{
+  // Cloudflare Workers settings. See README.md in this folder.
+  "name": "kbx-sign-in",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": false },
+  // At most 30 sign-ins a minute from one network address. Workers in one account
+  // that use the same namespace_id share their counts, so pick an unused number.
+  "ratelimits": [
+    { "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }
+  ],
+  "vars": {
+    // The GitHub App's client ID. It is public.
+    "GITHUB_CLIENT_ID": "",
+    // Full addresses of the sites that may sign people in, separated by spaces.
+    "SITES": "https://anokye-labs.github.io/kbexplorer-template/"
+  }
+}

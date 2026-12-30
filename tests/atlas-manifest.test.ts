@@ -1483,21 +1483,19 @@ theme:
     }
   });
 
-  it('does not embed hidden files through theme glob imports', async () => {
+  it('rejects explicit hidden files through theme glob imports', async () => {
     const { root, contentRoot } = contentFixture();
     writeFileSync(join(root, 'assets', '.secret.mjs'), 'export default "private-sentinel-value";');
     writeFileSync(join(root, 'assets', 'theme.mjs'),
       'export default import.meta.glob("./.secret.*", { eager: true, query: "?raw", import: "default" });');
     writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
-    const outputDir = join(root, 'build');
-    await build({
+    await expect(build({
       configFile: false,
       root: join(root, 'app'),
       plugins: [hostContentAssetsPlugin(contentRoot)],
-      build: { outDir: outputDir, emptyOutDir: true },
+      build: { outDir: join(root, 'build'), emptyOutDir: true },
       logLevel: 'silent',
-    });
-    expect(readFileSync(join(outputDir, 'assets', 'theme.mjs'), 'utf8')).not.toContain('private-sentinel-value');
+    })).rejects.toThrow(/outside the permitted host files/);
   });
 
   it('rejects hidden or external files referenced by theme asset URLs', async () => {
