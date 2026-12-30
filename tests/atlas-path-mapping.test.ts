@@ -2,6 +2,7 @@ import { describe, expect, it, vi, afterEach } from 'vitest';
 import { buildConfigFromManifest, buildKnowledgeBaseFromManifest, type RepoManifest } from '../packages/template-atlas/src/engine/local-loader';
 import { DEFAULT_CONFIG } from '../packages/template-atlas/src/types';
 import { logicalFileNodeId, pathMappingsForConfig } from '../packages/template-atlas/src/engine/path-mappings';
+import { resolveFileNodeAlias } from '../packages/template-atlas/src/representation/file-node-alias';
 import { installInMemoryLocalStorage, installRemoteApiFetchMock, type RemoteApiFixture } from './golden/remote-api-fetch-mock';
 import { readFileSync, readdirSync } from 'node:fs';
 import { stringify } from 'yaml';
@@ -49,6 +50,38 @@ function shippedRemoteFixture(): RemoteApiFixture {
 afterEach(() => vi.restoreAllMocks());
 
 describe('Atlas relocation mappings', () => {
+  it('resolves old physical file links only to the same mapped source', async () => {
+    const manifest = fixture(readFileSync(new URL('../content/config.yaml', import.meta.url), 'utf8'));
+    manifest.tree.push(
+      { path: 'packages/template-atlas/src/App.tsx', type: 'blob' },
+      { path: 'packages/template-atlas/src/main.tsx', type: 'blob' },
+      { path: 'packages/template-atlas/src/template.ts', type: 'blob' },
+    );
+    const config = buildConfigFromManifest(manifest);
+    const { graph } = await buildKnowledgeBaseFromManifest(manifest, config);
+    for (const name of ['App.tsx', 'main.tsx']) {
+      expect(resolveFileNodeAlias(`file-packages/template-atlas/src/${name}`, graph))
+        .toBe(`file-src/${name}`);
+    }
+    expect(resolveFileNodeAlias('file-packages/template-atlas/src/template.ts', graph))
+      .toBe('file-packages/template-atlas/src/template.ts');
+    expect(resolveFileNodeAlias('file-packages/template-atlas/src/missing.tsx', graph))
+      .toBe('file-packages/template-atlas/src/missing.tsx');
+    expect(resolveFileNodeAlias('issue-42', graph)).toBe('issue-42');
+    const app = graph.nodes.find(node => node.id === 'file-src/App.tsx')!;
+    const differentSource = { ...graph, nodes: graph.nodes.map(node => node === app
+      ? { ...node, source: { type: 'file' as const, path: 'src/App.tsx' } }
+      : node) };
+    expect(resolveFileNodeAlias('file-packages/template-atlas/src/App.tsx', differentSource))
+      .toBe('file-packages/template-atlas/src/App.tsx');
+    const ambiguous = { ...graph, nodes: [...graph.nodes, { ...app, id: 'file-another' }] };
+    expect(resolveFileNodeAlias('file-packages/template-atlas/src/App.tsx', ambiguous))
+      .toBe('file-packages/template-atlas/src/App.tsx');
+    const existing = { ...graph, nodes: [...graph.nodes, { ...app, id: 'file-packages/template-atlas/src/App.tsx' }] };
+    expect(resolveFileNodeAlias('file-packages/template-atlas/src/App.tsx', existing))
+      .toBe('file-packages/template-atlas/src/App.tsx');
+  });
+
   it('preserves the pre-existing Atlas template identity', async () => {
     const configRaw = readFileSync(new URL('../content/config.yaml', import.meta.url), 'utf8');
     const manifest = fixture(configRaw);

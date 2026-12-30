@@ -18,7 +18,7 @@
  * alongside the route tree's internal component. Fast Refresh does not apply.
  */
 import type { ReactNode } from 'react';
-import { Routes, Route, Navigate, useParams } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import type { Theme as FluentTheme } from '@fluentui/react-components';
 import type {
   Representation,
@@ -28,6 +28,7 @@ import type { KBConfig, KBGraph } from '../../types';
 import { ReadingView } from '../../views/ReadingView';
 import { OverviewView } from '../../views/OverviewView';
 import { HomePage } from '../../views/HomePage';
+import { resolveFileNodeAlias } from '../file-node-alias';
 
 function ReadingRoute({
   graph,
@@ -39,6 +40,9 @@ function ReadingRoute({
   theme: FluentTheme;
 }) {
   const { id } = useParams<{ id: string }>();
+  const { search } = useLocation();
+  const resolvedId = resolveFileNodeAlias(id ?? '', graph);
+  if (resolvedId !== (id ?? '')) return <Navigate to={{ pathname: `/node/${encodeURIComponent(resolvedId)}`, search }} replace />;
   return <ReadingView graph={graph} config={config} nodeId={id ?? ''} theme={theme} />;
 }
 
