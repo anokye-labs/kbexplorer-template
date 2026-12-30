@@ -171,17 +171,10 @@ Inform the user that automated validation requires playwright-cli:
 - **Build fails**: Run `npm install` inside `.kbx/` to ensure dependencies are installed.
 - **Config not loading**: Ensure `content/config.yaml` exists in the target repo
   at the expected path.
-- **`doctor` warns "Template tracks branch …"**: the vendored checkout is on a
-  moving branch instead of a release tag. Pin it to an immutable tag to clear the
-  warning:
-  ```bash
-  git -C .kbx fetch --tags
-  git -C .kbx checkout --detach v0.2.0
-  git add .kbx && git commit -m "chore: pin kbexplorer to v0.2.0"
-  ```
-  Re-run `npx kbx doctor --offline` — the branch-tracking check now reports satisfied.
-  See [`docs/compatibility.md`](../../../docs/compatibility.md) for the full
-  pinning contract and the template ↔ CLI compatibility matrix.
+- **`doctor` warns "Template tracks branch …"**: the source record tracks a
+  moving branch. Follow the [pinning procedure](../../../docs/compatibility.md#how-kbx-doctor-treats-a-pinned-install)
+  to update both the submodule checkout and `.kbx.json`, then verify them and
+  re-run `npx kbx doctor --offline`.
 
 ## Content Generation
 

@@ -43,16 +43,8 @@ When in doubt, pin **both** sides:
 A *supported, reproducible* install of the template means a host repo references it
 at an **immutable git tag**:
 
-- **Submodule / vendor checkout** — add the dependency and check out a tag rather
-  than leaving it on `main`:
-
-  ```bash
-  git submodule add https://github.com/anokye-labs/kbexplorer-template.git .kbx
-  git -C .kbx checkout --detach v0.4.3          # pin to an immutable tag
-  git add .kbx && git commit -m "chore: pin kbexplorer-template to v0.4.3"
-  ```
-
-- **CLI bootstrap** — the kbexplorer CLI selects the same template ref at init time:
+- **CLI bootstrap** — for a new install, the kbexplorer CLI selects the
+  template ref at init time and records it in `.kbx.json`:
 
   ```bash
   npx kbx init --ref v0.4.3
@@ -62,6 +54,10 @@ at an **immutable git tag**:
   > [CLI repo](https://github.com/anokye-labs/kbexplorer-cli); this template only
   > documents which tags are valid targets (see the matrix above).
 
+- **Existing submodule** — use the [re-pinning procedure](#how-kbx-doctor-treats-a-pinned-install)
+  below to update the checkout and source record together. Re-running init does
+  not change an existing install.
+
 Tracking a branch (`main`) instead of a tag is **not** reproducible: the upstream
 ref moves, so two installs taken a day apart can render differently and cannot be
 audited. That is precisely the situation `kbx doctor` flags.
@@ -70,26 +66,43 @@ audited. That is precisely the situation `kbx doctor` flags.
 
 ## How `kbx doctor` treats a pinned install
 
-`kbx doctor` runs in the **host** repo and inspects how the template/CLI is
-vendored. Its branch-tracking check resolves as follows:
+`kbx doctor` runs in the **host** repo and checks the template source record in
+`.kbx.json`. Its branch-tracking check resolves as follows:
 
-| Vendored ref                          | doctor result | Guidance emitted |
+| Recorded ref                          | doctor result | Guidance emitted |
 |---------------------------------------|---------------|------------------|
 | Immutable tag (`vX.Y.Z`)              | **Satisfied** | none — pinning requirement met |
-| Detached HEAD at a tagged commit      | **Satisfied** | none |
 | Moving branch (`main`, `master`, …)   | **Warning**   | *"Template tracks branch <name>; pin to a release tag for reproducible installs."* |
+| Latest release policy                | **Satisfied** | tracks latest release |
 
-To clear the warning, move the vendored checkout from the branch onto a tag from
-the matrix:
+Doctor checks the record rather than verifying the checkout, so verify and update
+both when changing a pin. For an existing submodule install with a `.kbx.json`
+source record, save any changes in those paths, choose a tag from the matrix and
+run:
 
 ```bash
-git -C .kbx fetch --tags
-git -C .kbx checkout --detach v0.4.3
-git add .kbx && git commit -m "chore: pin kbexplorer to v0.4.3"
+tag=v0.4.3
+git -C .kbx fetch --tags &&
+sha=$(git -C .kbx rev-parse --verify "refs/tags/${tag}^{commit}") &&
+git -C .kbx checkout --detach "$sha" &&
+node -e '
+const fs = require("node:fs");
+const file = ".kbx.json";
+const record = JSON.parse(fs.readFileSync(file, "utf8"));
+if (!record || Array.isArray(record) || record.mode !== "submodule") throw new Error("Expected a submodule source record");
+record.ref = process.argv[1];
+record.refType = "tag";
+record.resolvedCommit = process.argv[2];
+fs.writeFileSync(file, JSON.stringify(record, null, 2) + "\n");
+' "$tag" "$sha" &&
+git add .kbx .kbx.json
 ```
 
-After re-pinning, re-run `npx kbx doctor --offline`; the branch-tracking check reports
-satisfied because the checkout now resolves to an immutable tag.
+Review and commit both staged files. This preserves the record's other settings;
+if the source record is missing or does not describe a submodule, reconcile it
+before using this procedure. After re-pinning, run `npx kbx doctor --offline`
+and verify the recorded tag and `resolvedCommit` match the checkout. The doctor
+ref check alone does not establish that they match.
 
 > The doctor command's source lives in the kbexplorer **CLI** repo. This document is
 > the template-side half of that contract: it enumerates the tags doctor accepts as

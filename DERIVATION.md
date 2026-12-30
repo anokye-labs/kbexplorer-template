@@ -31,13 +31,19 @@ Evaluates the current content graph against quality constraints and produces a s
 npx kbx graph assess --gate
 ```
 
-### `kbexplorer compare`
+### `kbx graph compare`
 
-Compares two content sets side-by-side (e.g. current vs. newly derived).
+Compares a catalogue with existing content files, reporting coverage and drift.
+For example, after generating in a separate worktree, compare its root-level
+catalogue against the current content:
 
 ```bash
-npx kbx graph compare --baseline content/ --candidate ../kbe-derive-exp/content/
+npx kbx graph compare --catalogue ../kbe-derive-exp/catalogue.json --baseline content/
 ```
+
+This compares the experimental catalogue with the current markdown files; it
+does not compare two content directories. Without `--catalogue`, the command
+looks for `catalogue.json` under the directory selected by `--content`.
 
 ## Quality targets
 

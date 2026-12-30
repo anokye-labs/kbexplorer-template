@@ -355,37 +355,38 @@ does not authorize package publishing.
 Rollback must be possible without reverting unrelated commits and must not
 depend on the latest `main` state.
 
-For a host repo that vendors the template as a submodule:
+For an existing submodule install, follow the
+[pinning procedure](compatibility.md#how-kbx-doctor-treats-a-pinned-install)
+using a previously verified tag such as `v0.4.2`. It checks out the tag commit
+and stages both the gitlink and the matching `.kbx.json` source record, preserving
+other settings. Review and commit both along with any matching lockfile changes.
+Do not use `git checkout` on the host repo itself.
 
-```sh
-git -C .kbx fetch --tags
-git -C .kbx checkout --detach v0.4.2
-test "$(git -C .kbx describe --tags --exact-match)" = "v0.4.2"
-git add .kbx
-git commit -m "chore: roll back kbexplorer-template to v0.4.2"
-```
-
-That example restores the gitlink and verifies that the submodule is at the
-exact tag commit. Replace `v0.4.2` with the previously verified matrix and
-lockfile state; do not use `git checkout` on the host repo itself.
-
-For CLI bootstrap, re-run initialization or update the vendored ref to a matrix
-row that was already verified:
+For a first-time CLI bootstrap only, select the verified tag during initialization:
 
 ```sh
 npx kbx init --ref v0.4.2
 ```
 
-Then run `npx kbx doctor --offline` in the host repository and require
-the template pin check to pass.
+Init skips an existing `.kbx` installation; re-running it does not roll back
+the checkout. For an existing install, use the pinning procedure above or restore
+the verified state below. Then run `npx kbx doctor --offline` in the host
+repository and require the template pin check to pass.
 
 For a workspace-local template package, roll back by restoring the lockfile,
 package range, and template-tag pin together, then run:
 
 ```sh
 # Restore a known-good host-repository state, including package.json,
-# package-lock.json, and a vendored .kbx gitlink.
-git restore --source=<known-good-commit> -- package.json package-lock.json .kbx
+# package-lock.json, a vendored .kbx gitlink, and its .kbx.json record.
+git restore --source=<known-good-commit> --staged --worktree --recurse-submodules -- package.json package-lock.json .kbx .kbx.json
+git -C .kbx rev-parse HEAD
+cat .kbx.json
+```
+
+Verify the submodule HEAD and record match the known-good state, then run:
+
+```sh
 npm ci
 npm run validate
 npm run build
@@ -393,8 +394,10 @@ npm run lint
 npm run coverage
 ```
 
-The restore commit must be a commit that was verified with the target template
-tag and package lock. `<known-good-commit>` is not a placeholder for `main`;
+This overwrites changes in those paths and the active submodule checkout; save
+any work there first. The restore commit must contain a matching `.kbx.json`
+and initialized submodule gitlink verified with the target tag and package
+lock. `<known-good-commit>` is not a placeholder for `main`;
 replace it with the SHA of that verified state. For an upgrade that is
 partially installed, remove generated dependencies only with normal package
 manager commands: `npm ci` is the reproducible restore step.
