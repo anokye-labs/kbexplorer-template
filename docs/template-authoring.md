@@ -1,20 +1,22 @@
 # Template authoring, compatibility, release, and rollback
 
-This guide is for creating a fourth presentation or reviewing an existing one
-against the public KBX boundary. It describes published contracts and immutable
-version pins; it does not expose repository-internal implementation details.
+This guide is for prototyping another presentation in this repository or
+reviewing an existing one against the public KBX boundary. A distinct fourth
+registered template is not yet supported by the current template contracts.
+The scaffold below is a workspace-local prototype, not a standalone published
+package or a completed fourth-template integration.
 
 ## Ownership boundary
 
 The template is a presentation layer. It consumes graph data and presentation
 contracts; it does not own graph-domain algorithms.
 
-| Area | Public contract |
+| Area | Contract |
 |---|---|
 | Graph/config types | `@anokye-labs/kbexplorer-core` |
 | Engine loading | `@anokye-labs/kbexplorer-engine/browser` |
 | Presentation primitives | `@anokye-labs/kbexplorer-view-kit` |
-| Template metadata | `@anokye-labs/kbexplorer-template-contracts` (workspace package) |
+| Template metadata | `@anokye-labs/kbexplorer-template-contracts` (private workspace package, not a published API) |
 | Graph generation and validation | `@anokye-labs/kbx` and `@anokye-labs/kbexplorer-engine` |
 
 Allowed presentation dependencies:
@@ -50,13 +52,15 @@ examples are:
 - `packages/template-brief`
 - `packages/template-field-guide`
 
-A fourth workspace should follow the same shape:
+A prototype workspace should follow the same shape:
 
 ```text
 packages/template-example/
 ├── package.json
 ├── tsconfig.json
 ├── vite.config.ts
+├── vitest.config.ts
+├── index.html
 ├── src/
 │   ├── App.tsx
 │   ├── main.tsx
@@ -83,10 +87,13 @@ Presentation code may be copied as an implementation example only if it remains
 self-contained and uses public packages. Data acquisition and graph semantics
 must continue to come from Engine.
 
-## Minimal fourth-scaffold walkthrough
+## Workspace prototype walkthrough
 
-This walkthrough assumes Node.js 22.12 or newer and npm dependencies already
-installed.
+This walkthrough assumes a checkout of this repository, Node.js 22.12 or newer,
+and npm. It sketches a workspace-local prototype; use the existing template
+workspaces as references for the remaining entry points, configuration, and
+tests. It is not a standalone installation recipe: template-contracts is
+private and npm resolves it through the root workspace, not a registry.
 
 1. Create the workspace and add a package descriptor.
 
@@ -119,11 +126,13 @@ installed.
    }
    ```
 
-   Add the workspace through the root `workspaces: ["packages/*"]` convention;
-   no root package change is required for npm to discover a new `packages/*`
-   workspace.
+   The root `workspaces: ["packages/*"]` convention discovers a new
+   `packages/*` workspace. Run `npm install` from the repository root to link
+   the private contracts workspace and update the root lockfile. The dependency
+   ranges above mirror current workspace conventions; they are not a verified
+   compatibility matrix or reproducible without the resulting lockfile.
 
-2. Add a descriptor using the public contracts package.
+2. Add a descriptor using the private workspace contracts package.
 
    ```ts
    import type { TemplateDescriptor } from
@@ -138,9 +147,15 @@ installed.
    ```
 
    `TemplateDescriptor.key` is currently limited to `atlas`, `brief`, and
-   `field-guide`; the example should therefore use an existing key for routing
-   fixtures until the published contracts gain a fourth key. Do not edit core
-   types solely to work around a contract boundary.
+   `field-guide`. This example reuses `atlas` only as a local fixture; it is not
+   a distinct identity and must not be registered alongside Atlas. Supporting
+   a fourth registered template requires extending the workspace contract and
+   its consumers and tests before registration. Do not edit core types solely
+   to work around this boundary.
+
+   As in `packages/template-brief/tsconfig.json`, map the contracts package to
+   `../template-contracts/src/index.ts` in the workspace's TypeScript `paths`
+   so its types resolve without relying on a prebuilt `dist`.
 
 3. Build the presentation from public graph data.
 
@@ -156,18 +171,37 @@ installed.
    data acquisition in the application entry point. Do not add imports from
    `src/engine` or Engine package internals.
 
-4. Add a presentation-boundary test that rejects internal imports and sibling
+4. Add `vitest.config.ts` for the test command above:
+
+   ```ts
+   import { defineConfig } from 'vitest/config';
+
+   export default defineConfig({
+     test: {
+       environment: 'node',
+       include: ['test/**/*.test.ts'],
+     },
+   });
+   ```
+
+   Add a presentation-boundary test that rejects internal imports and sibling
    template sources. The current contract test in
    `packages/template-brief/test/presentation-boundary.test.ts` is the reference
    shape.
 
-5. Validate the scaffold independently.
+5. From the repository root, validate the prototype workspace.
 
    ```sh
    npm install
    npm run test --workspace @anokye-labs/kbexplorer-template-example
    npm run build --workspace @anokye-labs/kbexplorer-template-example
    ```
+
+   A new workspace is not automatically included in the aggregate gates.
+   When integrating a supported template, add its build and test commands to
+   the root `build:templates` and `test:templates` scripts and add its workspace
+   name to the `template-matrix` in `.github/workflows/github-pages.yml`.
+   Include any applicable acceptance tests in the relevant gates as well.
 
    Before accepting the scaffold, also run the repository-level manifest, graph,
    build, lint, and visual gates listed in `AGENTS.md`. Playwright acceptance
@@ -178,10 +212,14 @@ installed.
 Compatibility is versioned at the package and template-tag level:
 
 - Pin the template vendoring checkout to an immutable `vX.Y.Z` tag, not `main`.
-- Use a released KBX/Engine/Core package range that has been verified by the
-  compatibility matrix.
+- The matrix covers template tags and CLI versions, not verified KBX, Engine,
+  Core, or view-kit versions. Verify those dependencies and the intended gates
+  for the selected template separately; do not infer package compatibility from
+  the matrix or the illustrative scaffold ranges.
 - Rebuild and test after changing either package pins or template tags.
-- Keep package lockfiles committed for reproducible installs.
+- Commit the root package lockfile after resolving dependencies, and use `npm ci`
+  to reproduce that resolution. Changing a range or regenerating the lockfile
+  requires verification again.
 
 The authoritative template-to-CLI matrix is
 [`docs/compatibility.md`](compatibility.md). The matrix is descriptive of verified
