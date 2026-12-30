@@ -86,6 +86,31 @@ export interface TemplateContractResult {
   errors: string[];
 }
 
+export type TemplateFixtureProviderStatus = 'loading' | 'ready' | 'error';
+export type TemplateFixturePresentationStatus =
+  | 'loading'
+  | 'ready'
+  | 'empty'
+  | 'error';
+
+export interface TemplateFixtureLoad {
+  nodesById: ReadonlyMap<string, TemplateFixtureNode>;
+  incidentEdgesById: ReadonlyMap<string, TemplateFixtureEdge[]>;
+  searchMatches: (term: string) => string[];
+}
+
+export interface TemplateFixtureProviderResult {
+  status: TemplateFixturePresentationStatus;
+  nodes: TemplateFixtureNode[];
+  edges: TemplateFixtureEdge[];
+  message?: string;
+}
+
+export interface TemplateContractCompatibilityResult extends TemplateContractResult {
+  consumerContractVersion: string;
+  fixtureSchemaVersion: string;
+}
+
 export function findTemplateFixtureMatches(fixture: TemplateFixture, term: string): string[] {
   const normalized = term.trim().toLocaleLowerCase();
   if (!normalized) return [];
@@ -100,6 +125,88 @@ export function findTemplateFixtureMatches(fixture: TemplateFixture, term: strin
       return searchable.includes(normalized);
     })
     .map(node => node.id);
+}
+
+export function loadTemplateFixture(fixture: TemplateFixture): TemplateFixtureLoad {
+  const validation = validateTemplateFixture(fixture);
+  if (!validation.valid) {
+    throw new Error(`Invalid template fixture: ${validation.errors.join('; ')}`);
+  }
+
+  const nodesById = new Map(fixture.nodes.map(node => [node.id, node]));
+  const incidentEdgesById = new Map<string, TemplateFixtureEdge[]>();
+  for (const node of fixture.nodes) incidentEdgesById.set(node.id, []);
+  for (const edge of fixture.edges) {
+    incidentEdgesById.set(edge.from, [...(incidentEdgesById.get(edge.from) ?? []), edge]);
+    incidentEdgesById.set(edge.to, [...(incidentEdgesById.get(edge.to) ?? []), edge]);
+  }
+
+  return {
+    nodesById,
+    incidentEdgesById,
+    searchMatches: term => findTemplateFixtureMatches(fixture, term),
+  };
+}
+
+export function resolveTemplateFixtureNode(
+  fixture: TemplateFixture,
+  nodeId: string,
+): TemplateFixtureNode | null {
+  return loadTemplateFixture(fixture).nodesById.get(nodeId) ?? null;
+}
+
+export function resolveTemplateFixtureNeighbors(
+  fixture: TemplateFixture,
+  nodeId: string,
+): TemplateFixtureNode[] {
+  const loaded = loadTemplateFixture(fixture);
+  if (!loaded.nodesById.has(nodeId)) return [];
+  const neighborIds = new Set<string>();
+  for (const edge of loaded.incidentEdgesById.get(nodeId) ?? []) {
+    if (edge.from !== nodeId) neighborIds.add(edge.from);
+    if (edge.to !== nodeId) neighborIds.add(edge.to);
+  }
+  return [...neighborIds]
+    .map(id => loaded.nodesById.get(id))
+    .filter((node): node is TemplateFixtureNode => node !== undefined);
+}
+
+export function resolveTemplateFixtureProvider(
+  fixture: TemplateFixture,
+  status: TemplateFixtureProviderStatus,
+  message?: string,
+): TemplateFixtureProviderResult {
+  if (status === 'loading') {
+    return { status: 'loading', nodes: [], edges: [], message };
+  }
+  if (status === 'error') {
+    return { status: 'error', nodes: [], edges: [], message: message ?? 'Provider content unavailable' };
+  }
+  if (fixture.nodes.length === 0) {
+    return { status: 'empty', nodes: [], edges: [], message };
+  }
+  return { status: 'ready', nodes: fixture.nodes, edges: fixture.edges, message };
+}
+
+export function validateTemplateContractCompatibility(
+  templateKey: TemplateKey,
+  consumerContractVersion: string,
+  fixtureSchemaVersion: string,
+): TemplateContractCompatibilityResult {
+  const errors: string[] = [];
+  if (!TEMPLATE_KEYS.includes(templateKey)) errors.push(`unsupported template key: ${templateKey}`);
+  if (consumerContractVersion !== CROSS_TEMPLATE_CONTRACT.schemaVersion) {
+    errors.push(`unsupported contract version: ${consumerContractVersion}`);
+  }
+  if (fixtureSchemaVersion !== CROSS_TEMPLATE_CONTRACT.fixtureSchemaVersion) {
+    errors.push(`unsupported fixture schema: ${fixtureSchemaVersion}`);
+  }
+  return {
+    valid: errors.length === 0,
+    errors,
+    consumerContractVersion,
+    fixtureSchemaVersion,
+  };
 }
 
 export function validateTemplateDescriptor(descriptor: TemplateDescriptor): TemplateContractResult {

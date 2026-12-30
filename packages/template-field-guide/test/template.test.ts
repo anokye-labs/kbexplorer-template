@@ -4,6 +4,9 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   findTemplateFixtureMatches,
+  loadTemplateFixture,
+  resolveTemplateFixtureNeighbors,
+  resolveTemplateFixtureProvider,
   validateTemplateFixture,
   type TemplateFixture,
 } from '../../template-contracts/src';
@@ -23,6 +26,12 @@ describe('template descriptor', () => {
 
   it('conforms to and searches the shared neutral fixture', () => {
     expect(validateTemplateFixture(neutralFixture).valid).toBe(true);
+    expect(loadTemplateFixture(neutralFixture).nodesById.size).toBe(neutralFixture.nodes.length);
+    expect(resolveTemplateFixtureNeighbors(
+      neutralFixture,
+      'repo:anokye-labs/kbexplorer-template',
+    ).map(node => node.id)).toContain('issue:553');
+    expect(resolveTemplateFixtureProvider(neutralFixture, 'ready').status).toBe('ready');
     expect(findTemplateFixtureMatches(neutralFixture, neutralFixture.search.term))
       .toEqual(neutralFixture.search.expectedMatch);
   });

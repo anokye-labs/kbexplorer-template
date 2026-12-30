@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   CROSS_TEMPLATE_CONTRACT,
   findTemplateFixtureMatches,
+  loadTemplateFixture,
+  resolveTemplateFixtureNeighbors,
+  resolveTemplateFixtureNode,
+  resolveTemplateFixtureProvider,
+  validateTemplateContractCompatibility,
   PRESENTATION_BOUNDARY_POLICY,
   TEMPLATE_JOURNEYS,
   TEMPLATE_KEYS,
@@ -82,5 +87,36 @@ describe('template contracts', () => {
       title: '',
       summary: '',
     }).valid).toBe(false);
+  });
+
+  it('loads provider content, resolves navigation, and checks contract compatibility', () => {
+    const fixture = fixtureJson as TemplateFixture;
+    const loaded = loadTemplateFixture(fixture);
+    expect(loaded.nodesById.size).toBe(fixture.nodes.length);
+    expect(resolveTemplateFixtureNode(fixture, 'issue:553')?.title)
+      .toBe('Define multi-template web experience');
+    expect(resolveTemplateFixtureNeighbors(fixture, 'repo:anokye-labs/kbexplorer-template').map(node => node.id))
+      .toEqual([
+        'file:README.md',
+        'file:content/style-system.md',
+        'issue:553',
+      ]);
+    expect(resolveTemplateFixtureProvider(fixture, 'loading').status).toBe('loading');
+    expect(resolveTemplateFixtureProvider(fixture, 'ready').status).toBe('ready');
+    expect(resolveTemplateFixtureProvider(fixture, 'error', 'Twin unavailable').message)
+      .toBe('Twin unavailable');
+    expect(resolveTemplateFixtureProvider({ ...fixture, nodes: [] }, 'ready').status).toBe('empty');
+    for (const key of TEMPLATE_KEYS) {
+      expect(validateTemplateContractCompatibility(
+        key,
+        CROSS_TEMPLATE_CONTRACT.schemaVersion,
+        CROSS_TEMPLATE_CONTRACT.fixtureSchemaVersion,
+      ).valid).toBe(true);
+    }
+    expect(validateTemplateContractCompatibility(
+      'atlas',
+      'kbx.template-contract.v0',
+      'kbx.template-fixture.v0',
+    ).valid).toBe(false);
   });
 });

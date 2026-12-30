@@ -4,7 +4,10 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   CROSS_TEMPLATE_CONTRACT,
+  loadTemplateFixture,
   PRESENTATION_BOUNDARY_POLICY,
+  resolveTemplateFixtureNeighbors,
+  resolveTemplateFixtureProvider,
   TEMPLATE_JOURNEYS,
   TEMPLATE_KEYS,
   validateTemplateDescriptor,
@@ -73,6 +76,20 @@ describe('cross-template contract matrix', () => {
   });
 
   for (const key of targets) {
+    it(`${key} loads provider content and resolves fixture navigation`, () => {
+      const loaded = loadTemplateFixture(fixture);
+      expect(loaded.nodesById.get('issue:553')?.title)
+        .toBe('Define multi-template web experience');
+      expect(resolveTemplateFixtureNeighbors(
+        fixture,
+        'repo:anokye-labs/kbexplorer-template',
+      ).map(node => node.id)).toContain('issue:553');
+      expect(resolveTemplateFixtureProvider(fixture, 'loading').status).toBe('loading');
+      expect(resolveTemplateFixtureProvider(fixture, 'ready').nodes).toEqual(fixture.nodes);
+      expect(resolveTemplateFixtureProvider(fixture, 'error', 'Provider unavailable').status)
+        .toBe('error');
+    });
+
     it(`${key} consumes only the public presentation boundary`, () => {
       const templateRoot = join(REPO_ROOT, 'packages', `template-${key}`);
       for (const file of sourceFiles(join(templateRoot, 'src'))) {
