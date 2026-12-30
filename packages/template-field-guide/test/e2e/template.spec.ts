@@ -37,11 +37,12 @@ test('shared Twin journey uses hierarchy and related topics for a keyboard-guide
   };
 
   await page.goto('/');
+  const search = page.getByRole('searchbox', { name: 'Find a topic' });
+  await expect(search).toBeVisible();
   await checkAccessibility();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
   await page.keyboard.press('Enter');
-  const search = page.getByRole('searchbox', { name: 'Find a topic' });
   await page.keyboard.press('Tab');
   await expect(search).toBeFocused();
   await page.keyboard.type('Cluster group collapse');
