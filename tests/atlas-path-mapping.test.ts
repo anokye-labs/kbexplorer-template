@@ -49,7 +49,7 @@ function shippedRemoteFixture(): RemoteApiFixture {
 afterEach(() => vi.restoreAllMocks());
 
 describe('Atlas relocation mappings', () => {
-  it('preserves the pre-existing Atlas template identity without leaving source entries unmapped', async () => {
+  it('preserves the pre-existing Atlas template identity', async () => {
     const configRaw = readFileSync(new URL('../content/config.yaml', import.meta.url), 'utf8');
     const manifest = fixture(configRaw);
     manifest.tree.push({ path: 'packages/template-atlas/src/template.ts', type: 'blob' });
@@ -63,14 +63,52 @@ describe('Atlas relocation mappings', () => {
       edge.to === 'file-packages/template-atlas/src/template.ts' &&
       edge.type === 'contains',
     )).toBe(true);
+  });
 
-    const intentionallyUnmapped = new Set(['template.ts']);
-    for (const entry of readdirSync(new URL('../packages/template-atlas/src', import.meta.url))) {
-      if (entry.startsWith('.')) continue;
-      const physical = `packages/template-atlas/src/${entry}`;
-      const logical = intentionallyUnmapped.has(entry) ? physical : `src/${entry}`;
-      expect(logicalFileNodeId(physical, config), physical).toBe(`file-${logical}`);
+  it('requires every top-level source entry to be explicitly mapped or intentionally unmapped', () => {
+    const config = buildConfigFromManifest(fixture(readFileSync(new URL('../content/config.yaml', import.meta.url), 'utf8')));
+    const prefix = 'packages/template-atlas/src/';
+    const mapped = pathMappingsForConfig(config).filter(mapping => mapping.from.startsWith(prefix));
+    const intentionallyUnmapped = ['template.ts'];
+    const entries = readdirSync(new URL('../packages/template-atlas/src', import.meta.url))
+      .filter(entry => !entry.startsWith('.')).sort();
+    const mappedEntries = [...new Set(mapped.map(mapping => mapping.from.slice(prefix.length).split('/')[0]))];
+    const classified = [...mappedEntries, ...intentionallyUnmapped];
+
+    expect(new Set(classified).size).toBe(classified.length);
+    expect(classified.sort()).toEqual(entries);
+    for (const mapping of mapped) {
+      expect(mapping.to).toBe(`src/${mapping.from.slice(prefix.length)}`);
+      expect(logicalFileNodeId(mapping.from, config)).toBe(`file-${mapping.to}`);
     }
+    for (const entry of intentionallyUnmapped) {
+      expect(logicalFileNodeId(`${prefix}${entry}`, config)).toBe(`file-${prefix}${entry}`);
+    }
+  });
+
+  it('inherits mapped-directory identity and permits a narrower mapping for an Atlas-native descendant', async () => {
+    const config = buildConfigFromManifest(fixture(readFileSync(new URL('../content/config.yaml', import.meta.url), 'utf8')));
+    const prefix = 'packages/template-atlas/src/views';
+    const relocated = `${prefix}/existing/Old.tsx`;
+    const native = `${prefix}/Native.tsx`;
+    expect(logicalFileNodeId(native, config)).toBe('file-src/views/Native.tsx');
+    const splitConfig = {
+      ...config,
+      pathMappings: [
+        ...pathMappingsForConfig(config).filter(mapping => mapping.from !== prefix),
+        { from: `${prefix}/existing`, to: 'src/views/existing' },
+      ],
+    };
+    expect(logicalFileNodeId(relocated, splitConfig)).toBe('file-src/views/existing/Old.tsx');
+    expect(logicalFileNodeId(native, splitConfig)).toBe(`file-${native}`);
+    const manifest = fixture(null);
+    manifest.tree = [{ path: relocated, type: 'blob' }, { path: native, type: 'blob' }];
+    const { graph } = await buildKnowledgeBaseFromManifest(manifest, splitConfig);
+    expect(graph.nodes.find(node => node.id === 'file-src/views/existing/Old.tsx')?.source)
+      .toMatchObject({ type: 'file', path: relocated });
+    expect(graph.nodes.find(node => node.id === `file-${native}`)?.source)
+      .toMatchObject({ type: 'file', path: native });
+    expect(new Set(graph.nodes.map(node => node.id)).size).toBe(graph.nodes.length);
   });
 
   it('counts the relocated index as a root file in the shipped configuration', async () => {

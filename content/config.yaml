@@ -2,8 +2,12 @@ title: "kbexplorer"
 subtitle: "Interactive Knowledge Base Explorer"
 
 pathMappings:
-  # template.ts existed here before the relocation; preserve its original ID.
-  # Keep the other top-level src entries mapped, as enforced by the Atlas tests.
+  # Classify each top-level src entry explicitly: map relocated entries here,
+  # or list Atlas-native entries in intentionallyUnmapped in
+  # tests/atlas-path-mapping.test.ts. template.ts keeps its original ID.
+  # Descendants inherit their mapped directory's identity. Review new files
+  # there; to preserve an Atlas-native ID, split the mapping into narrower
+  # mappings while retaining the existing relocated IDs.
   - from: packages/template-atlas/src/api
     to: src/api
   - from: packages/template-atlas/src/App.tsx
