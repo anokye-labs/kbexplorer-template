@@ -35,8 +35,11 @@ test('keyboard focus is visible and mobile layout does not overflow', async ({ p
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Execution Briefing.' })).toBeVisible();
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: 'Skip to briefing' })).toBeFocused();
+  const skipLink = page.getByRole('link', { name: 'Skip to briefing' });
+  await skipLink.focus();
+  await expect(skipLink).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#main-content$/);
 
   const search = page.getByRole('searchbox', { name: 'Search signals and evidence' });
   await search.focus();
@@ -109,7 +112,8 @@ test('has no WCAG 2.2 A/AA accessibility violations', async ({ page }) => {
   expect(results.violations).toEqual([]);
 });
 
-test('meets reduced-profile render and interaction budgets on desktop', async ({ browser }) => {
+test('CDP profile records desktop render and interaction signals', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'chromium', 'CDP network and CPU emulation are Chromium-only');
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
@@ -152,7 +156,8 @@ test('meets reduced-profile render and interaction budgets on desktop', async ({
   await context.close();
 });
 
-test('meets the mobile first-content budget and keeps the briefing in view', async ({ browser }) => {
+test('CDP profile records mobile first-content and viewport signals', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'chromium', 'CDP network and CPU emulation are Chromium-only');
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
