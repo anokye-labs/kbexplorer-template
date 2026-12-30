@@ -277,6 +277,16 @@ describe('cross-template contract matrix', () => {
       function render(windowName: string) { return windowName; }
     `)).toEqual([]);
 
+    expect(findForbiddenDomTokens(`
+      const root = document.querySelector('main');
+    `)).toEqual(['document']);
+    expect(findForbiddenDomTokens(`
+      function render(root = window.location.href) { return root; }
+    `)).toEqual(['window']);
+    expect(findForbiddenDomTokens(`
+      const config = { root: document };
+    `)).toEqual(['document']);
+
     const contractsRoot = join(REPO_ROOT, 'packages', 'template-contracts', 'src');
     for (const file of sourceFiles(contractsRoot)) {
       const violations = findForbiddenDomTokens(readFileSync(file, 'utf8'));
