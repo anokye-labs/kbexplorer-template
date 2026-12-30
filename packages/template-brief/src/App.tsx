@@ -98,6 +98,7 @@ function SignalCard({
     <li className="signal-row">
       <button
         className={`signal-card${selected ? ' is-selected' : ''}`}
+        data-testid={`signal-${item.id}`}
         type="button"
         aria-pressed={selected}
         onClick={onSelect}
