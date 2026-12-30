@@ -78,6 +78,10 @@ the build. Hidden files and Vite-denied paths are rejected, and public-directory
 symlinks must stay within that directory; `public/` itself cannot redirect to
 another location.
 
+Missing configured branding or theme files emit a warning and remain
+unavailable; they do not abort local production builds. Unsafe paths and
+missing dependencies of existing stylesheets still fail the build.
+
 Local images referenced by the repository README and authored nodes are also
 discovered from the Engine manifest for local-mode builds. During development,
 current local authored content and the README are checked even when an older

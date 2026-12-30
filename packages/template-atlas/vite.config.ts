@@ -648,7 +648,7 @@ export function hostContentAssetsPlugin(
         if ((config.publicDir && existsSync(resolve(config.publicDir, url))) ||
             existsSync(resolve(config.root, 'public', url))) return;
         const message = `[kbexplorer] Referenced local asset not found: ${reference}`;
-        if (command === 'build') throw new InvalidAssetReference(message);
+        if (command === 'build' && fromFile) throw new InvalidAssetReference(message);
         if (!warnedMissingAssets.has(reference)) {
           warnedMissingAssets.add(reference);
           config.logger.warn(message);

@@ -1,10 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build, createServer, type ViteDevServer } from 'vite';
+import { build, createLogger, createServer, type ViteDevServer } from 'vite';
 import { hostContentAssetsPlugin, hostPublicAssetsPlugin, manifestPlugin, templateManifestPath } from '../packages/template-atlas/vite.config';
 
 const directories: string[] = [];
@@ -946,17 +946,30 @@ describe('Atlas host content assets', () => {
     expect(readFileSync(join(root, 'build', 'assets', 'vendored.png'), 'utf8')).toBe('vendored-image');
   });
 
-  it('fails the production build when a referenced local asset is missing', async () => {
+  it('warns without failing a local build when configured assets are missing', async () => {
     const { root, contentRoot } = contentFixture();
-    writeFileSync(join(contentRoot, 'config.yaml'), 'branding:\n  logo: assets/missing.svg\n');
+    writeFileSync(join(contentRoot, 'config.yaml'), `branding:
+  logo: assets/missing-logo.svg
+  favicon: assets/missing-favicon.svg
+  css: assets/missing.css
+theme:
+  themesFile: assets/missing-themes.yaml
+  moduleUrl: assets/missing-theme.js
+`);
     writeFileSync(join(root, 'app', 'index.html'), '<html></html>');
-    await expect(build({
+    const logger = createLogger('silent');
+    const warn = vi.spyOn(logger, 'warn');
+    await build({
       configFile: false,
       root: join(root, 'app'),
       plugins: [hostContentAssetsPlugin(contentRoot)],
       build: { outDir: join(root, 'build'), emptyOutDir: true },
-      logLevel: 'silent',
-    })).rejects.toThrow('assets/missing.svg');
+      customLogger: logger,
+    });
+    for (const asset of ['missing-logo.svg', 'missing-favicon.svg', 'missing.css', 'missing-themes.yaml', 'missing-theme.js']) {
+      expect(warn.mock.calls.some(([message]) => message.includes(asset))).toBe(true);
+    }
+    expect(readFileSync(join(root, 'build', 'index.html'), 'utf8')).toContain('<html>');
   });
 
   it('builds remote mode without requiring host copies of remote assets', async () => {
