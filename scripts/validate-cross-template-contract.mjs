@@ -82,7 +82,11 @@ export function findForbiddenPresentationSpecifiers(source, fromFile = null, tem
     if (specifier.startsWith('@anokye-labs/kbexplorer-template-')) {
       if (specifier === '@anokye-labs/kbexplorer-template-contracts') return false;
       if (templateRoot) {
-        const templateName = templateRoot.replace(/\\/g, '/').split('/').pop();
+        const normalizedTemplateRoot = templateRoot.replace(/\\/g, '/');
+        const rootName = normalizedTemplateRoot.endsWith('/src')
+          ? normalizedTemplateRoot.slice(0, -4).split('/').pop()
+          : normalizedTemplateRoot.split('/').pop();
+        const templateName = rootName;
         const selfPackage = `@anokye-labs/kbexplorer-${templateName}`;
         if (specifier === selfPackage) return false;
         if (specifier.startsWith(`${selfPackage}/`)) {
@@ -223,7 +227,8 @@ function main(args) {
     }
   }
 
-  const sourceRoot = join(repoRoot, 'packages', `template-${key}`, 'src');
+  const templateRoot = join(repoRoot, 'packages', `template-${key}`);
+  const sourceRoot = join(templateRoot, 'src');
   if (!existsSync(sourceRoot)) throw new Error(`Template source not found: ${sourceRoot}`);
 
   function sourceFiles(directory) {
@@ -239,7 +244,7 @@ function main(args) {
     if (forbiddenEngineImports.length) {
       throw new Error(`Forbidden Engine imports in ${file}: ${forbiddenEngineImports.join(', ')}`);
     }
-    const forbiddenSpecifiers = findForbiddenPresentationSpecifiers(source, file, sourceRoot);
+    const forbiddenSpecifiers = findForbiddenPresentationSpecifiers(source, file, templateRoot);
     if (forbiddenSpecifiers.length) {
       throw new Error(`Presentation boundary violation in ${file}: ${forbiddenSpecifiers.join(', ')}`);
     }

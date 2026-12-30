@@ -231,6 +231,21 @@ describe('cross-template contract matrix', () => {
     )).toEqual([]);
   });
 
+  it('derives the allowed bare self package from the workspace package root', () => {
+    const atlasRoot = join(REPO_ROOT, 'packages', 'template-atlas');
+    const atlasApp = join(atlasRoot, 'src', 'App.tsx');
+    expect(findForbiddenPresentationSpecifiers(
+      "import '@anokye-labs/kbexplorer-template-atlas';",
+      atlasApp,
+      atlasRoot,
+    )).toEqual([]);
+    expect(findForbiddenPresentationSpecifiers(
+      "import '@anokye-labs/kbexplorer-template-atlas';",
+      atlasApp,
+      join(atlasRoot, 'src'),
+    )).toEqual([]);
+  });
+
   it('allows relative imports from the shared contracts package', () => {
     const atlasRoot = join(REPO_ROOT, 'packages', 'template-atlas');
     const atlasApp = join(atlasRoot, 'src', 'App.tsx');
