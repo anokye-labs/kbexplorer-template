@@ -4,13 +4,16 @@ import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { PRESENTATION_BOUNDARY_POLICY } from '../packages/template-contracts/src';
+import { getImportSpecifiers } from '../scripts/validate-cross-template-contract.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CONTRACTS_ROOT = join(REPO_ROOT, 'packages', 'template-contracts', 'src');
+const FIELD_GUIDE_ROOT = join(REPO_ROOT, 'packages', 'template-field-guide');
+const ENGINE_BROWSER_ENTRY = '@anokye-labs/kbexplorer-engine/browser';
 const TEMPLATE_ROOTS = [
   join(REPO_ROOT, 'packages', 'template-atlas'),
   join(REPO_ROOT, 'packages', 'template-brief'),
-  join(REPO_ROOT, 'packages', 'template-field-guide'),
+  FIELD_GUIDE_ROOT,
 ];
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
 
@@ -37,46 +40,6 @@ const walkSourceFiles = (root: string): string[] => {
   }
 
   return files.sort();
-};
-
-const getImportSpecifiers = (source: string): string[] => {
-  const specifiers: string[] = [];
-  const sourceFile = ts.createSourceFile('imports.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-
-  const visit = (node: ts.Node): void => {
-    if (
-      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
-      node.moduleSpecifier &&
-      ts.isStringLiteralLike(node.moduleSpecifier)
-    ) {
-      specifiers.push(node.moduleSpecifier.text);
-    }
-
-    if (
-      ts.isImportEqualsDeclaration(node) &&
-      ts.isExternalModuleReference(node.moduleReference) &&
-      ts.isStringLiteralLike(node.moduleReference.expression)
-    ) {
-      specifiers.push(node.moduleReference.expression.text);
-    }
-
-    if (ts.isCallExpression(node) && node.arguments.length === 1) {
-      const [arg] = node.arguments;
-      if (ts.isStringLiteralLike(arg)) {
-        if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-          specifiers.push(arg.text);
-        }
-        if (ts.isIdentifier(node.expression) && node.expression.text === 'require') {
-          specifiers.push(arg.text);
-        }
-      }
-    }
-
-    ts.forEachChild(node, visit);
-  };
-
-  visit(sourceFile);
-  return specifiers.filter(Boolean);
 };
 
 const resolveSpecifier = (fromFile: string, specifier: string): string | null => {
@@ -112,6 +75,9 @@ const isForbiddenTemplateImport = (templateRoot: string, fromFile: string, speci
     specifier === '@anokye-labs/kbexplorer-engine' ||
     specifier.startsWith('@anokye-labs/kbexplorer-engine/')
   ) {
+    const additional = Object.entries(PRESENTATION_BOUNDARY_POLICY.additionalEngineEntryPointsByTemplate)
+      .find(([key]) => templateRoot === join(REPO_ROOT, 'packages', `template-${key}`))?.[1] ?? [];
+    if (additional.some(entryPoint => entryPoint === specifier)) return false;
     return !PRESENTATION_BOUNDARY_POLICY.allowedEngineEntryPoints.some(entryPoint => entryPoint === specifier);
   }
 
@@ -166,6 +132,23 @@ const isForbiddenTemplateImport = (templateRoot: string, fromFile: string, speci
 };
 
 describe('template workspace dependency boundaries', () => {
+  it('keeps the current KBX app and its public dependencies in the Atlas workspace', () => {
+    const atlasRoot = TEMPLATE_ROOTS[0];
+    const packageJson = JSON.parse(readFileSync(join(atlasRoot, 'package.json'), 'utf8')) as {
+      dependencies: Record<string, string>;
+    };
+
+    expect(existsSync(join(atlasRoot, 'index.html'))).toBe(true);
+    expect(existsSync(join(atlasRoot, 'canvas.html'))).toBe(true);
+    expect(existsSync(join(atlasRoot, 'src', 'App.tsx'))).toBe(true);
+    expect(packageJson.dependencies).toMatchObject({
+      '@anokye-labs/kbexplorer-core': expect.any(String),
+      '@anokye-labs/kbexplorer-engine': expect.any(String),
+      '@anokye-labs/kbexplorer-provider-rich-markdown': expect.any(String),
+      '@anokye-labs/kbexplorer-view-kit': expect.any(String),
+    });
+  });
+
   it('flags representative forbidden imports', () => {
     const atlasRoot = TEMPLATE_ROOTS[0];
     const atlasSourceFile = join(atlasRoot, 'src', 'App.tsx');
@@ -178,7 +161,31 @@ describe('template workspace dependency boundaries', () => {
         '@anokye-labs/kbexplorer-template-brief/src/template',
       ),
     ).toBe(true);
+    expect(
+      isForbiddenTemplateImport(
+        atlasRoot,
+        atlasSourceFile,
+        '@anokye-labs/kbexplorer-engine/src/internal',
+      ),
+    ).toBe(true);
+    expect(
+      isForbiddenTemplateImport(
+        atlasRoot,
+        atlasSourceFile,
+        '@anokye-labs/kbexplorer-engine/sources',
+      ),
+    ).toBe(false);
+    expect(isForbiddenTemplateImport(atlasRoot, atlasSourceFile, '@anokye-labs/kbexplorer-engine')).toBe(false);
+    expect(isForbiddenTemplateImport(atlasRoot, atlasSourceFile, '@anokye-labs/kbexplorer-engine/store')).toBe(false);
     expect(isForbiddenTemplateImport(atlasRoot, atlasSourceFile, './template')).toBe(false);
+    expect(isForbiddenTemplateImport(FIELD_GUIDE_ROOT, join(FIELD_GUIDE_ROOT, 'src', 'engine.ts'), ENGINE_BROWSER_ENTRY)).toBe(false);
+    expect(
+      isForbiddenTemplateImport(
+        FIELD_GUIDE_ROOT,
+        join(FIELD_GUIDE_ROOT, 'src', 'engine.ts'),
+        '@anokye-labs/kbexplorer-engine/sources',
+      ),
+    ).toBe(true);
     expect(
       isForbiddenTemplateImport(
         atlasRoot,
@@ -193,6 +200,15 @@ describe('template workspace dependency boundaries', () => {
         '@anokye-labs/kbexplorer-engine/internal',
       ),
     ).toBe(true);
+    for (const templateRoot of TEMPLATE_ROOTS.slice(1)) {
+      for (const entryPoint of [
+        '@anokye-labs/kbexplorer-engine',
+        '@anokye-labs/kbexplorer-engine/sources',
+        '@anokye-labs/kbexplorer-engine/store',
+      ]) {
+        expect(isForbiddenTemplateImport(templateRoot, join(templateRoot, 'src', 'App.tsx'), entryPoint)).toBe(true);
+      }
+    }
   });
 
   for (const templateRoot of TEMPLATE_ROOTS) {

@@ -131,6 +131,20 @@ test.describe('Embeddable canvas mount (#406 / #440 / #408)', () => {
     expect(appErrors(errors)).toHaveLength(0);
   });
 
+  test('copilot redirects an old Atlas file anchor to its relocated identity', async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as unknown as { __KBX_CANVAS__: unknown }).__KBX_CANVAS__ = {
+        local: false,
+        target: 'copilot',
+        anchorNodeId: 'file-packages/template-atlas/src/App.tsx',
+      };
+    });
+    await page.goto('/canvas.html', { timeout: 60000 });
+    await expect(page.locator('[data-testid="anchor-first-view"]'))
+      .toHaveAttribute('data-anchor-id', 'file-src/App.tsx', { timeout: 15000 });
+    await expect(page).toHaveURL(/file-src%2FApp\.tsx/);
+  });
+
   test('copilot: kg:// chips re-anchor and the constellation is reachable (#408)', async ({
     page,
   }) => {

@@ -1,0 +1,92 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { KBGraph } from '@anokye-labs/kbexplorer-core';
+
+const engine = vi.hoisted(() => ({
+  DEFAULT_CONFIG: {
+    source: { owner: 'default-owner', repo: 'default-repo', branch: 'main', path: 'content' },
+  },
+  source: {
+    resolveConfig: vi.fn(),
+    getRepoData: vi.fn(),
+  },
+  GitHubApiSource: vi.fn(),
+  loadKnowledgeBase: vi.fn(),
+}));
+
+vi.mock('@anokye-labs/kbexplorer-engine/browser', () => ({
+  DEFAULT_CONFIG: engine.DEFAULT_CONFIG,
+  GitHubApiSource: engine.GitHubApiSource,
+  loadKnowledgeBase: engine.loadKnowledgeBase,
+}));
+
+import { createRetryableLoader, loadGuideGraph, ModuleLoadError } from '../src/engine';
+
+describe('Field Guide Engine adapter', () => {
+  const graph: KBGraph = { nodes: [], edges: [], clusters: [], related: {} };
+  const resolvedConfig = {
+    ...engine.DEFAULT_CONFIG,
+    source: { owner: 'guide-org', repo: 'guide-repo', branch: 'main', path: 'content' },
+    providers: { authored: { enabled: true } },
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('VITE_KB_OWNER', 'guide-org');
+    vi.stubEnv('VITE_KB_REPO', 'guide-repo');
+    vi.stubEnv('VITE_KB_BRANCH', 'guide-branch');
+    vi.stubEnv('VITE_KB_PATH', '');
+    vi.stubEnv('VITE_GH_API_BASE', 'https://api.example.test');
+    engine.GitHubApiSource.mockImplementation(function () { return engine.source; });
+    engine.source.resolveConfig.mockResolvedValue(resolvedConfig);
+    engine.source.getRepoData.mockResolvedValue({ repoMetadata: { name: 'Guide repo' } });
+    engine.loadKnowledgeBase.mockResolvedValue({ graph, config: resolvedConfig });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('retries a failed browser-module preload on the next load attempt', async () => {
+    const importModule = vi.fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new Error('Transient chunk load failure'))
+      .mockResolvedValueOnce('browser engine');
+    const loadModule = createRetryableLoader(importModule);
+    const failedPreload = loadModule();
+
+    await Promise.resolve();
+    await expect(failedPreload).rejects.toThrow('Transient chunk load failure');
+    // Classified by origin, whatever the browser calls the failure.
+    await expect(failedPreload).rejects.toBeInstanceOf(ModuleLoadError);
+    await expect(loadModule()).resolves.toBe('browser engine');
+    expect(importModule).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses repository-resolved config and accepts a valid empty graph', async () => {
+    await expect(loadGuideGraph()).resolves.toBe(graph);
+
+    expect(engine.GitHubApiSource).toHaveBeenCalledWith(
+      { owner: 'guide-org', repo: 'guide-repo', branch: 'guide-branch', path: undefined },
+      'standard',
+      { VITE_GH_API_BASE: 'https://api.example.test' },
+    );
+    expect(engine.source.resolveConfig).toHaveBeenCalledOnce();
+    expect(engine.source.getRepoData).toHaveBeenCalledOnce();
+    expect(engine.loadKnowledgeBase).toHaveBeenCalledWith(
+      engine.source,
+      resolvedConfig,
+      { VITE_GH_API_BASE: 'https://api.example.test' },
+    );
+  });
+
+  it('rejects unavailable repository metadata instead of accepting an empty graph', async () => {
+    engine.source.getRepoData.mockResolvedValue({ repoMetadata: null });
+
+    await expect(loadGuideGraph()).rejects.toThrow(/repository metadata/i);
+    expect(engine.loadKnowledgeBase).not.toHaveBeenCalled();
+  });
+
+  it('accepts repository content when optional metadata is unavailable', async () => {
+    engine.source.getRepoData.mockResolvedValue({ repoMetadata: null, readme: 'Repository introduction' });
+    await expect(loadGuideGraph()).resolves.toBe(graph);
+  });
+});

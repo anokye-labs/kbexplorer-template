@@ -4,6 +4,8 @@
 
 React 19 + TypeScript + Vite 8, `@fluentui/react-components` v9, `vis-network` for graph canvas, hosted on Azure Static Web Apps. Content fetched from GitHub API at runtime.
 
+Two TypeScript versions are installed on purpose. `@typescript/native` is TypeScript 7 and provides the `tsc` command. `typescript` is TypeScript 6, which `typescript-eslint` and `tests/workspace-boundary.test.ts` still need. Both packages include a `tsc`, and npm picks one by package name, so keep the name `@typescript/native`.
+
 ## Critical Rules
 
 ### No Pixels for Sizing
@@ -12,7 +14,7 @@ React 19 + TypeScript + Vite 8, `@fluentui/react-components` v9, `vis-network` f
 
 ### Cache Versioning
 
-**Bump `CACHE_VERSION` in `src/api/github.ts` whenever you change:**
+**Bump `CACHE_VERSION` in `packages/template-atlas/src/api/github.ts` whenever you change:**
 - The shape or encoding of cached data (issues, README, tree)
 - localStorage key names or value formats (e.g. sidebar width units)
 - Content parsing logic that changes what nodes/edges are produced
@@ -41,7 +43,7 @@ The `$RefreshReg$ is not defined` error always means stale cache.
 
 ### Thin Template, Fat Engine
 
-The core data-pipeline / graph-domain **implementation** — manifest generation, catalogue building, content derivation/enrichment, and graph validation/assessment — lives upstream in **`@anokye-labs/kbexplorer-engine`** and is invoked through the **`kbx`** CLI (`@anokye-labs/kbx`) — see `npm run prebuild` / `validate` / `validate:drift` / `assess` / `derive` / `compare` in `package.json`. This repo does not reimplement any of that logic; `src/engine/*` holds only **thin adapters/shims** over the engine package — loaders (`local-loader.ts`, `remote-loader.ts`), provider wiring, and demo/type registration — not the underlying algorithms. `scripts/` holds only presentation, build, and test tooling: icon manifest generation, the Vite build wrapper, visual-regression capture/audit/verify, the runtime-graph black-box audit, and dev/test harnesses (DTU exploration, smoke tests, probes). If a task looks like it needs new graph/catalogue/manifest logic (not just wiring), it belongs upstream in the engine, not here.
+The core data-pipeline / graph-domain **implementation** — manifest generation, catalogue building, content derivation/enrichment, and graph validation/assessment — lives upstream in **`@anokye-labs/kbexplorer-engine`** and is invoked through the **`kbx`** CLI (`@anokye-labs/kbx`) — see `npm run prebuild` / `validate` / `validate:drift` / `assess` / `derive` / `compare` in `package.json`. This repo does not reimplement any of that logic; `packages/template-atlas/src/engine/*` holds only **thin adapters/shims** over the engine package — loaders (`local-loader.ts`, `remote-loader.ts`), provider wiring, and demo/type registration — not the underlying algorithms. `scripts/` holds only presentation, build, and test tooling: icon manifest generation, the Vite build wrapper, visual-regression capture/audit/verify, the runtime-graph black-box audit, and dev/test harnesses (DTU exploration, smoke tests, probes). If a task looks like it needs new graph/catalogue/manifest logic (not just wiring), it belongs upstream in the engine, not here.
 
 ### Single Canvas Principle
 
@@ -58,7 +60,7 @@ The HUD minimap uses one `<canvas ref={canvasRef}>` per dock orientation (vertic
 
 ### Themes
 
-Three **built-in base modes** ship in code and are applied via `FluentProvider` (see `BUILTIN_MODES` / `BUILTIN_THEME_MAP` in `src/hooks/useTheme.ts`): dark (`webDarkTheme`), light (`webLightTheme`), and sepia (custom `createLightTheme` with an amber brand ramp). The names `dark`/`light`/`sepia` are reserved.
+Three **built-in base modes** ship in code and are applied via `FluentProvider` (see `BUILTIN_MODES` / `BUILTIN_THEME_MAP` in `packages/template-atlas/src/hooks/useTheme.ts`): dark (`webDarkTheme`), light (`webLightTheme`), and sepia (custom `createLightTheme` with an amber brand ramp). The names `dark`/`light`/`sepia` are reserved.
 
 On top of those, the self-repo's content config adds **named theme variants** (features F2 / F5) that derive from a `base` (dark/light) plus a `brand` seed and/or explicit `tokens`, and join the `t`-key cycle (`modesForMap` lists built-ins first, then named themes):
 - `ocean` (plus `rose`, `midnight`) — declared inline in `content/config.yaml` under `theme.themes`. `ocean` is then field-merged by the external file below (demonstrating F5 override precedence).
@@ -70,14 +72,14 @@ Because these named themes are part of the shipped config, the review / visual-r
 
 The required `test` check (`.github/workflows/github-pages.yml`) gates every PR. Before pushing, all of these must pass:
 
-- `npx kbx manifest` (generates `src/generated/repo-manifest.json`, needed by typecheck)
+- `npx kbx manifest` (generates the root `src/generated/repo-manifest.json`, copied into `packages/template-atlas/src/generated/` for builds)
 - `npx tsc -b`
 - `npm run lint`
 - `npm run coverage` (unit tests with enforced thresholds)
 - `npm run build`
 - `npx playwright test --project=chromium`
 
-Coverage floors live in `vitest.config.ts`: statements 45, branches 39, functions 39, lines 46, over `src/` and `packages/*/src/`. `src/theme/color.ts`, `src/landing/resolveLanding.ts`, `src/representation/registry.ts` and `src/engine/providers/rich-markdown/shims/path.ts` are held at 100%.
+Coverage floors live in `vitest.config.ts`: statements 45, branches 39, functions 39, lines 46, over `packages/*/src/`. `packages/template-atlas/src/theme/color.ts`, `packages/template-atlas/src/landing/resolveLanding.ts`, `packages/template-atlas/src/representation/registry.ts` and `packages/template-atlas/src/engine/providers/rich-markdown/shims/path.ts` are held at 100%.
 
 - Never lower a threshold. Raise it when coverage rises.
 - No coverage-ignore comments.

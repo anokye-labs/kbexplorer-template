@@ -101,7 +101,7 @@ The [build scripts](build-scripts) run TypeScript type-checking (`tsc -b`) befor
 npm run build
 ```
 
-Output is written to `dist/`.
+The repository-root build writes the CLI-compatible app bundle to `dist/`. Building the Atlas workspace directly writes to `packages/template-atlas/dist/`.
 
 ### Lint
 
@@ -252,30 +252,30 @@ Connections create edges between nodes. In repo-aware mode, the [content pipelin
 Install the CLI tool and run [init](init-script):
 
 ```bash
-npx @anokye-labs/kbexplorer init
+npx kbx init
 ```
 
-This adds `.kbexplorer/` as a submodule, installs agents and skills to `.github/agents/` and `.github/skills/`, runs an interactive [config wizard](init-script), and sets up npm scripts.
+This adds `.kbx/` as a submodule, installs agents and skills to `.github/agents/` and `.github/skills/`, runs an interactive [config wizard](init-script), and sets up npm scripts.
 
 ### CLI Commands
 
 ```bash
-npx @anokye-labs/kbexplorer init        # Setup: submodule + agents + skills + config
-npx @anokye-labs/kbexplorer generate    # Generate content from code analysis
-npx @anokye-labs/kbexplorer dev         # Start dev server (local mode)
-npx @anokye-labs/kbexplorer build       # Production build
-npx @anokye-labs/kbexplorer manifest    # Regenerate repo manifest
-npx @anokye-labs/kbexplorer update      # Pull latest template + refresh agents/skills
+npx kbx init        # Setup: submodule + agents + skills + config
+npx kbx generate    # Generate content from code analysis
+npx kbx dev         # Start dev server (local mode)
+npx kbx build       # Production build
+npx kbx manifest    # Regenerate repo manifest
+npx kbx update      # Pull latest template + refresh agents/skills
 ```
 
 The `manifest` command runs the [manifest generator](manifest-generator) to pre-build a snapshot of the repo's content, issues, and file tree for [local mode](local-loader). The `generate` command uses the [catalogue transformer](catalogue-transformer) to convert AI-generated analysis into authored content nodes.
 
-Or install locally: `npm install -D @anokye-labs/kbexplorer`
+Or install locally: `npm install -D @anokye-labs/kbx`
 
 ### Updating
 
 ```bash
-npx @anokye-labs/kbexplorer update
+npx kbx update
 ```
 
 For more details, see the [CLI documentation](https://github.com/anokye-labs/kbexplorer-cli).
@@ -303,12 +303,12 @@ The GitHub Actions workflow (`.github/workflows/azure-static-web-apps.yml`) trig
 
 ## Architecture
 
-**The core data-pipeline / graph-domain implementation lives upstream, not in this repo.** Manifest generation, catalogue building, content derivation/enrichment, and graph validation/assessment are implemented in [`@anokye-labs/kbexplorer-engine`](https://github.com/anokye-labs/kbexplorer-engine) and invoked through the [`kbx`](https://github.com/anokye-labs/kbexplorer-cli) CLI (package `@anokye-labs/kbx`) — see the `prebuild`, `validate`, `validate:drift`, `assess`, `derive`, and `compare` scripts in `package.json`. This repo keeps only **thin adapters/shims** over the engine package under `src/engine/*` (loaders, provider wiring, demo/type registration) plus the UI itself; `scripts/` holds only presentation, build, and test tooling (icon manifest, Vite build wrapper, visual-regression capture/audit/verify, runtime-graph black-box audit, dev/test harnesses) — never graph/catalogue logic.
+**The core data-pipeline / graph-domain implementation lives upstream, not in this repo.** Manifest generation, catalogue building, content derivation/enrichment, and graph validation/assessment are implemented in [`@anokye-labs/kbexplorer-engine`](https://github.com/anokye-labs/kbexplorer-engine) and invoked through the [`kbx`](https://github.com/anokye-labs/kbexplorer-cli) CLI (package `@anokye-labs/kbx`) — see the `prebuild`, `validate`, `validate:drift`, `assess`, `derive`, and `compare` scripts in `package.json`. The baseline UI lives in `packages/template-atlas/`; its `src/engine/*` files remain only **thin adapters/shims** over the Engine package (loaders, provider wiring, demo/type registration). `scripts/` holds presentation, build, and test tooling — never graph/catalogue logic.
 
 The [application shell](app-shell) boots the UI and sets up routing. The [KB loader](kb-loader) hook fetches content — either from the [GitHub API client](github-api) at runtime or from a pre-built [manifest](manifest-generator) in [local mode](local-loader).
 
 ```
-src/
+packages/template-atlas/src/
 ├── api/          GitHub API client with localStorage caching
 ├── engine/       Thin adapters/loaders over @anokye-labs/kbexplorer-engine
 ├── components/   HUD, NodeVisual, LoadingScreen, ErrorScreen
@@ -320,12 +320,12 @@ src/
 packages/
 ├── view-kit/             Published presentation primitives
 ├── template-contracts/   Shared template descriptor + boundary policy contract
-├── template-atlas/       Repository Atlas template workspace (`/atlas`)
+├── template-atlas/       Repository Atlas baseline app, assets, and tests
 ├── template-brief/       Execution Briefing template workspace (`/brief`)
 └── template-field-guide/ Guided Field Guide template workspace (`/field-guide`)
 ```
 
-The three template workspaces are independently buildable/testable and must stay presentation-only: no imports from `src/engine/*`, no sibling-template `src/*` coupling, and no DOM assumptions inside shared contracts.
+The three workspaces are independently buildable/testable and must stay presentation-only: no imports from another template's source, no copied Engine domain logic, and no DOM assumptions inside shared contracts. Atlas consumes the published KBX contracts documented in [`packages/template-atlas/README.md`](packages/template-atlas/README.md); its host content and content model remain at the repository root to preserve current runtime paths.
 
 **Data flow:** The [KB loader](kb-loader) fetches content via the [GitHub API client](github-api) with [localStorage caching](cache-system) → the [content pipeline](content-pipeline) normalizes it into `KBNode[]` using the [type system](type-system) → the [graph engine](graph-engine) computes [typed edges](spec-typed-edges), clusters, and related nodes → the [overview grid](overview-view), [constellation graph](graph-network), and [reading view](reading-view) render the `KBGraph`.
 
@@ -365,9 +365,12 @@ The [link assessment](spec-link-assessment) tool already provides graph health a
 Releases are cut as immutable git tags (`vX.Y.Z`) with matching GitHub Releases.
 Host repos that vendor this template should **pin to a tag**, not track `main`.
 
+- **[docs/template-authoring.md](docs/template-authoring.md)** — public
+  presentation boundary, clean-room fourth-template scaffold, compatibility,
+  release, and independent rollback guidance.
 - **[CHANGELOG.md](CHANGELOG.md)** — notable changes per release.
 - **[docs/compatibility.md](docs/compatibility.md)** — template ↔ kbexplorer CLI
-  compatibility matrix and the pinning contract (`kbexplorer doctor` treats a
+  compatibility matrix and the pinning contract (`kbx doctor` treats a
   tag-pinned install as satisfied).
 
 ## License

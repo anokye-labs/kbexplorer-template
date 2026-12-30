@@ -1,6 +1,60 @@
 title: "kbexplorer"
 subtitle: "Interactive Knowledge Base Explorer"
 
+pathMappings:
+  # Classify each top-level src entry explicitly: map relocated entries here,
+  # or list Atlas-native entries in intentionallyUnmapped in
+  # tests/atlas-path-mapping.test.ts. template.ts keeps its original ID.
+  # Descendants inherit their mapped directory's identity. Review new files
+  # there; to preserve an Atlas-native ID, split the mapping into narrower
+  # mappings while retaining the existing relocated IDs. The guard checks
+  # top-level coverage, not the intent of broad mappings or individual
+  # descendants; those still require review.
+  - from: packages/template-atlas/src/api
+    to: src/api
+  - from: packages/template-atlas/src/App.tsx
+    to: src/App.tsx
+  - from: packages/template-atlas/src/canvas
+    to: src/canvas
+  - from: packages/template-atlas/src/canvas.tsx
+    to: src/canvas.tsx
+  - from: packages/template-atlas/src/components
+    to: src/components
+  - from: packages/template-atlas/src/engine
+    to: src/engine
+  - from: packages/template-atlas/src/generated
+    to: src/generated
+  - from: packages/template-atlas/src/hooks
+    to: src/hooks
+  - from: packages/template-atlas/src/index.css
+    to: src/index.css
+  - from: packages/template-atlas/src/knowledge-base.ts
+    to: src/knowledge-base.ts
+  - from: packages/template-atlas/src/landing
+    to: src/landing
+  - from: packages/template-atlas/src/main.tsx
+    to: src/main.tsx
+  - from: packages/template-atlas/src/representation
+    to: src/representation
+  - from: packages/template-atlas/src/search
+    to: src/search
+  - from: packages/template-atlas/src/styles
+    to: src/styles
+  - from: packages/template-atlas/src/theme
+    to: src/theme
+  - from: packages/template-atlas/src/types
+    to: src/types
+  - from: packages/template-atlas/src/views
+    to: src/views
+  - from: packages/template-atlas/src/vite-env.d.ts
+    to: src/vite-env.d.ts
+  - from: packages/template-atlas/public
+    to: public
+  - from: packages/template-atlas/canvas.html
+    to: canvas.html
+  - from: packages/template-atlas/index.html
+    to: index.html
+
 structuredContent:
   # Repo-relative directory for schema-driven descriptors. Defaults to
   # content-model/ when unset; host repos can point this at another path.

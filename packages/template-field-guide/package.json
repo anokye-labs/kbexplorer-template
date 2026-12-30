@@ -6,19 +6,26 @@
   "scripts": {
     "build": "tsc --project tsconfig.json --noEmit && vite build --config vite.config.ts",
     "dev": "vite --config vite.config.ts",
-    "test": "vitest run --config vitest.config.ts"
+    "test": "vitest run --config vitest.config.ts",
+    "preview": "vite preview --config vite.config.ts",
+    "test:e2e": "npm run build -- --mode test && playwright test --config playwright.config.ts",
+    "test:e2e:scenarios": "npm run build -- --mode test && node ./scripts/test-e2e-scenarios.mjs"
   },
   "dependencies": {
+    "@anokye-labs/kbexplorer-core": "^0.6.0",
+    "@anokye-labs/kbexplorer-engine": "^0.2.5",
     "@anokye-labs/kbexplorer-template-contracts": "*",
     "react": "^19.2.5",
     "react-dom": "^19.2.5"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.61.1",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.3",
     "typescript": "~6.0.2",
-    "vite": "^8.0.5",
-    "vitest": "^5.0.1"
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   }
 }

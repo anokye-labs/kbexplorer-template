@@ -7,7 +7,7 @@ derived: true
 connections: []
 ---
 
-The loading and error screens (`src/components/LoadingScreen.tsx`) provide feedback during the [KB loader](kb-loader)'s async startup phase. These are the first things users see when opening kbexplorer, so they set the visual tone for the entire experience.
+The loading and error screens (`packages/template-atlas/src/components/LoadingScreen.tsx`) provide feedback during the [KB loader](kb-loader)'s async startup phase. These are the first things users see when opening kbexplorer, so they set the visual tone for the entire experience.
 
 ## Loading State
 

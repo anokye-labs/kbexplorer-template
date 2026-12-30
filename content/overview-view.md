@@ -7,7 +7,7 @@ derived: true
 connections: []
 ---
 
-The overview view (`src/views/OverviewView.tsx`) is the landing page of kbexplorer — a card grid that groups all knowledge nodes by cluster, giving users an instant map of the entire system. It was introduced in [PR #5](https://github.com/anokye-labs/kbexplorer-template/pull/5) and refreshed with Fluent 2 components in [PR #21](https://github.com/anokye-labs/kbexplorer-template/pull/21).
+The overview view (`packages/template-atlas/src/views/OverviewView.tsx`) is the landing page of kbexplorer — a card grid that groups all knowledge nodes by cluster, giving users an instant map of the entire system. It was introduced in [PR #5](https://github.com/anokye-labs/kbexplorer-template/pull/5) and refreshed with Fluent 2 components in [PR #21](https://github.com/anokye-labs/kbexplorer-template/pull/21).
 
 ## Layout
 

@@ -7,7 +7,7 @@ derived: true
 connections: []
 ---
 
-The visual system (`src/styles/visuals.css`) coordinates how nodes appear across seven rendering surfaces. It was one of the four core modules built in [PR #4](https://github.com/anokye-labs/kbexplorer-template/pull/4) and refreshed with Fluent 2 in [PR #21](https://github.com/anokye-labs/kbexplorer-template/pull/21). The visual identity issue ([#9](https://github.com/anokye-labs/kbexplorer-template/issues/9)) defined the original 4-modes × 7-surfaces matrix.
+The visual system (`packages/template-atlas/src/styles/visuals.css`) coordinates how nodes appear across seven rendering surfaces. It was one of the four core modules built in [PR #4](https://github.com/anokye-labs/kbexplorer-template/pull/4) and refreshed with Fluent 2 in [PR #21](https://github.com/anokye-labs/kbexplorer-template/pull/21). The visual identity issue ([#9](https://github.com/anokye-labs/kbexplorer-template/issues/9)) defined the original 4-modes × 7-surfaces matrix.
 
 ## Seven Surfaces
 

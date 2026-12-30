@@ -20,7 +20,7 @@ import YAML from 'yaml';
 
 const manifestPath = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  '../src/generated/repo-manifest.json',
+  '../packages/template-atlas/src/generated/repo-manifest.json',
 );
 
 type LandingConfig = {

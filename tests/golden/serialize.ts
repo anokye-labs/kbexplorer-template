@@ -14,7 +14,7 @@
  *   (the ranking is semantically meaningful and already deterministic).
  * - Output ends with a trailing newline so the file is POSIX-clean.
  */
-import type { KBGraph, KBNode, KBEdge, Cluster } from '../../src/types';
+import type { KBGraph, KBNode, KBEdge, Cluster } from '../../packages/template-atlas/src/types';
 
 /** Recursively sort object keys; arrays keep their element order. */
 function canonicalize(value: unknown): unknown {

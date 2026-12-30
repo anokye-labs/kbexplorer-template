@@ -7,7 +7,11 @@ export default defineConfig({
   //  - e2e/gitea/**     — live Podman Gitea + .dtu/state.json (playwright.gitea.config.ts)
   //  - e2e/full-loop/** — its globalSetup writes .dtu/full-loop-state.json and
   //                       needs the kbexplorer-cli sibling (playwright.full-loop.config.ts)
-  testIgnore: ['**/e2e/gitea/**', '**/e2e/full-loop/**'],
+  testIgnore: [
+    '**/e2e/gitea/**',
+    '**/e2e/full-loop/**',
+    '**/e2e/templates/**',
+  ],
   fullyParallel: false,
   retries: process.env.CI ? 2 : 0,
   workers: 1,

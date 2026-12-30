@@ -14,6 +14,31 @@ test.describe('Navigation', () => {
     await expect(page.locator('.kb-prose')).toBeVisible({ timeout: 10000 });
   });
 
+  test('relocated source references navigate to legacy file identities', async ({ page }) => {
+    await page.goto('/#/node/theme-system', { timeout: 60000 });
+    const source = page.locator('.kb-prose .kb-file-link').filter({
+      hasText: 'packages/template-atlas/src/hooks/useTheme.ts',
+    });
+    await expect(source).toBeVisible({ timeout: 10000 });
+    await expect(source).toHaveAttribute('href', '#/node/file-src%2Fhooks%2FuseTheme.ts');
+    await source.click();
+    await expect(page).toHaveURL(/file-src%2Fhooks%2FuseTheme\.ts/);
+    await expect(page.getByText('File · packages/template-atlas/src/hooks/useTheme.ts')).toBeVisible();
+  });
+
+  test('the original Atlas template file deep link remains valid', async ({ page }) => {
+    await page.goto('/#/node/file-packages%2Ftemplate-atlas%2Fsrc%2Ftemplate.ts', { timeout: 60000 });
+    await expect(page.getByText('File · packages/template-atlas/src/template.ts')).toBeVisible({ timeout: 10000 });
+  });
+
+  for (const name of ['App.tsx', 'main.tsx']) {
+    test(`the original Atlas ${name} deep link redirects to its relocated identity`, async ({ page }) => {
+      await page.goto(`/#/node/${encodeURIComponent(`file-packages/template-atlas/src/${name}`)}?source=bookmark`, { timeout: 60000 });
+      await expect(page).toHaveURL(new RegExp(`file-src%2F${name.replace('.', '\\.')}\\?source=bookmark`), { timeout: 10000 });
+      await expect(page.getByText(`File · packages/template-atlas/src/${name}`)).toBeVisible();
+    });
+  }
+
   test('browser back button works', async ({ page }) => {
     await page.goto('/#/node/readme', { timeout: 60000 });
     await page.waitForSelector('.kb-prose', { timeout: 10000 });

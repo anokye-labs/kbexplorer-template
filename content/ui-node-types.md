@@ -30,7 +30,7 @@ connections:
     description: Icon gallery display mode
 ---
 
-Every node in kbexplorer comes from a **provider** — a system of record that feeds data into the knowledge graph. Each node carries a `source` (a [`NodeSource`](type-system) value) and a `display` mode; together they decide the badge shown beside the title and which view renders the body. The two types take different approaches to extensibility in `src/types/index.ts`: `DisplayMode` is an **open** union (`KnownDisplayMode | (string & {})`), so a brand-new display mode needs no core edit, while `NodeSource` is a **closed** discriminated union — but it carries a generic `structured` variant that acts as the escape hatch for new typed nodes, so they rarely need a new variant either.
+Every node in kbexplorer comes from a **provider** — a system of record that feeds data into the knowledge graph. Each node carries a `source` (a [`NodeSource`](type-system) value) and a `display` mode; together they decide the badge shown beside the title and which view renders the body. The two types take different approaches to extensibility in `packages/template-atlas/src/types/index.ts`: `DisplayMode` is an **open** union (`KnownDisplayMode | (string & {})`), so a brand-new display mode needs no core edit, while `NodeSource` is a **closed** discriminated union — but it carries a generic `structured` variant that acts as the escape hatch for new typed nodes, so they rarely need a new variant either.
 
 ## Source badges at a glance
 
@@ -45,7 +45,7 @@ The badge next to a node's title is driven by `NodeSource.type`:
 | External article | `external` | Wikipedia & friends |
 | Typed entity | `structured` | [content model](content-model-ingestion) + [structural](structural-nodes) |
 
-The full union also covers `commit`, `readme`, `section`, `derived`, `branch`, `workflow`, and `repository` — see `src/types/index.ts`.
+The full union also covers `commit`, `readme`, `section`, `derived`, `branch`, `workflow`, and `repository` — see `packages/template-atlas/src/types/index.ts`.
 
 ## GitHub issues
 
@@ -79,7 +79,7 @@ Most "new" node types never add a bespoke `NodeSource` variant. Instead they reu
 
 ### How a viewer is resolved
 
-`src/views/ReadingView.tsx` switches on `display`; its `case 'entity'` calls `resolveViewer(node)` from `src/views/viewers/registry.ts`. The registry is a `Map<string, ViewerComponent>` keyed by `entityType` / JSON-LD `@type`, with these rules:
+`packages/template-atlas/src/views/ReadingView.tsx` switches on `display`; its `case 'entity'` calls `resolveViewer(node)` from `packages/template-atlas/src/views/viewers/registry.ts`. The registry is a `Map<string, ViewerComponent>` keyed by `entityType` / JSON-LD `@type`, with these rules:
 
 - **Resolution precedence** — `node.entityType` first, then JSON-LD `@type` (when `@type` is an array each entry is tried in order), then the [`GenericStructuredView`](node-renderer) fallback, so coverage is never zero.
 - **Case-insensitive keys** — `registerViewer('Skill', …)` and a `@type` of `skill` resolve to the same entry.

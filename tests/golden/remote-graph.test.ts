@@ -23,7 +23,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import type { SourceConfig } from '../../src/types';
+import type { SourceConfig } from '../../packages/template-atlas/src/types';
 import { installRemoteApiFetchMock, installInMemoryLocalStorage, type RemoteApiFixture } from './remote-api-fetch-mock';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -49,7 +49,7 @@ describe('golden: remote-mode KBGraph (hermetic, recorded fixtures)', () => {
   });
 
   it('serializes byte-for-byte identical to the committed golden fixture', async () => {
-    const { loadRemoteKnowledgeBase } = await import('../../src/engine/remote-loader');
+    const { loadRemoteKnowledgeBase } = await import('../../packages/template-atlas/src/engine/remote-loader');
     const { normalizeGoldenText, serializeGraph } = await import('./serialize');
     const { graph } = await loadRemoteKnowledgeBase(fixture.source, 'standard');
     const serialized = serializeGraph(graph);
@@ -61,7 +61,7 @@ describe('golden: remote-mode KBGraph (hermetic, recorded fixtures)', () => {
   });
 
   it('ingests configured structured content in remote mode', async () => {
-    const { loadRemoteKnowledgeBase } = await import('../../src/engine/remote-loader');
+    const { loadRemoteKnowledgeBase } = await import('../../packages/template-atlas/src/engine/remote-loader');
     const { graph } = await loadRemoteKnowledgeBase(fixture.source, 'standard');
     const structured = graph.nodes.filter(node => node.provider === 'content-model');
     expect(structured.length).toBeGreaterThan(0);
@@ -73,7 +73,7 @@ describe('golden: remote-mode KBGraph (hermetic, recorded fixtures)', () => {
   });
 
   it('is hermetic: every network fetch is served from a recording', async () => {
-    const { loadRemoteKnowledgeBase } = await import('../../src/engine/remote-loader');
+    const { loadRemoteKnowledgeBase } = await import('../../packages/template-atlas/src/engine/remote-loader');
     await loadRemoteKnowledgeBase(fixture.source, 'standard');
     // The mock throws on any unrecorded URL, so reaching here means no real
     // network was attempted. Every call must target either the fixture's

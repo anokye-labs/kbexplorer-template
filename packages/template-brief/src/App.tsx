@@ -241,7 +241,7 @@ export function App({
           <div className="intro-copy">
             <p className="eyebrow"><span className="eyebrow-rule" /> Executive readout <span className="eyebrow-divider">/</span> current signals</p>
             <h1 id="page-title">{templateDescriptor.title}<span className="title-period">.</span></h1>
-            <p className="intro-summary">A clear line from current work to the evidence behind it. Start with the surfaced item, then follow its record.</p>
+            <p className="intro-summary">{templateDescriptor.summary}</p>
             <a className="intro-link" href="#signals">Read the priority stream <span aria-hidden="true">↓</span></a>
           </div>
 

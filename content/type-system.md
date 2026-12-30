@@ -7,7 +7,7 @@ derived: true
 connections: []
 ---
 
-The type system (`src/types/index.ts`) is the shared vocabulary of kbexplorer. Every module imports its data shapes from here — node definitions, edge semantics, cluster membership, configuration schema. Changing a type here ripples through the [graph engine](graph-engine), the [parser](parser), the [identity system](identity), and all three views.
+The type system (`packages/template-atlas/src/types/index.ts`) is the shared vocabulary of kbexplorer. Every module imports its data shapes from here — node definitions, edge semantics, cluster membership, configuration schema. Changing a type here ripples through the [graph engine](graph-engine), the [parser](parser), the [identity system](identity), and all three views.
 
 ## Core Types
 

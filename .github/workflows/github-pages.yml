@@ -30,10 +30,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        workspace:
-          - '@anokye-labs/kbexplorer-template-atlas'
-          - '@anokye-labs/kbexplorer-template-brief'
-          - '@anokye-labs/kbexplorer-template-field-guide'
+        include:
+          - template: atlas
+            workspace: '@anokye-labs/kbexplorer-template-atlas'
+          - template: brief
+            workspace: '@anokye-labs/kbexplorer-template-brief'
+          - template: field-guide
+            workspace: '@anokye-labs/kbexplorer-template-field-guide'
     steps:
       - uses: actions/checkout@v7
 
@@ -46,10 +49,34 @@ jobs:
 
       - name: Build and test template workspace
         run: |
+          npm run validate:cross-template-contract -- --template "${{ matrix.workspace }}"
+          npm run test:cross-template-contract
           npm run test --workspace "${{ matrix.workspace }}"
           npm run build --workspace "${{ matrix.workspace }}"
+        env:
+          TEMPLATE_MATRIX_TARGET: ${{ matrix.workspace }}
 
-  test:
+      - name: Install Playwright browser engines
+        run: npx playwright install --with-deps chromium firefox webkit
+
+      - name: Run isolated template browser gate
+        run: npm run test:e2e --workspace "${{ matrix.workspace }}" -- --reporter=list,html
+
+      - name: Run Field Guide recovery scenarios
+        if: matrix.template == 'field-guide'
+        run: npm run test:e2e:scenarios --workspace "${{ matrix.workspace }}"
+
+      - name: Upload template Playwright report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: playwright-template-${{ matrix.template }}
+          path: |
+            packages/*/test-results/
+            packages/*/playwright-report/
+          retention-days: 14
+
+  template-browser-contract:
     needs: template-matrix
     runs-on: ubuntu-latest
     steps:
@@ -62,17 +89,46 @@ jobs:
 
       - run: npm ci
 
-      # Generate manifest BEFORE typecheck: src/engine/local-loader.ts statically
-      # imports the generated src/generated/repo-manifest.json, which is gitignored
-      # and absent on a clean checkout. `npm run build`'s `tsc -b` only "worked"
-      # locally because npm's implicit `prebuild` hook (also `kbx manifest`)
-      # ran first; this workflow invokes `tsc -b` directly, which has no such hook,
-      # so a fresh checkout failed `tsc -b` with TS2307 even though #448/#449
-      # both looked green with a stale local artifact on disk. `--augment` runs
-      # the hybrid mode: a deterministic local FS build (config/theme/content)
-      # augmented with live GitHub API data (authenticated via GH_TOKEN) for
-      # repoMetadata + work data — required for the repo-meta and structural
-      # (.github discovery) nodes the E2E suite asserts.
+      - name: Install Playwright browser engines
+        run: npx playwright install --with-deps chromium firefox webkit
+
+      - name: Run shared template browser contract
+        run: npm run test:e2e:templates:shared -- --reporter=list,html
+        env:
+          # Atlas reads the repository manifest instead of the live GitHub API.
+          VITE_KB_LOCAL: 'true'
+
+      - name: Upload shared template Playwright report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: playwright-template-browser-contract
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
+  test:
+    needs: [template-matrix, template-browser-contract]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.12.0
+          cache: npm
+
+      - run: npm ci
+
+      # Generate the root manifest before typecheck/build: it is gitignored, and
+      # direct `tsc -b` has no `prebuild` hook (#448/#449). kbx writes
+      # src/generated/repo-manifest.json, and Atlas's Vite adapter copies it into
+      # the workspace before bundling. `--augment` runs the hybrid mode: a
+      # deterministic local FS build (config/theme/content) augmented with live
+      # GitHub API data (authenticated via GH_TOKEN) for repo metadata and work
+      # data — required for the repo-meta and structural (.github discovery)
+      # nodes the E2E suite asserts.
       - name: Generate manifest
         run: npx kbx manifest --augment anokye-labs/kbexplorer-template
         env:
@@ -107,6 +163,7 @@ jobs:
         env:
           VITE_KB_LOCAL: 'true'
           VITE_KB_SKIP_REGEN: '1'
+          VITE_GH_API_BASE: http://localhost:3456
           GH_TOKEN: ${{ github.token }}
 
       # Tier 3: E2E tests

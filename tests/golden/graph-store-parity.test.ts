@@ -9,17 +9,17 @@ import type {
   GraphStoreInvalidation,
   GraphStoreWrite,
   ProviderResult,
-} from '../../src/types';
+} from '../../packages/template-atlas/src/types';
 import {
   buildConfigFromManifest,
   buildKnowledgeBaseFromManifest,
   type RepoManifest,
-} from '../../src/engine/local-loader';
-import { registerProviders } from '../../src/engine/loader';
+} from '../../packages/template-atlas/src/engine/local-loader';
+import { registerProviders } from '../../packages/template-atlas/src/engine/loader';
 import { ManifestSource } from '@anokye-labs/kbexplorer-engine/sources';
-import { formatGraphStoreCacheKey } from '../../src/types';
-import { buildProviderResultCacheKey } from '../../src/engine/store/fingerprint';
-import { orchestrateWithProviderResultStore } from '../../src/engine/store/store-orchestrator';
+import { formatGraphStoreCacheKey } from '../../packages/template-atlas/src/types';
+import { buildProviderResultCacheKey } from '../../packages/template-atlas/src/engine/store/fingerprint';
+import { orchestrateWithProviderResultStore } from '../../packages/template-atlas/src/engine/store/store-orchestrator';
 import { ProviderRegistry } from '@anokye-labs/kbexplorer-engine';
 import { serializeGraph } from './serialize';
 import { installWikipediaFetchMock } from './wikipedia-mock';

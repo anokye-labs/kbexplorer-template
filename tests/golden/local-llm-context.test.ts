@@ -15,8 +15,8 @@ import {
   buildConfigFromManifest,
   buildKnowledgeBaseFromManifest,
   type RepoManifest,
-} from '../../src/engine/local-loader';
-import { renderLlmContext } from '../../src/representation/targets/llm-context';
+} from '../../packages/template-atlas/src/engine/local-loader';
+import { renderLlmContext } from '../../packages/template-atlas/src/representation/targets/llm-context';
 import { installWikipediaFetchMock } from './wikipedia-mock';
 import { normalizeGoldenText } from './serialize';
 

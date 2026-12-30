@@ -76,7 +76,7 @@ npm test
 ```
 
 **Template test files** (selected by `vitest.config.ts` include globs):
-- `src/**/__tests__/**/*.test.ts` — engine, providers, theming, hooks, API,
+- `packages/template-atlas/src/**/__tests__/**/*.test.ts` — engine, providers, theming, hooks, API,
   search, types, content-model, viewers (~44 test files)
 - `scripts/**/__tests__/**/*.test.js` — manifest generation, twin-fixture
   validation
@@ -110,7 +110,9 @@ static twin.
 **Twin used:** `twins/github/` — canned JSON fixtures served by
 `twins/github/server.js` on port 3456. The twin is started automatically by
 `playwright.config.ts`'s `webServer` array alongside `vite preview` on port
-4173.
+4173. The CI app bundle sets `VITE_GH_API_BASE=http://localhost:3456` so
+browser requests use the twin rather than the live GitHub API; local bundles
+used by Playwright need the same build-time setting.
 
 **Where it runs:** PR gate (inside `github-pages.yml` `test` job) and every
 push to `main`.
@@ -263,10 +265,31 @@ baseline images stored in `review/baselines/`. Uses `pixelmatch` (tolerance
 0.1 per channel, fail gate: > 0.5% differing pixels) so minor anti-aliasing
 variance between environments is tolerated while real layout shifts fail.
 
-**Twin used:** None at test time. The app is built in local mode
-(`VITE_KB_LOCAL=true`) from a generated manifest and served via `vite preview`
-on port 4173. The capture script (`scripts/capture-review.mjs`) boots its own
-Playwright/Chromium session.
+**Twin used:** The static GitHub twin provides fixture data when generating the
+manifest. The app is built in local mode (`VITE_KB_LOCAL=true`) and served via
+`vite preview` on port 4173. The capture script (`scripts/capture-review.mjs`)
+boots its own Playwright/Chromium session.
+
+**Property audit (`npm run audit:visual`):** A separate Playwright audit checks
+rendered graph properties. It uses the pinned repository fixture and static
+GitHub twin by default, with `content/` read live. Pass `--worktree` to use the
+current checkout with the static twin, or `--live-github` to opt into live
+GitHub augmentation. In `--worktree` mode, the content path follows the CLI
+resolution order: `VITE_KB_PATH`, `.env.kbx`, then `content/`. Pinned fixture
+captures always use `content/`. If the selected worktree directory is absent,
+the audit scans root-level Markdown, matching the CLI's fallback.
+Explicit source flags cannot be combined with `--skip-build` or `--base-url`,
+because those options audit an existing build instead of regenerating a manifest.
+
+The capture and property audit replay recorded Wikipedia summary API responses
+and the Pages badge. Summary URLs are canonicalized on loading; invalid keys
+and keys that normalize to the same URL are rejected. Other Wikipedia resources,
+including images, are not replayed and may require network access. To add a missing summary without
+replacing existing recordings, run
+`node tests/golden/fixtures/record-wikipedia.mjs <summary-url>`; running it
+without URLs replaces the recording from the default content configuration.
+Refresh the pinned repository inputs intentionally with
+`node scripts/vr-manifest.mjs --refresh-repo-fixture[=<git-ref>]`.
 
 **Where it runs:** Nightly at **05:15 UTC** (`visual-regression.yml` schedule)
 and on-demand via `workflow_dispatch`. Never on the PR gate.
@@ -274,21 +297,15 @@ and on-demand via `workflow_dispatch`. Never on the PR gate.
 **How to run locally:**
 
 ```bash
-npm run capture:review          # build + capture all surfaces
-npm run verify:visual           # diff captures vs review/baselines/
-
-# Skip the build if dist/ is current:
-npm run capture:review -- --skip-build
+npm run capture:review
 npm run verify:visual
 
-# Promote captures to new baselines (after an intentional design change):
-npm run capture:review -- --update-baselines
-git add review/baselines
-git commit -m "chore(review): update visual baselines"
-
-# Convenience alias (same as --update-baselines):
-npm run update:baselines
+# Skip the build only when the repository-root dist/ has the current fixture inputs:
+npm run capture:review -- --skip-build
 ```
+
+For intentional baseline updates, dispatch the Visual Regression workflow with
+`update_baselines=true`, then download, review, and commit its baseline artifact.
 
 **Artifacts** (uploaded by `visual-regression.yml`):
 - `review-screenshots-<run>` — fresh captures

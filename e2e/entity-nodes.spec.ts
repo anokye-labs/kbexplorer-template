@@ -67,4 +67,19 @@ test.describe('Entity nodes (open node-type foundation)', () => {
     const appErrors = errors.filter(e => !e.includes('403') && !e.includes('rate limit'));
     expect(appErrors).toHaveLength(0);
   });
+
+  test('invalidates pull-request cache from before the Engine upgrade', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('kbe:version', '42');
+      localStorage.setItem('kbe:prs:stale-engine-format', 'old');
+      localStorage.setItem('unrelated-setting', 'keep');
+    });
+
+    await page.goto('/?demo=entities#/node/demo-person-ada');
+    await expect(page.locator('.kb-person-view')).toBeVisible();
+    expect(await page.evaluate(() => ({
+      stale: localStorage.getItem('kbe:prs:stale-engine-format'),
+      unrelated: localStorage.getItem('unrelated-setting'),
+    }))).toEqual({ stale: null, unrelated: 'keep' });
+  });
 });

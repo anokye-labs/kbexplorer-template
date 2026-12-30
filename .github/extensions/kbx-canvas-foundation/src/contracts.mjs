@@ -184,6 +184,12 @@ export function applyAction(state, action, payload = {}) {
     case 'set_state': {
       return mergeState(next, payload);
     }
+    case 'replace_state': {
+      return {
+        ...createFoundationState({ ...payload, artifactId: next.artifactId }),
+        revision: nextRevision(next),
+      };
+    }
     case 'append_item': {
       return {
         ...next,
@@ -215,10 +221,24 @@ export function applyAction(state, action, payload = {}) {
   }
 }
 
-export function resolveActionRequest({ stateStore, artifactId, action, payload = {}, defaultTitle = 'KBX Canvas' } = {}) {
+export function validateVariantState(validateState, state) {
+  if (!validateState) return [];
+  const errors = validateState(state);
+  if (!Array.isArray(errors) || errors.some(error => typeof error !== 'string')) {
+    throw new Error('Variant validation must return an array of error strings.');
+  }
+  return errors;
+}
+
+export function resolveActionRequest({ stateStore, artifactId, action, payload = {}, defaultTitle = 'KBX Canvas', validateState } = {}) {
   const actionName = action ?? 'set_state';
   const resolvedArtifactId = getStateKey(artifactId);
-  const current = stateStore.get(resolvedArtifactId) ?? createFoundationState({ artifactId: resolvedArtifactId, title: defaultTitle });
+  const stored = stateStore.get(resolvedArtifactId);
+  if (stored) {
+    const errors = validateVariantState(validateState, stored);
+    if (errors.length) throw new Error(`Invalid variant state: ${errors.join('; ')}`);
+  }
+  const current = stored ?? createFoundationState({ artifactId: resolvedArtifactId, title: defaultTitle });
 
   const rootValidation = validateAgainstSchema(createActionSchema(), { action: actionName, payload });
   if (!rootValidation.valid) {
@@ -233,6 +253,8 @@ export function resolveActionRequest({ stateStore, artifactId, action, payload =
   }
 
   const nextState = applyAction(current, actionName, resolvedPayload);
+  const errors = validateVariantState(validateState, nextState);
+  if (errors.length) return { ok: false, errors };
   stateStore.set(resolvedArtifactId, nextState);
   return { ok: true, state: nextState, artifactId: resolvedArtifactId };
 }
@@ -240,6 +262,7 @@ export function resolveActionRequest({ stateStore, artifactId, action, payload =
 export function getActionInputSchema(actionName) {
   switch (actionName) {
     case 'set_state':
+    case 'replace_state':
       return {
         type: 'object',
         properties: {
@@ -302,7 +325,7 @@ export function createActionSchema() {
     properties: {
       action: {
         type: 'string',
-        enum: ['set_state', 'append_item', 'set_theme', 'append_link'],
+        enum: ['set_state', 'replace_state', 'append_item', 'set_theme', 'append_link'],
       },
       payload: {
         type: 'object',

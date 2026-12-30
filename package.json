@@ -54,30 +54,34 @@
     "test:template:atlas": "npm run test --workspace @anokye-labs/kbexplorer-template-atlas",
     "test:template:brief": "npm run test --workspace @anokye-labs/kbexplorer-template-brief",
     "test:template:field-guide": "npm run test --workspace @anokye-labs/kbexplorer-template-field-guide",
-    "test:templates": "npm run test:template:atlas && npm run test:template:brief && npm run test:template:field-guide"
+    "test:templates": "npm run test:template:atlas && npm run test:template:brief && npm run test:template:field-guide",
+    "test:cross-template-contract": "vitest run --config vitest.config.ts tests/cross-template-contract.test.ts",
+    "validate:cross-template-contract": "node scripts/validate-cross-template-contract.mjs",
+    "test:e2e:templates": "npm run test:e2e --workspace @anokye-labs/kbexplorer-template-atlas && npm run test:e2e --workspace @anokye-labs/kbexplorer-template-brief && npm run test:e2e --workspace @anokye-labs/kbexplorer-template-field-guide",
+    "test:e2e:templates:shared": "npm run build:template:atlas && npm run build --workspace @anokye-labs/kbexplorer-template-brief -- --mode test && npm run build --workspace @anokye-labs/kbexplorer-template-field-guide -- --mode test && playwright test --config playwright.templates.config.ts"
   },
   "dependencies": {
     "@anokye-labs/kbexplorer-core": "^0.6.0",
-    "@anokye-labs/kbexplorer-engine": "^0.2.0",
+    "@anokye-labs/kbexplorer-engine": "^0.2.5",
     "@anokye-labs/kbexplorer-provider-rich-markdown": "^0.1.3",
     "@anokye-labs/kbexplorer-view-kit": "*",
-    "@fluentui/react-components": "^9.74.9",
+    "@fluentui/react-components": "^9.75.3",
     "@fluentui/react-icons": "^2.0.347",
-    "@github/copilot-sdk": "^1.0.14",
+    "@github/copilot-sdk": "^1.0.34",
     "@octokit/rest": "^22.0.1",
     "marked": "^18.0.14",
     "mermaid": "^12.0.0",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "react-router-dom": "7.18.5",
-    "sanitize-html": "^2.17.7",
+    "sanitize-html": "^2.19.0",
     "sql.js": "^1.14.1",
     "vis-data": "^8.0.4",
     "vis-network": "^10.1.0",
     "yaml": "^2.9.0"
   },
   "overrides": {
-    "@anokye-labs/kbexplorer-engine": "^0.2.0",
+    "@anokye-labs/kbexplorer-engine": "^0.2.5",
     "dompurify": "^3.4.13",
     "lodash-es": "^4.18.1",
     "nanoid": "^3.3.18",
@@ -96,6 +100,7 @@
     "@types/react-dom": "^19.2.3",
     "@types/sanitize-html": "^2.16.2",
     "@types/sql.js": "^1.4.11",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "@vitejs/plugin-react": "^6.0.3",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.10.0",
@@ -106,7 +111,7 @@
     "pngjs": "^7.0.0",
     "typescript": "~6.0.2",
     "typescript-eslint": "^8.61.1",
-    "vite": "^8.3.0",
-    "vitest": "^5.0.1"
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   }
 }

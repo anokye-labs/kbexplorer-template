@@ -1,6 +1,6 @@
 /**
  * Scenario: empty-repo
- * Returns empty arrays for issues, pulls, commits, and a minimal tree.
+ * Returns empty arrays for issues, pulls, commits, releases, and a minimal tree.
  * Tests empty-state rendering.
  */
 
@@ -32,7 +32,7 @@ export function intercept(req, res) {
     return true;
   }
 
-  if (/\/(issues|pulls|commits)(\?|$)/.test(pathname)) {
+  if (/\/(issues|pulls|commits|releases)(\?|$)/.test(pathname)) {
     respondJSON(res, 200, []);
     return true;
   }
