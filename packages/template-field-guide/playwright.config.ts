@@ -24,9 +24,44 @@ export default defineConfig({
       use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } },
     },
     {
+      name: 'tablet-chromium',
+      testMatch: '**/e2e/**/*.spec.ts',
+      use: { browserName: 'chromium', viewport: { width: 768, height: 1024 } },
+    },
+    {
       name: 'mobile-chromium',
       testMatch: '**/e2e/**/*.spec.ts',
       use: { browserName: 'chromium', viewport: { width: 390, height: 844 } },
+    },
+    {
+      name: 'desktop-firefox',
+      testMatch: '**/e2e/**/*.spec.ts',
+      use: { browserName: 'firefox', viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: 'tablet-firefox',
+      testMatch: '**/e2e/**/*.spec.ts',
+      use: { browserName: 'firefox', viewport: { width: 768, height: 1024 } },
+    },
+    {
+      name: 'mobile-firefox',
+      testMatch: '**/e2e/**/*.spec.ts',
+      use: { browserName: 'firefox', viewport: { width: 390, height: 844 } },
+    },
+    {
+      name: 'desktop-webkit',
+      testMatch: '**/e2e/**/*.spec.ts',
+      use: { browserName: 'webkit', viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: 'tablet-webkit',
+      testMatch: '**/e2e/**/*.spec.ts',
+      use: { browserName: 'webkit', viewport: { width: 768, height: 1024 } },
+    },
+    {
+      name: 'mobile-webkit',
+      testMatch: '**/e2e/**/*.spec.ts',
+      use: { browserName: 'webkit', viewport: { width: 390, height: 844 } },
     },
   ],
   webServer: [

@@ -70,7 +70,9 @@ test('shared Twin journey uses hierarchy and related topics for a keyboard-guide
   await expect(page.getByRole('heading', { name: 'README', exact: true })).toBeFocused();
 });
 
-test('keeps journey interaction under 200ms and cumulative layout shift under 0.1 in the reduced profile', async ({ page }) => {
+test('keeps journey interaction under 200ms and cumulative layout shift under 0.1 in the reduced profile', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Network and CPU emulation requires Chromium DevTools Protocol');
+
   await page.addInitScript(() => {
     const shifts: { value: number; sources: unknown[] }[] = [];
     (window as Window & { __fieldGuideLayoutShifts?: { value: number; sources: unknown[] }[] }).__fieldGuideLayoutShifts = shifts;

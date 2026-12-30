@@ -56,8 +56,8 @@ jobs:
         env:
           TEMPLATE_MATRIX_TARGET: ${{ matrix.workspace }}
 
-      - name: Install Playwright Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Install Playwright browser engines
+        run: npx playwright install --with-deps chromium firefox webkit
 
       - name: Run isolated template browser gate
         run: npm run test:e2e --workspace "${{ matrix.workspace }}" -- --reporter=list,html
@@ -76,8 +76,37 @@ jobs:
             packages/*/playwright-report/
           retention-days: 14
 
-  test:
+  template-browser-contract:
     needs: template-matrix
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.12.0
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install Playwright browser engines
+        run: npx playwright install --with-deps chromium firefox webkit
+
+      - name: Run shared template browser contract
+        run: npm run test:e2e:templates:shared -- --reporter=list,html
+
+      - name: Upload shared template Playwright report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: playwright-template-browser-contract
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
+  test:
+    needs: [template-matrix, template-browser-contract]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
