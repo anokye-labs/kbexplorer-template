@@ -101,6 +101,9 @@ export function findForbiddenPresentationSpecifiers(source, fromFile = null, tem
     const packagesRoot = join(repoRoot, 'packages');
     if (resolved.startsWith(packagesRoot)) {
       const relative = resolved.slice(packagesRoot.length + 1).split(sep).join('/');
+      if (relative === 'template-contracts' || relative.startsWith('template-contracts/')) {
+        return false;
+      }
       const siblingTemplate = relative.startsWith('template-') &&
         templateRoot &&
         !resolved.startsWith(templateRoot);

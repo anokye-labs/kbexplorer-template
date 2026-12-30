@@ -230,4 +230,14 @@ describe('cross-template contract matrix', () => {
       atlasRoot,
     )).toEqual([]);
   });
+
+  it('allows relative imports from the shared contracts package', () => {
+    const atlasRoot = join(REPO_ROOT, 'packages', 'template-atlas');
+    const atlasApp = join(atlasRoot, 'src', 'App.tsx');
+    expect(findForbiddenPresentationSpecifiers(
+      "import type { TemplateDescriptor } from '../../template-contracts/src';",
+      atlasApp,
+      atlasRoot,
+    )).toEqual([]);
+  });
 });
