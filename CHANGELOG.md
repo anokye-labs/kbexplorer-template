@@ -12,6 +12,15 @@ template ↔ kbexplorer CLI compatibility matrix and the pinning contract.
 
 ## [Unreleased]
 
+### Security
+- Raised the minimum versions of `vite` (8.4.6) and `sanitize-html` (2.19.0) so
+  that an install without the lockfile can no longer resolve to releases with
+  published advisories. The lockfile already installed unaffected versions.
+
+### Changed
+- Raised the minimum versions of `vitest` (5.1.2) and `@github/copilot-sdk`
+  (1.0.34).
+
 ## [0.4.3] - 2026-12-29
 
 ### Security

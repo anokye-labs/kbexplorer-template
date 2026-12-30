@@ -31,7 +31,7 @@ The Copilot host injects `@microsoft/copilot-sdk/extension` into extension proce
 Its `joinSession({ canvases: { definitions: [...] } })` contract was verified with
 Copilot app build `1.0.126-4`, including canvas discovery and action invocation.
 The separately installed `@github/copilot-sdk` dependency is not the host-injected
-extension SDK and its `1.0.14` package does not export `@github/copilot-sdk/canvas`.
+extension SDK and its `1.0.34` package does not export `@github/copilot-sdk/canvas`.
 This extension requires a host that provides the canvas extension API; running its
 entry point with plain Node and the repository's npm dependencies is not supported.
 
