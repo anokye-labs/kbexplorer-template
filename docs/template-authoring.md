@@ -212,21 +212,32 @@ Use the existing workspaces as references for repository integration.
 
    ```tsx
    // src/main.tsx
-   import { StrictMode } from 'react';
+   import { StrictMode, useEffect, useState } from 'react';
    import { createRoot } from 'react-dom/client';
    import type { KBGraph } from '@anokye-labs/kbexplorer-core';
    import { App } from './App';
+   import { loadGraph } from './load-graph';
 
-   const graph: KBGraph = {
-     nodes: [],
-     edges: [],
-     clusters: [],
-     related: {},
-   };
+   function Root() {
+     const [graph, setGraph] = useState<KBGraph | null>(null);
+     const [error, setError] = useState<string | null>(null);
+
+     useEffect(() => {
+       loadGraph()
+         .then(setGraph)
+         .catch(reason => setError(
+           reason instanceof Error ? reason.message : String(reason),
+         ));
+     }, []);
+
+     if (error) return <main role="alert">{error}</main>;
+     if (!graph) return <main>Loading…</main>;
+     return <App graph={graph} />;
+   }
 
    createRoot(document.getElementById('root')!).render(
      <StrictMode>
-       <App graph={graph} />
+       <Root />
      </StrictMode>,
    );
    ```
