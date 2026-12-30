@@ -72,4 +72,20 @@ test.describe('home page labels match what they open (#631)', () => {
     await expect(heading).toBeInViewport();
     await expect(heading).toBeFocused();
   });
+
+  test('a cluster chip clears a navigator docked at the top', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('kbe-hud-dock', 'top'));
+    await page.goto('/#/node/home');
+    // The first cluster has enough content after it to scroll to the very top.
+    const chip = page.locator('a[href^="#/overview?cluster="]').first();
+    const name = (await chip.locator('span').nth(1).textContent())!;
+    await chip.click();
+    const heading = page.getByRole('main').getByRole('heading', { level: 2, name, exact: true });
+    await expect(heading).toBeFocused();
+    const uncovered = await heading.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(box.left + 5, box.top + box.height / 2));
+    });
+    expect(uncovered).toBe(true);
+  });
 });

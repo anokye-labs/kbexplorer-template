@@ -77,6 +77,8 @@ const useStyles = makeStyles({
   },
   clusterName: {
     margin: 0,
+    // Clears the navigator when it is docked at the top.
+    scrollMarginTop: `calc(var(--kbe-top-inset, 0px) + ${tokens.spacingVerticalM})`,
     lineHeight: 1,
   },
   clusterDot: {
