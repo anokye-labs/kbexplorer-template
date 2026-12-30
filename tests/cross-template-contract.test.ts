@@ -225,8 +225,8 @@ describe('cross-template contract matrix', () => {
       };
     });
     const atlasIndex = buildSearchIndex(nodes);
-    expect(searchIndex(atlasIndex, fixture.search.term).map(result => result.nodeId))
-      .toEqual(expect.arrayContaining(fixture.search.expectedMatch));
+    expect(new Set(searchIndex(atlasIndex, fixture.search.term).map(result => result.nodeId)))
+      .toEqual(new Set(fixture.search.expectedMatch));
 
     const graph = fixtureToBriefGraph(fixture);
     const briefMatches = filterBriefItems(
@@ -234,7 +234,7 @@ describe('cross-template contract matrix', () => {
       'all',
       fixture.search.term,
     ).map(item => item.id);
-    expect(briefMatches).toEqual(expect.arrayContaining(fixture.search.expectedMatch));
+    expect(new Set(briefMatches)).toEqual(new Set(fixture.search.expectedMatch));
   });
 
   it('renders the real Field Guide entry and exposes its public journey', () => {
@@ -250,7 +250,7 @@ describe('cross-template contract matrix', () => {
       'all',
       fixture.search.term,
     ).map(item => item.id);
-    expect(positive).toEqual(expect.arrayContaining(fixture.search.expectedMatch));
+    expect(new Set(positive)).toEqual(new Set(fixture.search.expectedMatch));
 
     const brokenGraph = structuredClone(graph);
     for (const node of brokenGraph.nodes) {
@@ -263,7 +263,7 @@ describe('cross-template contract matrix', () => {
       'all',
       fixture.search.term,
     ).map(item => item.id);
-    expect(broken).not.toEqual(expect.arrayContaining(fixture.search.expectedMatch));
+    expect(new Set(broken)).not.toEqual(new Set(fixture.search.expectedMatch));
   });
 
   it('detects a deliberate cross-template contract break', () => {
@@ -353,6 +353,10 @@ describe('cross-template contract matrix', () => {
     expect(findForbiddenDomTokens(`
       const config = { root: document };
     `)).toEqual(['document']);
+    expect(findForbiddenDomTokens(`
+      const { document: value } = source;
+      const { root = window } = source;
+    `)).toEqual(['window']);
 
     const contractsRoot = join(REPO_ROOT, 'packages', 'template-contracts', 'src');
     for (const file of sourceFiles(contractsRoot)) {

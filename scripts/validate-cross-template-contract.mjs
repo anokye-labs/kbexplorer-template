@@ -186,6 +186,11 @@ export function findForbiddenDomTokens(source, forbiddenTokens = [
   const isDeclarationName = node => {
     const parent = node.parent;
     if (!parent) return false;
+    if (ts.isBindingElement(parent)) {
+      if (parent.propertyName === node) return true;
+      if (parent.name === node) return true;
+      return false;
+    }
     if (
       (ts.isVariableDeclaration(parent) ||
         ts.isParameter(parent) ||
@@ -201,8 +206,7 @@ export function findForbiddenDomTokens(source, forbiddenTokens = [
         ts.isTypeParameterDeclaration(parent) ||
         ts.isImportClause(parent) ||
         ts.isImportSpecifier(parent) ||
-        ts.isImportEqualsDeclaration(parent) ||
-        ts.isBindingElement(parent)) &&
+        ts.isImportEqualsDeclaration(parent)) &&
       parent.name === node
     ) {
       return true;
