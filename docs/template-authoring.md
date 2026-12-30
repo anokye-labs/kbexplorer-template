@@ -360,7 +360,12 @@ For an existing submodule install, follow the
 using a previously verified tag such as `v0.4.2`. It checks out the tag commit
 and stages both the gitlink and the matching `.kbx.json` source record, preserving
 other settings. Review and commit both along with any matching lockfile changes.
-Do not use `git checkout` on the host repo itself.
+Do not use `git checkout` on the host repo itself. Before running the gates,
+restore the template dependencies from the checked-out tag's lockfile:
+
+```sh
+npm ci --prefix .kbx
+```
 
 For a first-time CLI bootstrap only, select the verified tag during initialization:
 
@@ -388,6 +393,7 @@ Verify the submodule HEAD and record match the known-good state, then run:
 
 ```sh
 npm ci
+npm ci --prefix .kbx
 npm run validate
 npm run build
 npm run lint
@@ -397,10 +403,11 @@ npm run coverage
 This overwrites changes in those paths and the active submodule checkout; save
 any work there first. The restore commit must contain a matching `.kbx.json`
 and initialized submodule gitlink verified with the target tag and package
-lock. `<known-good-commit>` is not a placeholder for `main`;
+lock and a template lockfile under `.kbx`. `<known-good-commit>` is not a placeholder for `main`;
 replace it with the SHA of that verified state. For an upgrade that is
 partially installed, remove generated dependencies only with normal package
-manager commands: `npm ci` is the reproducible restore step.
+manager commands: the two `npm ci` commands restore the host and template
+dependencies separately. Stop if either install fails.
 
 After rollback, verify:
 
