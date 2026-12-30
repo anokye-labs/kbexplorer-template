@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -356,6 +358,40 @@ describe('cross-template contract matrix', () => {
     for (const file of sourceFiles(contractsRoot)) {
       const violations = findForbiddenDomTokens(readFileSync(file, 'utf8'));
       expect(violations, `${file} uses forbidden DOM assumptions`).toEqual([]);
+    }
+  });
+
+  it('validates DOM assumptions in shared contract files without banning browser APIs in templates', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cross-template-contract-'));
+    try {
+      const scripts = join(root, 'scripts');
+      const contracts = join(root, 'packages', 'template-contracts');
+      const template = join(root, 'packages', 'template-atlas', 'src');
+      mkdirSync(scripts, { recursive: true });
+      mkdirSync(join(contracts, 'src'), { recursive: true });
+      mkdirSync(join(contracts, 'fixtures'), { recursive: true });
+      mkdirSync(template, { recursive: true });
+      copyFileSync(join(REPO_ROOT, 'scripts', 'validate-cross-template-contract.mjs'), join(scripts, 'validate-cross-template-contract.mjs'));
+      copyFileSync(FIXTURE_PATH, join(contracts, 'fixtures', 'template-fixture.v1.json'));
+      symlinkSync(join(REPO_ROOT, 'node_modules'), join(root, 'node_modules'), 'junction');
+      writeFileSync(join(template, 'template.ts'), `
+        export const templateDescriptor = { key: 'atlas', route: '/atlas' };
+        document.querySelector('main');
+      `);
+      const contractFile = join(contracts, 'src', 'contract.ts');
+      const run = () => spawnSync(process.execPath, [
+        join(scripts, 'validate-cross-template-contract.mjs'), '--template', 'atlas',
+      ], { encoding: 'utf8' });
+
+      writeFileSync(contractFile, 'export const value = 1;');
+      expect(run().status).toBe(0);
+      writeFileSync(contractFile, 'export const value = document;');
+      const result = run();
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(contractFile);
+      expect(result.stderr).toContain('document');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 
