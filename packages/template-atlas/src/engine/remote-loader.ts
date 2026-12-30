@@ -40,8 +40,16 @@ export async function loadRemoteKnowledgeBase(
   ])
   let pathMappings = pathMappingsForConfig(config)
   if (pathMappings.some(mapping => mapping.to === 'public')) {
-    const tree = await fetchTree(source, undefined, env, localStorageCacheStore)
-    pathMappings = applicablePathMappings(pathMappings, tree)
+    // `summary` stays tree-free; without a tree a host overlay cannot be ruled out, so drop `public`.
+    const tree = preset === 'summary'
+      ? undefined
+      : await fetchTree(source, undefined, env, localStorageCacheStore).catch((error: unknown) => {
+          console.warn('[kbexplorer] Repository tree unavailable; loading without the `public` path mapping.', error)
+          return undefined
+        })
+    pathMappings = tree
+      ? applicablePathMappings(pathMappings, tree)
+      : pathMappings.filter(mapping => mapping.to !== 'public')
   }
   const result = await loadKnowledgeBase(
     ghSource,

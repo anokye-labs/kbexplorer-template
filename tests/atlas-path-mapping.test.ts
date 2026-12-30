@@ -280,6 +280,26 @@ describe('Atlas relocation mappings', () => {
       .toMatchObject({ type: 'file', path: 'packages/template-atlas/src/views/ReadingView.tsx' });
   });
 
+  it.each(['summary', 'standard'] as const)('loads the %s preset without requiring the repository tree', async preset => {
+    const remote = shippedRemoteFixture();
+    installInMemoryLocalStorage();
+    const spy = installRemoteApiFetchMock(remote);
+    const serve = spy.getMockImplementation()!;
+    spy.mockImplementation(async (input, init) => String(input).includes('/git/trees/')
+      ? new Response('{}', { status: 503 })
+      : serve(input, init));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { loadRemoteKnowledgeBase } = await import('../packages/template-atlas/src/engine/remote-loader');
+    const { graph } = await loadRemoteKnowledgeBase(remote.source, preset);
+    expect(graph.nodes.length).toBeGreaterThan(0);
+    if (preset === 'summary') {
+      expect(spy.mock.calls.some(([input]) => String(input).includes('/git/trees/'))).toBe(false);
+    } else {
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('Repository tree unavailable'), expect.anything());
+    }
+    warn.mockRestore();
+  });
+
   it('preserves both existing and relocated identities with the shipped remote mappings', async () => {
     const remote = shippedRemoteFixture();
     installInMemoryLocalStorage();
