@@ -46,8 +46,12 @@ jobs:
 
       - name: Build and test template workspace
         run: |
+          npm run validate:cross-template-contract -- --template "${{ matrix.workspace }}"
+          npm run test:cross-template-contract
           npm run test --workspace "${{ matrix.workspace }}"
           npm run build --workspace "${{ matrix.workspace }}"
+        env:
+          TEMPLATE_MATRIX_TARGET: ${{ matrix.workspace }}
 
   test:
     needs: template-matrix
