@@ -593,17 +593,16 @@ export function hostContentAssetsPlugin(
         const live = await pending;
         for (const path of Object.keys(live.authoredContent)) observedLocalPaths.add(path);
         if (live.readme !== null) observedLocalPaths.add('README.md');
-        for (const path of observedLocalPaths) {
-          if (existsSync(resolve(hostRoot, path))) removedLocalPaths.delete(path);
-          else removedLocalPaths.add(path);
-        }
         content = {
           authoredContent: {
             ...Object.fromEntries(Object.entries(manifestContent.authoredContent).filter(([path]) =>
+              !observedLocalPaths.has(path) &&
               ![...removedLocalPaths].some(removed => path === removed || path.startsWith(`${removed}/`)))),
             ...live.authoredContent,
           },
-          readme: live.readme ?? (removedLocalPaths.has('README.md') ? null : manifestContent.readme),
+          readme: live.readme ?? (
+            observedLocalPaths.has('README.md') || removedLocalPaths.has('README.md') ? null : manifestContent.readme
+          ),
         };
       } catch (error) {
         if (localContent === pending) localContent = undefined;

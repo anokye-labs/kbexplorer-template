@@ -87,10 +87,12 @@ discovered from the Engine manifest for local-mode builds. During development,
 current local authored content and the README are checked even when an older
 manifest exists. If the configured content directory is absent, development
 uses the Engine's root-level Markdown fallback and tracks subsequent changes.
-Manifest-only entries remain available in development; a document already
-missing at startup cannot be distinguished from an intentionally manifest-only
-entry. Remote-mode production builds do not copy non-public host assets based
-on the local manifest; publish browser-relative media in `public/`.
+Once a document has been observed locally, development uses only its current
+in-scope content, not a stale manifest copy. Manifest-only entries remain
+available; a document already missing at startup cannot be distinguished from
+an intentionally manifest-only entry. Remote-mode production builds do not
+copy non-public host assets based on the local manifest; publish
+browser-relative media in `public/`.
 
 ## The render half (lenses)
 
