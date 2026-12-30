@@ -31,12 +31,16 @@ test('keyword and issue search reaches a source record in the shared twin', asyn
   await expect(page.locator('.signal-row').getByRole('button', { name: /Cluster group collapse/ })).toBeVisible();
 });
 
-test('keyboard focus is visible and mobile layout does not overflow', async ({ page }) => {
+test('keyboard focus is visible and mobile layout does not overflow', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Execution Briefing.' })).toBeVisible();
   const skipLink = page.getByRole('link', { name: 'Skip to briefing' });
-  await skipLink.focus();
+  if (browserName === 'chromium') {
+    await page.keyboard.press('Tab');
+  } else {
+    await skipLink.focus();
+  }
   await expect(skipLink).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#main-content$/);

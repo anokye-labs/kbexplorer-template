@@ -16,6 +16,10 @@ export default defineConfig({
       use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } },
     },
     {
+      name: 'tablet-chromium',
+      use: { browserName: 'chromium', viewport: { width: 768, height: 1024 } },
+    },
+    {
       name: 'mobile-chromium',
       use: { browserName: 'chromium', viewport: { width: 390, height: 844 } },
     },
