@@ -399,19 +399,6 @@ describe('cross-template contract matrix', () => {
     }
   });
 
-  it('catches a deliberate break in the real Brief search behavior', () => {
-    const brokenFixture = structuredClone(fixture);
-    const styleNode = brokenFixture.nodes.find(node => node.id === 'file:content/style-system.md');
-    expect(styleNode).toBeDefined();
-    if (!styleNode) return;
-    styleNode.searchText = 'unrelated content';
-
-    const graph = fixtureToBriefGraph(brokenFixture);
-    const items = buildBriefItems(graph);
-    expect(filterBriefItems(items, 'all', brokenFixture.search.term).map(item => item.id))
-      .not.toContain('file:content/style-system.md');
-  });
-
   it('reads each consumer package manifest for contract compatibility', () => {
     for (const key of targets) {
       const packageJson = JSON.parse(readFileSync(
@@ -425,7 +412,12 @@ describe('cross-template contract matrix', () => {
     }
   });
 
-  it('exercises a deliberate break through Brief real presentation behavior', () => {
+  it('catches a deliberate break in the real Brief search behavior', () => {
+    const expectedMatches = fixture.search.expectedMatch;
+    const originalItems = buildBriefItems(fixtureToBriefGraph(fixture));
+    expect(filterBriefItems(originalItems, 'all', fixture.search.term).map(item => item.id).sort())
+      .toEqual([...expectedMatches].sort());
+
     const brokenFixture = structuredClone(fixture);
     const styleNode = brokenFixture.nodes.find(node => node.id === 'file:content/style-system.md');
     expect(styleNode).toBeDefined();
@@ -434,8 +426,8 @@ describe('cross-template contract matrix', () => {
 
     const graph = fixtureToBriefGraph(brokenFixture);
     const items = buildBriefItems(graph);
-    expect(filterBriefItems(items, 'all', brokenFixture.search.term).map(item => item.id))
-      .not.toContain('file:content/style-system.md');
+    expect(filterBriefItems(items, 'all', brokenFixture.search.term).map(item => item.id).sort())
+      .toEqual(expectedMatches.filter(id => id !== styleNode.id).sort());
   });
 
   it('reads each consumer manifest and verifies the published contract dependency', () => {
