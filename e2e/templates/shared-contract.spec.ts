@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { templateDescriptor as briefDescriptor } from '../../packages/template-brief/src/template';
 import { templateDescriptor as fieldGuideDescriptor } from '../../packages/template-field-guide/src/template';
+import { createAtlasAdapter, createBriefAdapter, createFieldGuideAdapter } from './adapters';
 
 async function verifyTemplate(page: import('@playwright/test').Page, url: string, heading: string, summary: string) {
   await page.goto(url);
@@ -20,27 +21,36 @@ async function expectNoOverflow(page: import('@playwright/test').Page) {
 // Atlas is the full repository explorer, so its journey starts at the
 // content-configured landing page rather than a descriptor-titled scaffold.
 test('Atlas exposes its landing journey without overflow', async ({ page }) => {
-  await page.goto('http://127.0.0.1:4175/');
-  await expect(page.getByRole('button', { name: 'Explore the Graph' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Browse All Nodes' })).toBeVisible();
+  const adapter = createAtlasAdapter(page);
+  await adapter.open({
+    query: 'responsive layout',
+    nodeTitle: 'Style System',
+    relatedNodeTitle: 'Bump eslint',
+  });
+  await adapter.waitReady();
   await expect(page.getByText('Page not found', { exact: false })).toHaveCount(0);
   await expectNoOverflow(page);
 });
 
 test('Brief exposes its public descriptor journey without overflow', async ({ page }) => {
-  await verifyTemplate(
-    page,
-    'http://127.0.0.1:4174/',
-    `${briefDescriptor.title}.`,
-    briefDescriptor.summary,
-  );
+  const adapter = createBriefAdapter(page);
+  await adapter.open({
+    query: 'responsive layout',
+    nodeTitle: 'Style System',
+    relatedNodeTitle: 'Bump eslint',
+  });
+  await adapter.waitReady();
+  await expect(page.getByText(briefDescriptor.summary, { exact: false })).toBeVisible();
 });
 
 test('Field Guide exposes its public descriptor journey without overflow', async ({ page }) => {
-  await verifyTemplate(
-    page,
-    'http://127.0.0.1:4176/',
-    fieldGuideDescriptor.title,
-    fieldGuideDescriptor.summary,
-  );
+  const adapter = createFieldGuideAdapter(page);
+  await adapter.open({
+    query: 'responsive layout',
+    nodeTitle: 'Style System',
+    relatedNodeTitle: 'Bump eslint',
+  });
+  await adapter.waitReady();
+  await expect(page.getByText(fieldGuideDescriptor.summary, { exact: false })).toBeVisible();
+  await expectNoOverflow(page);
 });

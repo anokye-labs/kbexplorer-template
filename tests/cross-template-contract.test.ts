@@ -266,6 +266,37 @@ describe('cross-template contract matrix', () => {
     expect(new Set(broken)).not.toEqual(new Set(fixture.search.expectedMatch));
   });
 
+  it('asserts exact positive matches through Atlas and Brief real search implementations', () => {
+    const nodes: KBNode[] = fixture.nodes.map(node => {
+      const source = node.kind === 'repo'
+        ? { type: 'repository', owner: fixture.repo.owner, repo: fixture.repo.name } as KBNode['source']
+        : node.kind === 'file'
+          ? { type: 'file', path: node.path ?? node.id } as KBNode['source']
+          : node.kind === 'issue'
+            ? { type: 'issue', number: node.number ?? 0, state: node.state ?? 'open', labels: [] } as KBNode['source']
+            : { type: 'pull_request', number: node.number ?? 0, state: node.state ?? 'open' } as KBNode['source'];
+      return {
+        id: node.id,
+        title: node.title,
+        cluster: node.kind,
+        content: node.searchText ?? '',
+        rawContent: node.searchText ?? node.title,
+        connections: [],
+        source,
+      };
+    });
+    const atlasMatches = searchIndex(buildSearchIndex(nodes), fixture.search.term).map(result => result.nodeId);
+    expect(new Set(atlasMatches)).toEqual(new Set(fixture.search.expectedMatch));
+
+    const graph = fixtureToBriefGraph(fixture);
+    const briefMatches = filterBriefItems(
+      buildBriefItems(graph),
+      'all',
+      fixture.search.term,
+    ).map(item => item.id);
+    expect(new Set(briefMatches)).toEqual(new Set(fixture.search.expectedMatch));
+  });
+
   it('detects a deliberate cross-template contract break', () => {
     const brokenDescriptor = extractDescriptor(
       readFileSync(descriptorSources.atlas, 'utf8'),
