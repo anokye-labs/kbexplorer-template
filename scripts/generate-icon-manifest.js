@@ -24,6 +24,8 @@ console.log('[icons] Scanning icon families...')
 const families = []
 
 for (const dir of readdirSync(assetsDir)) {
+  // KBX has no use for product-branded icons.
+  if (/^xbox\b/i.test(dir)) continue
   const familyDir = join(assetsDir, dir)
   if (!statSync(familyDir).isDirectory()) continue
 

@@ -92,8 +92,8 @@ matched to a GitHub login, or render stale data if it is not.
   stable, lowercase, URL-safe handle (e.g. `ada`, `kwame`).
 - **URN:** because `person` is authority-scoped, the canonical identifier is
   `{base}{id}` where `{base}` is the `person` prefix from `index/context.jsonld`. With the
-  template's context (`"person": "kg://xbox.com/people/"`), `id: ada` →
-  `kg://xbox.com/people/ada`.
+  template's context (`"person": "kg://anokye-labs/people/"`), `id: ada` →
+  `kg://anokye-labs/people/ada`.
 - **The `person` prefix MUST exist in `index/context.jsonld`.** URN bases come from the
   JSON-LD context **only** — they are never hardcoded. A missing `person` prefix produces a
   hard `unknown-prefix` **error** and the node is dropped. The BYO pipeline must guarantee
@@ -160,7 +160,7 @@ builder (`emitNode`) produces a `KBNode` whose `jsonld` envelope is:
   // ...verbatim person record fields (name, role, email, alias, manager, ...),
   "lifecycle": "durable",            // surfaced from lifecycle.yaml (person is durable)
   "@context": { /* from index/context.jsonld */ },
-  "@id": "kg://xbox.com/people/<id>", // === identity URN
+  "@id": "kg://anokye-labs/people/<id>", // === identity URN
   "@type": "person"
 }
 ```
@@ -257,7 +257,7 @@ chosen slug, keep `id` as the slug and put the login in `alias`.
 ```yaml
 # content-model/people/ada.yaml
 "@type": person
-id: ada                 # slug → URN kg://xbox.com/people/ada
+id: ada                 # slug → URN kg://anokye-labs/people/ada
 alias: aokonkwo         # GitHub login → live-work bridge + inbound alias-FK target
 name: Ada Okonkwo
 role: Engineering Lead
@@ -268,6 +268,6 @@ knowledgeAreas:
   - TypeScript
 ```
 
-This yields a `person` node with identity `kg://xbox.com/people/ada`, a `reports-to` edge to
-`kg://xbox.com/people/kwame` (or a stub if Kwame is outside the snapshot), and — if the
+This yields a `person` node with identity `kg://anokye-labs/people/ada`, a `reports-to` edge to
+`kg://anokye-labs/people/kwame` (or a stub if Kwame is outside the snapshot), and — if the
 GitHub login `aokonkwo` has open issues/PRs — an enriched "Active work" section.

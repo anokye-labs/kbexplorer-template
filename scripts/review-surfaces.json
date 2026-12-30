@@ -70,7 +70,7 @@
     {
       "id": "source-editor",
       "label": "Source Editor dialog",
-      "url": "/#/node/xbox.com%2Fpeople%2Fada",
+      "url": "/#/node/anokye-labs%2Fpeople%2Fada",
       "setup": null,
       "action": "open-source-editor",
       "waitFor": "[data-testid=\"edit-source-trigger\"]",
