@@ -26,6 +26,11 @@ test.describe('Navigation', () => {
     await expect(page.getByText('File · packages/template-atlas/src/hooks/useTheme.ts')).toBeVisible();
   });
 
+  test('the original Atlas template file deep link remains valid', async ({ page }) => {
+    await page.goto('/#/node/file-packages%2Ftemplate-atlas%2Fsrc%2Ftemplate.ts', { timeout: 60000 });
+    await expect(page.getByText('File · packages/template-atlas/src/template.ts')).toBeVisible({ timeout: 10000 });
+  });
+
   test('browser back button works', async ({ page }) => {
     await page.goto('/#/node/readme', { timeout: 60000 });
     await page.waitForSelector('.kb-prose', { timeout: 10000 });

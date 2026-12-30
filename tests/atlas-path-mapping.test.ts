@@ -4,6 +4,7 @@ import { DEFAULT_CONFIG } from '../packages/template-atlas/src/types';
 import { logicalFileNodeId, pathMappingsForConfig } from '../packages/template-atlas/src/engine/path-mappings';
 import { installInMemoryLocalStorage, installRemoteApiFetchMock, type RemoteApiFixture } from './golden/remote-api-fetch-mock';
 import { readFileSync, readdirSync } from 'node:fs';
+import { stringify } from 'yaml';
 
 const configRaw = `
 pathMappings:
@@ -32,6 +33,19 @@ function fixture(config: string | null): RepoManifest {
   };
 }
 
+function shippedRemoteFixture(): RemoteApiFixture {
+  const remote = JSON.parse(readFileSync(new URL('./golden/fixtures/remote-api.json', import.meta.url), 'utf8')) as RemoteApiFixture;
+  remote.tree = remote.tree.filter(item => item.path !== 'src' && !item.path.startsWith('src/'));
+  remote.tree.push(
+    { path: 'packages/template-atlas/src/views/ReadingView.tsx', type: 'blob' },
+    { path: 'packages/template-atlas/src/template.ts', type: 'blob' },
+  );
+  const shipped = fixture(readFileSync(new URL('../content/config.yaml', import.meta.url), 'utf8'));
+  const mappings = pathMappingsForConfig(buildConfigFromManifest(shipped));
+  remote.files[`${remote.source.path ?? 'content'}/config.yaml`] += `\n${stringify({ pathMappings: mappings })}`;
+  return remote;
+}
+
 afterEach(() => vi.restoreAllMocks());
 
 describe('Atlas relocation mappings', () => {
@@ -50,10 +64,11 @@ describe('Atlas relocation mappings', () => {
       edge.type === 'contains',
     )).toBe(true);
 
+    const intentionallyUnmapped = new Set(['template.ts']);
     for (const entry of readdirSync(new URL('../packages/template-atlas/src', import.meta.url))) {
       if (entry.startsWith('.')) continue;
       const physical = `packages/template-atlas/src/${entry}`;
-      const logical = entry === 'template.ts' ? physical : `src/${entry}`;
+      const logical = intentionallyUnmapped.has(entry) ? physical : `src/${entry}`;
       expect(logicalFileNodeId(physical, config), physical).toBe(`file-${logical}`);
     }
   });
@@ -124,5 +139,33 @@ describe('Atlas relocation mappings', () => {
     const { graph } = await loadRemoteKnowledgeBase(remote.source);
     expect(graph.nodes.find(node => node.id === 'file-src/views/ReadingView.tsx')?.source)
       .toMatchObject({ type: 'file', path: 'packages/template-atlas/src/views/ReadingView.tsx' });
+  });
+
+  it('preserves both existing and relocated identities with the shipped remote mappings', async () => {
+    const remote = shippedRemoteFixture();
+    installInMemoryLocalStorage();
+    installRemoteApiFetchMock(remote);
+    const { loadRemoteKnowledgeBase } = await import('../packages/template-atlas/src/engine/remote-loader');
+    const { graph } = await loadRemoteKnowledgeBase(remote.source);
+    expect(graph.nodes.find(node => node.id === 'file-src/views/ReadingView.tsx')?.source)
+      .toMatchObject({ type: 'file', path: 'packages/template-atlas/src/views/ReadingView.tsx' });
+    expect(graph.nodes.find(node => node.id === 'file-packages/template-atlas/src/template.ts')?.source)
+      .toMatchObject({ type: 'file', path: 'packages/template-atlas/src/template.ts' });
+    expect(graph.nodes.some(node => node.id === 'file-src/template.ts')).toBe(false);
+    expect(graph.edges.some(edge =>
+      edge.from === 'dir-packages/template-atlas' &&
+      edge.to === 'file-packages/template-atlas/src/template.ts' &&
+      edge.type === 'contains',
+    )).toBe(true);
+    expect(new Set(graph.nodes.map(node => node.id)).size).toBe(graph.nodes.length);
+  });
+
+  it('rejects genuine remote collisions with the shipped mappings', async () => {
+    const remote = shippedRemoteFixture();
+    remote.tree.push({ path: 'src/views/Other.tsx', type: 'blob' });
+    installInMemoryLocalStorage();
+    installRemoteApiFetchMock(remote);
+    const { loadRemoteKnowledgeBase } = await import('../packages/template-atlas/src/engine/remote-loader');
+    await expect(loadRemoteKnowledgeBase(remote.source)).rejects.toThrow(/pathMappings collision/);
   });
 });
