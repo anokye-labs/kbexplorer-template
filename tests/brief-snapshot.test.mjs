@@ -42,7 +42,7 @@ describe('Brief build snapshot', () => {
     const snapshot = await buildBriefSnapshot(root);
     expect(snapshot.graph.nodes.some(node => node.title === 'Host overview')).toBe(true);
     expect(snapshot.graph.nodes.some(node => node.source.type === 'issue' && node.source.number === 58)).toBe(true);
-    expect(snapshot.repository).toEqual({ owner: 'host-owner', repo: 'host-repo' });
+    expect(snapshot.repository).toEqual({ owner: 'other-owner', repo: 'other-repo' });
   });
 
   it('uses configured source identity if the manifest has no repository metadata', async () => {
@@ -85,10 +85,14 @@ describe('Brief build snapshot', () => {
     mkdirSync(join(root, 'src', 'generated'), { recursive: true });
     const path = join(root, 'src', 'generated', 'repo-manifest.json');
     writeFileSync(path, JSON.stringify(manifest));
-    expect((await buildBriefSnapshot(root)).graph.nodes.find(node => node.id === 'repo-root')?.title).toContain('host-repo');
+    let snapshot = await buildBriefSnapshot(root);
+    expect(snapshot.graph.nodes.find(node => node.id === 'repo-root')?.title).toContain('host-repo');
+    expect(snapshot.repository).toEqual({ owner: 'host-owner', repo: 'host-repo' });
     manifest.configRaw = 'source:\n  owner: configured-owner\n  repo: configured-repo\n';
     writeFileSync(path, JSON.stringify(manifest));
-    expect((await buildBriefSnapshot(root)).graph.nodes.find(node => node.id === 'repo-root')?.title).toContain('configured-repo');
+    snapshot = await buildBriefSnapshot(root);
+    expect(snapshot.graph.nodes.find(node => node.id === 'repo-root')?.title).toContain('configured-repo');
+    expect(snapshot.repository).toEqual({ owner: 'configured-owner', repo: 'configured-repo' });
   });
 
   it('applies logical path mappings while excluding the duplicate generated artifact', async () => {

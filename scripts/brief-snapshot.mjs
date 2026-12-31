@@ -95,7 +95,9 @@ export async function buildBriefSnapshot(root, fixtureRoot, contentPath = 'conte
     typeof owner === 'string' && owner.trim() && typeof repo === 'string' && repo.trim()
       ? { owner: owner.trim(), repo: repo.trim() }
       : null;
-  const repository = identity(manifest.repoMetadata?.owner?.login, manifest.repoMetadata?.name)
-    ?? identity(configured?.source?.owner, configured?.source?.repo);
+  const repository = identity(
+    configured?.source?.owner ?? manifest.repoMetadata?.owner?.login,
+    configured?.source?.repo ?? manifest.repoMetadata?.name,
+  );
   return { graph, repository };
 }
