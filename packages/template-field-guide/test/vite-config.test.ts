@@ -1,10 +1,17 @@
 import { fileURLToPath } from 'node:url';
-import type { ConfigEnv, UserConfigFnPromise } from 'vite';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { loadEnv, type ConfigEnv, type UserConfigFnPromise } from 'vite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadSnapshot } from '../snapshot';
 import viteConfig from '../vite.config';
 
 vi.mock('../snapshot', () => ({ loadSnapshot: vi.fn(async () => null), snapshotPlugin: vi.fn() }));
+vi.mock('vite', async importOriginal => {
+  const actual = await importOriginal<typeof import('vite')>();
+  return { ...actual, loadEnv: vi.fn(actual.loadEnv) };
+});
 
 const configure = (env: ConfigEnv) => (viteConfig as UserConfigFnPromise)(env);
 
@@ -30,5 +37,42 @@ describe('Field Guide Vite config', () => {
     await configure({ command: 'serve', mode: 'production', isPreview: true });
 
     expect(loadSnapshot).not.toHaveBeenCalled();
+  });
+
+  it.each(['.env.production', '.env.local'])('requires the manifest when local mode is set in %s', async file => {
+    const root = mkdtempSync(join(tmpdir(), 'field-guide-env-'));
+    try {
+      vi.stubEnv('VITE_KB_LOCAL', undefined);
+      writeFileSync(join(root, file), 'VITE_KB_LOCAL=true\n');
+      const actualVite = await vi.importActual<typeof import('vite')>('vite');
+      vi.mocked(loadEnv).mockImplementationOnce(mode => actualVite.loadEnv(mode, root));
+      await configure({ command: 'build', mode: 'production' });
+
+      expect(loadEnv).toHaveBeenCalledWith('production', process.cwd());
+      expect(loadSnapshot).toHaveBeenCalledWith(expect.any(String), {
+        required: true,
+        providerRoot: fileURLToPath(new URL('../../../', import.meta.url)),
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('lets process environment override env files', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'field-guide-env-'));
+    try {
+      writeFileSync(join(root, '.env.production'), 'VITE_KB_LOCAL=true\n');
+      vi.stubEnv('VITE_KB_LOCAL', 'false');
+      const actualVite = await vi.importActual<typeof import('vite')>('vite');
+      vi.mocked(loadEnv).mockImplementationOnce(mode => actualVite.loadEnv(mode, root));
+      await configure({ command: 'build', mode: 'production' });
+
+      expect(loadSnapshot).toHaveBeenCalledWith(expect.any(String), {
+        required: false,
+        providerRoot: fileURLToPath(new URL('../../../', import.meta.url)),
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

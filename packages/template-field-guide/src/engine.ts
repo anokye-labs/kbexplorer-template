@@ -9,6 +9,13 @@ export class ModuleLoadError extends Error {
   }
 }
 
+export class StaleSnapshotError extends Error {
+  constructor() {
+    super('Guide content is no longer available. Reload the page to try again.');
+    this.name = 'StaleSnapshotError';
+  }
+}
+
 export async function reloadAfterModuleFailure(): Promise<void> {
   // WebKit keeps a failed module response across reloads unless it is re-fetched first.
   // The time limit (headers and body) ensures a stalled request cannot prevent the reload.
@@ -45,6 +52,7 @@ const loadBrowserEngine = createRetryableLoader(() =>
 
 async function loadBundledGraph(fileName: string): Promise<KBGraph> {
   const response = await fetch(`${import.meta.env.BASE_URL}${fileName}`);
+  if (response.status === 404) throw new StaleSnapshotError();
   if (!response.ok) throw new Error(`Guide content could not be downloaded (HTTP ${response.status}).`);
   return await response.json() as KBGraph;
 }

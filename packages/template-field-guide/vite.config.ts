@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { loadSnapshot, snapshotPlugin } from './snapshot';
 
@@ -8,7 +8,7 @@ const packageFile = (path: string) => fileURLToPath(new URL(path, import.meta.ur
 export default defineConfig(async ({ command, mode, isPreview }) => {
   // `test` exercises live loading against the GitHub Twin; `bundled` builds from a fixture manifest.
   const bundledFixture = mode === 'bundled';
-  const required = bundledFixture || (mode !== 'test' && process.env.VITE_KB_LOCAL === 'true');
+  const required = bundledFixture || (mode !== 'test' && loadEnv(mode, process.cwd()).VITE_KB_LOCAL === 'true');
   // Preview serves already-built assets, so it must not depend on build-time inputs.
   const snapshot = !isPreview && (required || (mode !== 'test' && command === 'build'))
     ? await loadSnapshot(

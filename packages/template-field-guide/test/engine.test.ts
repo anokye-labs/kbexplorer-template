@@ -19,7 +19,7 @@ vi.mock('@anokye-labs/kbexplorer-engine/browser', () => ({
   loadKnowledgeBase: engine.loadKnowledgeBase,
 }));
 
-import { createRetryableLoader, loadGuideGraph, ModuleLoadError } from '../src/engine';
+import { createRetryableLoader, loadGuideGraph, ModuleLoadError, StaleSnapshotError } from '../src/engine';
 
 describe('Field Guide Engine adapter', () => {
   const graph: KBGraph = { nodes: [], edges: [], clusters: [], related: {} };
@@ -87,6 +87,18 @@ describe('Field Guide Engine adapter', () => {
     await expect(loadGuideGraph()).resolves.toEqual(graph);
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/assets/snapshot.json');
     expect(engine.GitHubApiSource).not.toHaveBeenCalled();
+  });
+
+  it('classifies a missing snapshot separately from transient download errors', async () => {
+    vi.stubEnv('VITE_FIELD_GUIDE_SNAPSHOT', 'assets/snapshot.json');
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(loadGuideGraph()).rejects.toBeInstanceOf(StaleSnapshotError);
+    await expect(loadGuideGraph()).rejects.toThrow('HTTP 503');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('rejects unavailable repository metadata instead of accepting an empty graph', async () => {

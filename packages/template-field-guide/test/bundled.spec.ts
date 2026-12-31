@@ -20,3 +20,37 @@ test('mounts bundled content while the GitHub API is rate limited', async ({ pag
   await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
   expect(githubRequests).toEqual([]);
 });
+
+test('retry reloads a page with a missing snapshot', async ({ page }) => {
+  let requests = 0;
+  let navigations = 0;
+  page.on('framenavigated', frame => { if (frame === page.mainFrame()) navigations++; });
+  await page.route('**/assets/field-guide-snapshot-*.json', route => {
+    requests++;
+    return requests === 1 ? route.fulfill({ status: 404 }) : route.continue();
+  });
+
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('button', { name: 'Explore Basics' })).toBeVisible();
+  expect(requests).toBe(2);
+  expect(navigations).toBe(2);
+});
+
+test('retry fetches a temporarily unavailable snapshot without reloading', async ({ page }) => {
+  let requests = 0;
+  let navigations = 0;
+  page.on('framenavigated', frame => { if (frame === page.mainFrame()) navigations++; });
+  await page.route('**/assets/field-guide-snapshot-*.json', route => {
+    requests++;
+    return requests === 1 ? route.fulfill({ status: 503 }) : route.continue();
+  });
+
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('button', { name: 'Explore Basics' })).toBeVisible();
+  expect(requests).toBe(2);
+  expect(navigations).toBe(1);
+});
