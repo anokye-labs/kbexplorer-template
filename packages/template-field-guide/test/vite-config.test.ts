@@ -23,6 +23,7 @@ describe('Field Guide Vite config', () => {
 
   it('resolves provider modules from the repository root, not the deployment URL base', async () => {
     vi.stubEnv('VITE_BASE_PATH', '/kbexplorer/field-guide/');
+    vi.stubEnv('VITE_KB_HOST_ROOT', undefined);
     await configure({ command: 'build', mode: 'bundled' });
 
     expect(loadSnapshot).toHaveBeenCalledWith(expect.any(String), {
@@ -30,6 +31,22 @@ describe('Field Guide Vite config', () => {
       providerRoot: fileURLToPath(new URL('../../../', import.meta.url)),
       repository: expect.any(Object),
     });
+  });
+
+  it('uses the host root for both the manifest and provider modules', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'field-guide-host-'));
+    try {
+      vi.stubEnv('VITE_KB_HOST_ROOT', root);
+      vi.stubEnv('VITE_KB_LOCAL', 'true');
+      await configure({ command: 'build', mode: 'production' });
+
+      expect(loadSnapshot).toHaveBeenCalledWith(
+        join(root, 'src/generated/repo-manifest.json'),
+        expect.objectContaining({ required: true, providerRoot: root }),
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('names the snapshot repository from the same settings as live loading', async () => {

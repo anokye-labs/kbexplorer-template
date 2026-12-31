@@ -1,8 +1,9 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { build } from 'vite';
+import { describe, expect, it, vi } from 'vitest';
 import { buildSnapshot, loadSnapshot } from '../snapshot';
 
 const fixture = fileURLToPath(new URL('./fixtures/repo-manifest.json', import.meta.url));
@@ -80,6 +81,40 @@ describe('Field Guide build-time snapshot', () => {
 
       expect(snapshot.json).toContain('From provider');
     } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('builds a snapshot from a nested checkout host manifest and provider', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'field-guide-host-'));
+    try {
+      mkdirSync(join(root, 'src', 'generated'), { recursive: true });
+      const manifest = JSON.parse(readFileSync(fixture, 'utf8'));
+      manifest.configRaw = 'providers:\n  - module: ./provider.mjs\n';
+      writeFileSync(join(root, 'src', 'generated', 'repo-manifest.json'), JSON.stringify(manifest));
+      writeFileSync(join(root, 'provider.mjs'), `export default () => ({
+        id: 'host-provider', name: 'Host provider',
+        resolve: async () => ({ edges: [], nodes: [{
+          id: 'host-node', title: 'Host provider node', cluster: 'basics', content: '',
+          rawContent: '', connections: [], source: { type: 'external', provider: 'host-provider' },
+        }] }),
+      });`);
+      vi.stubEnv('VITE_KB_HOST_ROOT', root);
+      vi.stubEnv('VITE_KB_LOCAL', 'true');
+      const output = await build({
+        configFile: fileURLToPath(new URL('../vite.config.ts', import.meta.url)),
+        root: fileURLToPath(new URL('../', import.meta.url)),
+        build: { write: false },
+        logLevel: 'silent',
+      });
+      const bundle = Array.isArray(output) ? output[0] : output;
+      if (!('output' in bundle)) throw new Error('Expected build output, not a watcher');
+      const snapshot = bundle.output.find(asset => asset.fileName.startsWith('assets/field-guide-snapshot-'));
+
+      expect(snapshot?.type).toBe('asset');
+      expect(snapshot && 'source' in snapshot ? snapshot.source.toString() : '').toContain('Host provider node');
+    } finally {
+      vi.unstubAllEnvs();
       rmSync(root, { recursive: true, force: true });
     }
   });

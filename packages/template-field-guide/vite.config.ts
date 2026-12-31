@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import { join, resolve } from 'node:path';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { loadSnapshot, snapshotPlugin } from './snapshot';
@@ -9,14 +10,19 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
   // `test` exercises live loading against the GitHub Twin; `bundled` builds from a fixture manifest.
   const bundledFixture = mode === 'bundled';
   const env = loadEnv(mode, process.cwd());
+  const hostRoot = env.VITE_KB_HOST_ROOT
+    ? resolve(env.VITE_KB_HOST_ROOT)
+    : packageFile('../../');
   const required = bundledFixture || (mode !== 'test' && env.VITE_KB_LOCAL === 'true');
   // Preview serves already-built assets, so it must not depend on build-time inputs.
   const snapshot = !isPreview && (required || (mode !== 'test' && command === 'build'))
     ? await loadSnapshot(
-      packageFile(bundledFixture ? './test/fixtures/repo-manifest.json' : '../../src/generated/repo-manifest.json'),
+      bundledFixture
+        ? packageFile('./test/fixtures/repo-manifest.json')
+        : join(hostRoot, 'src/generated/repo-manifest.json'),
       {
         required,
-        providerRoot: packageFile('../../'),
+        providerRoot: hostRoot,
         repository: { owner: env.VITE_KB_OWNER, repo: env.VITE_KB_REPO },
       },
     )
