@@ -53,4 +53,62 @@ describe('Brief build snapshot', () => {
     const snapshot = await buildBriefSnapshot(root);
     expect(snapshot.repository).toEqual({ owner: 'configured-owner', repo: 'configured-repo' });
   });
+
+  it('applies host configuration and custom content paths without a manifest', async () => {
+    mkdirSync(join(root, 'docs'));
+    writeFileSync(join(root, 'config.yaml'), 'source:\n  owner: acme\n  repo: handbook\n  path: docs\nclusters:\n  special:\n    name: Special\n    color: "#123456"\n');
+    writeFileSync(join(root, 'docs', 'guide.md'), '---\nid: custom-guide\ntitle: Custom guide\ncluster: special\n---\n\nGuide.\n');
+    const snapshot = await buildBriefSnapshot(root);
+    expect(snapshot.graph.nodes.find(node => node.id === 'custom-guide')).toMatchObject({ cluster: 'special' });
+    expect(snapshot.repository).toEqual({ owner: 'acme', repo: 'handbook' });
+    expect(snapshot.graph.nodes.find(node => node.id === 'repo-root')?.title).toContain('handbook');
+  });
+
+  it('finds configuration in an explicitly selected content directory', async () => {
+    mkdirSync(join(root, 'docs'));
+    writeFileSync(join(root, 'docs', 'config.yml'), 'source:\n  owner: acme\n  repo: handbook\n');
+    writeFileSync(join(root, 'docs', 'guide.md'), '---\nid: custom-guide\ntitle: Custom guide\n---\n\nGuide.\n');
+    const snapshot = await buildBriefSnapshot(root, undefined, 'docs');
+    expect(snapshot.graph.nodes.some(node => node.id === 'custom-guide')).toBe(true);
+    expect(snapshot.repository).toEqual({ owner: 'acme', repo: 'handbook' });
+    expect((await buildBriefSnapshot(root, undefined, join(root, 'docs'))).graph.nodes.some(node => node.id === 'custom-guide')).toBe(true);
+    await expect(buildBriefSnapshot(root, undefined, '../outside')).rejects.toThrow(/content path.*outside/i);
+  });
+
+  it('uses manifest metadata as the graph repository identity unless explicitly overridden', async () => {
+    const manifest = await buildManifest(new FileSystemSource(root));
+    manifest.repoMetadata = {
+      name: 'host-repo', description: '', html_url: '', homepage: '', default_branch: 'main',
+      stargazers_count: 0, forks_count: 0, private: false, topics: [],
+      primary_language: '', languages: [], owner: { login: 'host-owner', avatar_url: '' },
+    };
+    mkdirSync(join(root, 'src', 'generated'), { recursive: true });
+    const path = join(root, 'src', 'generated', 'repo-manifest.json');
+    writeFileSync(path, JSON.stringify(manifest));
+    expect((await buildBriefSnapshot(root)).graph.nodes.find(node => node.id === 'repo-root')?.title).toContain('host-repo');
+    manifest.configRaw = 'source:\n  owner: configured-owner\n  repo: configured-repo\n';
+    writeFileSync(path, JSON.stringify(manifest));
+    expect((await buildBriefSnapshot(root)).graph.nodes.find(node => node.id === 'repo-root')?.title).toContain('configured-repo');
+  });
+
+  it('applies logical path mappings while excluding the duplicate generated artifact', async () => {
+    const manifest = await buildManifest(new FileSystemSource(root));
+    manifest.configRaw = 'pathMappings:\n  - from: packages/template-atlas/src\n    to: src\n';
+    manifest.tree.push(
+      { path: 'src', type: 'tree' },
+      { path: 'src/generated', type: 'tree' },
+      { path: 'src/generated/repo-manifest.json', type: 'blob' },
+      { path: 'packages/template-atlas/src', type: 'tree' },
+      { path: 'packages/template-atlas/src/App.tsx', type: 'blob' },
+      { path: 'packages/template-atlas/src/generated/repo-manifest.json', type: 'blob' },
+    );
+    mkdirSync(join(root, 'src', 'generated'), { recursive: true });
+    writeFileSync(join(root, 'src', 'generated', 'repo-manifest.json'), JSON.stringify(manifest));
+    const snapshot = await buildBriefSnapshot(root);
+    expect(snapshot.graph.nodes.find(node => node.id === 'file-src/App.tsx')?.source)
+      .toMatchObject({ path: 'packages/template-atlas/src/App.tsx' });
+    manifest.tree.push({ path: 'src/Other.tsx', type: 'blob' });
+    writeFileSync(join(root, 'src', 'generated', 'repo-manifest.json'), JSON.stringify(manifest));
+    await expect(buildBriefSnapshot(root)).rejects.toThrow(/pathMappings collision/);
+  });
 });

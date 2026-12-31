@@ -8,6 +8,7 @@ export default defineConfig(({ mode }) => {
   const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
   const viteEnv = loadEnv(mode, process.cwd(), 'VITE_');
   const hostRoot = resolve(process.env.VITE_KB_HOST_ROOT ?? viteEnv.VITE_KB_HOST_ROOT ?? repoRoot);
+  const contentPath = process.env.VITE_KB_PATH ?? viteEnv.VITE_KB_PATH;
   const virtualId = 'virtual:brief-snapshot';
   const resolvedId = `\0${virtualId}`;
 
@@ -20,7 +21,7 @@ export default defineConfig(({ mode }) => {
         },
         async load(id) {
           if (id !== resolvedId) return;
-          const snapshot = await buildBriefSnapshot(hostRoot, mode === 'test' ? repoRoot : undefined);
+          const snapshot = await buildBriefSnapshot(hostRoot, mode === 'test' ? repoRoot : undefined, contentPath);
           return `export default ${JSON.stringify(snapshot)};`;
         },
       },

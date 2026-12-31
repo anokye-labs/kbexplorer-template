@@ -1,14 +1,39 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { DEFAULT_CONFIG, loadKnowledgeBase } from '@anokye-labs/kbexplorer-engine';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { DEFAULT_CONFIG, loadKnowledgeBase, toLogicalPath } from '@anokye-labs/kbexplorer-engine';
 import { buildManifest, FileSystemSource, ManifestSource } from '@anokye-labs/kbexplorer-engine/sources';
 import { parse as parseYaml } from 'yaml';
 
-export async function buildBriefSnapshot(root, fixtureRoot) {
+export async function buildBriefSnapshot(root, fixtureRoot, contentPath = 'content') {
   const manifestPath = join(root, 'src', 'generated', 'repo-manifest.json');
-  const manifest = existsSync(manifestPath)
-    ? JSON.parse(readFileSync(manifestPath, 'utf8'))
-    : await buildManifest(new FileSystemSource(root));
+  let manifest;
+  if (existsSync(manifestPath)) {
+    manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  } else {
+    const resolveContentPath = path => {
+      const local = relative(resolve(root), resolve(root, path));
+      if (local === '..' || local.startsWith(`..${sep}`) || isAbsolute(local)) {
+        throw new Error('Content path is outside the host repository');
+      }
+      return local.split(sep).join('/');
+    };
+    contentPath = resolveContentPath(contentPath);
+    let configRaw = null;
+    for (const path of [join(contentPath, 'config.yaml'), join(contentPath, 'config.yml'), 'config.yaml', 'config.yml']) {
+      try {
+        configRaw = readFileSync(join(root, path), 'utf8');
+        break;
+      } catch (error) {
+        if (error.code !== 'ENOENT' && error.code !== 'EISDIR') throw error;
+      }
+    }
+    const localConfig = configRaw ? parseYaml(configRaw) ?? {} : {};
+    const source = new FileSystemSource(root, {
+      contentPath: resolveContentPath(localConfig.source?.path ?? contentPath),
+      contentModelPath: localConfig.structuredContent?.path ?? 'content-model',
+    });
+    manifest = await buildManifest(source, { configRaw });
+  }
 
   if (fixtureRoot) {
     const fixture = JSON.parse(readFileSync(join(fixtureRoot, 'tests', 'golden', 'fixtures', 'remote-api.json'), 'utf8'));
@@ -26,13 +51,45 @@ export async function buildBriefSnapshot(root, fixtureRoot) {
     };
   }
 
-  const configured = manifest.configRaw ? parseYaml(manifest.configRaw) : {};
+  const configured = manifest.configRaw ? parseYaml(manifest.configRaw) ?? {} : {};
   const config = {
     ...DEFAULT_CONFIG,
     ...configured,
-    source: { ...DEFAULT_CONFIG.source, ...configured?.source },
+    source: {
+      ...DEFAULT_CONFIG.source,
+      owner: manifest.repoMetadata?.owner?.login ?? '',
+      repo: manifest.repoMetadata?.name ?? basename(root),
+      ...configured?.source,
+    },
   };
-  const { graph } = await loadKnowledgeBase(new ManifestSource(manifest, config), config);
+  if (configured.pathMappings !== undefined && !Array.isArray(configured.pathMappings)) {
+    throw new Error('pathMappings must be an array');
+  }
+  const mappings = (configured.pathMappings ?? []).map(mapping => {
+    if (!mapping || typeof mapping.from !== 'string' || typeof mapping.to !== 'string') {
+      throw new Error('Each pathMappings entry must contain string from and to paths');
+    }
+    return { from: mapping.from, to: mapping.to };
+  });
+  const hostHasPublic = manifest.tree.some(item => item.path === 'public' || item.path.startsWith('public/'));
+  const pathMappings = hostHasPublic ? mappings.filter(mapping => mapping.to !== 'public') : mappings;
+  const generatedCopy = 'packages/template-atlas/src/generated/repo-manifest.json';
+  const generatedRoot = 'src/generated/repo-manifest.json';
+  const generatedCopyEntry = manifest.tree.find(item => item.path === generatedCopy);
+  const excludeTreeFiles = pathMappings.length &&
+    (!generatedCopyEntry || generatedCopyEntry.type === 'blob') &&
+    manifest.tree.some(item => item.path === 'packages/template-atlas/src' ||
+      item.path.startsWith('packages/template-atlas/src/')) &&
+    manifest.tree.some(item => item.type === 'blob' && item.path === generatedRoot) &&
+    toLogicalPath(generatedCopy, pathMappings) === generatedRoot
+    ? [generatedRoot]
+    : [];
+  const { graph } = await loadKnowledgeBase(
+    new ManifestSource(manifest, config, { excludeTreeFiles }),
+    config,
+    undefined,
+    { pathMappings },
+  );
   if (!graph.nodes.length) throw new Error('Brief snapshot contains no nodes');
   const identity = (owner, repo) =>
     typeof owner === 'string' && owner.trim() && typeof repo === 'string' && repo.trim()

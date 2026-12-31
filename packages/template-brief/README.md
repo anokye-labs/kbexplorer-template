@@ -16,4 +16,6 @@ npm run test:e2e --workspace @anokye-labs/kbexplorer-template-brief
 
 Brief builds a graph from `src/generated/repo-manifest.json` using the public Engine `ManifestSource` and `loadKnowledgeBase` APIs. Generate an augmented manifest before a production build to include GitHub work items, as with Atlas. When no manifest exists, the build generates a local filesystem snapshot instead. Set `VITE_KB_HOST_ROOT` to use a host repository's manifest and content. The graph is bundled as a lazy-loaded asset; visitors make no GitHub API requests and the snapshot changes only on rebuild. Test-mode builds use the checked-in GitHub twin fixture for work items.
 
+For filesystem snapshots, configuration is read from the selected content directory (default `content`, configurable with `VITE_KB_PATH`) or the repository root. A configured `source.path` selects the authored content directory.
+
 The header displays the repository identity from manifest metadata, or the explicitly configured source when metadata is unavailable. If neither provides a complete identity, it shows no repository name. Test-mode builds use a distinct fixture identity to exercise this path.
