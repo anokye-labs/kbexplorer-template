@@ -45,12 +45,26 @@ function generatedExclusions({ tree }: RepoManifest, pathMappings: PathMapping[]
     : [];
 }
 
+/** The manifest does not record which repository it describes, so the build settings do. */
+export interface Repository {
+  owner?: string;
+  repo?: string;
+}
+
 /** `providerRoot` is the directory that relative provider modules are loaded from. */
-export async function buildSnapshot(manifest: RepoManifest, providerRoot?: string): Promise<Snapshot> {
+export async function buildSnapshot(
+  manifest: RepoManifest,
+  providerRoot?: string,
+  repository: Repository = {},
+): Promise<Snapshot> {
   const config = {
     ...DEFAULT_CONFIG,
     ...(manifest.configRaw ? yaml.parse(manifest.configRaw) : {}),
-    source: DEFAULT_CONFIG.source,
+    source: {
+      ...DEFAULT_CONFIG.source,
+      owner: repository.owner?.trim() || DEFAULT_CONFIG.source.owner,
+      repo: repository.repo?.trim() || DEFAULT_CONFIG.source.repo,
+    },
   };
   const pathMappings = applicablePathMappings(config.pathMappings, manifest.tree);
   const excludeTreeFiles = generatedExclusions(manifest, pathMappings);
@@ -74,13 +88,13 @@ export async function buildSnapshot(manifest: RepoManifest, providerRoot?: strin
 /** Reads the manifest if there is one; `required` turns its absence into a build failure. */
 export async function loadSnapshot(
   manifestPath: string,
-  { required, providerRoot }: { required: boolean; providerRoot?: string },
+  { required, providerRoot, repository }: { required: boolean; providerRoot?: string; repository?: Repository },
 ): Promise<Snapshot | null> {
   if (!existsSync(manifestPath)) {
     if (required) throw new Error(`Field Guide manifest not found: ${manifestPath}. Run \`kbx manifest\` first.`);
     return null;
   }
-  return buildSnapshot(JSON.parse(readFileSync(manifestPath, 'utf8')) as RepoManifest, providerRoot);
+  return buildSnapshot(JSON.parse(readFileSync(manifestPath, 'utf8')) as RepoManifest, providerRoot, repository);
 }
 
 export function snapshotPlugin({ fileName, json }: Snapshot): Plugin {

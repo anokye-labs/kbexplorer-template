@@ -28,7 +28,18 @@ describe('Field Guide Vite config', () => {
     expect(loadSnapshot).toHaveBeenCalledWith(expect.any(String), {
       required: true,
       providerRoot: fileURLToPath(new URL('../../../', import.meta.url)),
+      repository: expect.any(Object),
     });
+  });
+
+  it('names the snapshot repository from the same settings as live loading', async () => {
+    vi.stubEnv('VITE_KB_OWNER', 'octo');
+    vi.stubEnv('VITE_KB_REPO', 'host-project');
+    await configure({ command: 'build', mode: 'bundled' });
+
+    expect(loadSnapshot).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+      repository: { owner: 'octo', repo: 'host-project' },
+    }));
   });
 
   it('does not derive a snapshot when previewing built output', async () => {
@@ -52,6 +63,7 @@ describe('Field Guide Vite config', () => {
       expect(loadSnapshot).toHaveBeenCalledWith(expect.any(String), {
         required: true,
         providerRoot: fileURLToPath(new URL('../../../', import.meta.url)),
+        repository: expect.any(Object),
       });
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -70,6 +82,7 @@ describe('Field Guide Vite config', () => {
       expect(loadSnapshot).toHaveBeenCalledWith(expect.any(String), {
         required: false,
         providerRoot: fileURLToPath(new URL('../../../', import.meta.url)),
+        repository: expect.any(Object),
       });
     } finally {
       rmSync(root, { recursive: true, force: true });

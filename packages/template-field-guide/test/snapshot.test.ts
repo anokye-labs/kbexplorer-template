@@ -50,6 +50,18 @@ describe('Field Guide build-time snapshot', () => {
     expect(ids).not.toContain('file-packages/template-atlas/src/main.ts');
   });
 
+  it('names the repository root after the configured repository, ignoring blank values', async () => {
+    const manifest = JSON.parse(readFileSync(fixture, 'utf8'));
+    const rootOf = async (repo: string) => JSON.parse((await buildSnapshot(manifest, undefined, { owner: 'octo', repo })).json)
+      .nodes.find((node: { id: string }) => node.id === 'repo-root');
+
+    expect(await rootOf(' host-project ')).toMatchObject({
+      title: 'host-project',
+      rawContent: expect.stringContaining('## host-project\n'),
+    });
+    expect((await rootOf('  ')).title).toBe('kbexplorer');
+  });
+
   it('loads provider modules from the provider root', async () => {
     const root = mkdtempSync(join(tmpdir(), 'field-guide-provider-'));
     try {
