@@ -247,6 +247,9 @@ Engine's `ManifestSource` and `loadKnowledgeBase` and emits the graph as a hashe
 JSON asset. The page fetches only that asset: no GitHub API calls, so rate limits
 cannot break it, and it shows the content of the repository the manifest was
 generated from. `VITE_KB_LOCAL=true` makes a missing manifest fail the build.
+The manifest config's `pathMappings` apply as in Atlas, and relative provider
+modules load from the repository root, independently of `VITE_BASE_PATH`.
+`vite preview` serves the built files without reading the manifest.
 `snapshot.ts` is Node-only build code and the only file allowed to use the
 Engine's root and `/sources` entries.
 
