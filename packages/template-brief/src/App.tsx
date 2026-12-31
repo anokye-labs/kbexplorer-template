@@ -7,12 +7,14 @@ import {
   resolvePresentationState,
   type BriefFilter,
   type BriefItem,
+  type BriefRepository,
 } from './briefing-model';
 import { templateDescriptor } from './template';
 import './App.css';
 
 interface AppProps {
   graph?: KBGraph | null;
+  repository?: BriefRepository | null;
   status?: 'loading' | 'ready' | 'error';
   errorMessage?: string;
   onRetry?: () => void;
@@ -197,6 +199,7 @@ function EvidencePanel({
 
 export function App({
   graph,
+  repository,
   status = 'ready',
   errorMessage = 'Check the source connection, then retry. Your place in the briefing will be preserved.',
   onRetry,
@@ -228,7 +231,9 @@ export function App({
         </a>
         <div className="topbar-context">
           <span className="context-kicker">Repository readout</span>
-          <span className="context-name">anokye-labs <span aria-hidden="true">/</span> kbexplorer-template</span>
+          {repository ? (
+            <span className="context-name">{repository.owner} <span aria-hidden="true">/</span> {repository.repo}</span>
+          ) : null}
         </div>
         <nav className="top-nav" aria-label="Briefing navigation">
           <a href="#overview">Overview</a>

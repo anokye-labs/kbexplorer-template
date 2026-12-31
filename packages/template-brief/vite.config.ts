@@ -20,8 +20,8 @@ export default defineConfig(({ mode }) => {
         },
         async load(id) {
           if (id !== resolvedId) return;
-          const graph = await buildBriefSnapshot(hostRoot, mode === 'test' ? repoRoot : undefined);
-          return `export default ${JSON.stringify(graph)};`;
+          const snapshot = await buildBriefSnapshot(hostRoot, mode === 'test' ? repoRoot : undefined);
+          return `export default ${JSON.stringify(snapshot)};`;
         },
       },
       react(),

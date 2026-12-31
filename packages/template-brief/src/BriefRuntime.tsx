@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { KBGraph } from '@anokye-labs/kbexplorer-core';
 import { App } from './App';
+import type { BriefRepository } from './briefing-model';
 
 type LoadState =
   | { status: 'loading'; graph: null }
-  | { status: 'ready'; graph: KBGraph }
+  | { status: 'ready'; graph: KBGraph; repository: BriefRepository | null }
   | { status: 'error'; graph: null; message: string };
 
 export function BriefRuntime() {
@@ -14,8 +15,8 @@ export function BriefRuntime() {
     let active = true;
 
     void import('virtual:brief-snapshot')
-      .then(({ default: graph }) => {
-        if (active) setLoadState({ status: 'ready', graph });
+      .then(({ default: snapshot }) => {
+        if (active) setLoadState({ status: 'ready', ...snapshot });
       })
       .catch(error => {
         if (!active) return;
@@ -35,6 +36,7 @@ export function BriefRuntime() {
   return (
     <App
       graph={loadState.graph}
+      repository={loadState.status === 'ready' ? loadState.repository : null}
       status={loadState.status}
       errorMessage={loadState.status === 'error' ? loadState.message : undefined}
       onRetry={() => window.location.reload()}

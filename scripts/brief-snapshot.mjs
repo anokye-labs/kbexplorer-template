@@ -16,6 +16,14 @@ export async function buildBriefSnapshot(root, fixtureRoot) {
     manifest.pullRequests = fixture.pullRequests;
     manifest.commits = fixture.commits;
     manifest.releases = fixture.releases;
+    const repository = JSON.parse(readFileSync(join(fixtureRoot, 'twins', 'github', 'fixtures', 'repo.json'), 'utf8'));
+    manifest.repoMetadata = {
+      ...repository,
+      name: 'brief-test-repo',
+      homepage: '', stargazers_count: 0, forks_count: 0, topics: [],
+      primary_language: '', languages: [],
+      owner: { ...repository.owner, login: 'brief-test-owner', avatar_url: '' },
+    };
   }
 
   const configured = manifest.configRaw ? parseYaml(manifest.configRaw) : {};
@@ -26,5 +34,11 @@ export async function buildBriefSnapshot(root, fixtureRoot) {
   };
   const { graph } = await loadKnowledgeBase(new ManifestSource(manifest, config), config);
   if (!graph.nodes.length) throw new Error('Brief snapshot contains no nodes');
-  return graph;
+  const identity = (owner, repo) =>
+    typeof owner === 'string' && owner.trim() && typeof repo === 'string' && repo.trim()
+      ? { owner: owner.trim(), repo: repo.trim() }
+      : null;
+  const repository = identity(manifest.repoMetadata?.owner?.login, manifest.repoMetadata?.name)
+    ?? identity(configured?.source?.owner, configured?.source?.repo);
+  return { graph, repository };
 }

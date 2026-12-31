@@ -16,6 +16,7 @@ for (const failure of ['403', '429', 'network']) {
     });
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Execution Briefing.' })).toBeVisible();
+    await expect(page.locator('.context-name')).toHaveText('brief-test-owner / brief-test-repo');
     await page.getByRole('searchbox', { name: 'Search signals and evidence' }).fill('#58');
     await expect(page.locator('.signal-row').getByRole('button', { name: /Cluster group collapse/ })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'No work to brief yet' })).toHaveCount(0);

@@ -86,6 +86,17 @@ describe('template descriptor', () => {
 });
 
 describe('briefing projection', () => {
+  it('shows the snapshot repository identity instead of a hard-coded repository', () => {
+    const markup = renderApp({
+      graph: demoGraph,
+      repository: { owner: 'host-owner', repo: 'host-repo' },
+    });
+    expect(markup).toContain('host-owner');
+    expect(markup).toContain('host-repo');
+    expect(markup).not.toContain('class="context-name">anokye-labs');
+    expect(renderApp({ graph: demoGraph })).not.toContain('class="context-name"');
+  });
+
   it('loads and searches the shared neutral fixture', () => {
     expect(validateTemplateFixture(neutralFixture).valid).toBe(true);
     const loaded = loadTemplateFixture(neutralFixture);
