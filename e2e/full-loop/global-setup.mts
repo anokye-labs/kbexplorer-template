@@ -42,7 +42,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
 
 const FIXTURES_DIR = resolve(REPO_ROOT, 'twins', 'github', 'fixtures');
-const MANIFEST_OUT = resolve(REPO_ROOT, 'src', 'generated', 'repo-manifest.json');
+const MANIFEST_OUT = resolve(REPO_ROOT, 'packages', 'template-atlas', 'src', 'generated', 'repo-manifest.json');
 const DTU_DIR = resolve(REPO_ROOT, '.dtu');
 const STATE_FILE = resolve(DTU_DIR, 'full-loop-state.json');
 
@@ -217,7 +217,7 @@ export default async function globalSetup() {
     const manifest = await buildManifest(new FileSystemSource(REPO_ROOT, { contentPath: 'content' }), { configRaw, augmentFrom }) as unknown as Record<string, unknown>;
 
     // 4. Write the manifest to the app's generated path
-    mkdirSync(resolve(REPO_ROOT, 'src', 'generated'), { recursive: true });
+    mkdirSync(dirname(MANIFEST_OUT), { recursive: true });
     writeFileSync(MANIFEST_OUT, JSON.stringify(manifest, null, 2), 'utf-8');
     console.log(`[full-loop:setup] Manifest written → ${MANIFEST_OUT}`);
 

@@ -80,7 +80,7 @@ test.describe('Full-loop: actor → twin → manifest regen → app render → v
   test('manifest generatedAt is recent (manifest regen actually ran during this test session)', async () => {
     // Confirm the manifest file is fresh — i.e. global setup generated it during the
     // globalSetup of this session and not from a stale prior run.
-    const manifestPath = resolve(REPO_ROOT, 'src', 'generated', 'repo-manifest.json');
+    const manifestPath = resolve(REPO_ROOT, 'packages', 'template-atlas', 'src', 'generated', 'repo-manifest.json');
     const raw = readFileSync(manifestPath, 'utf-8');
     const manifest = JSON.parse(raw) as { generatedAt: string; issues: Array<{ title: string }> };
 
