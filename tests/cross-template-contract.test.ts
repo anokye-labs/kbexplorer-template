@@ -113,6 +113,10 @@ describe('cross-template contract matrix', () => {
       expect(resolveTemplateFixtureProvider(fixture, 'ready').nodes).toEqual(fixture.nodes);
       expect(resolveTemplateFixtureProvider(fixture, 'error', 'Provider unavailable').status)
         .toBe('error');
+      expect(resolveTemplateFixtureProvider(
+        { ...fixture, nodes: [] },
+        'ready',
+      ).status).toBe('empty');
     });
 
     it(`${key} consumes only the public presentation boundary`, () => {
