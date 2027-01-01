@@ -252,7 +252,9 @@ the manifest's repository metadata (`kbx manifest --augment`), then
 The manifest config's `pathMappings` apply as in Atlas, and relative provider
 modules load from the repository root, independently of `VITE_BASE_PATH`.
 For a nested template checkout, set `VITE_KB_HOST_ROOT` to the host repository
-root; both the manifest and provider modules are resolved from that root.
+root; both the manifest and provider modules are resolved from that root. If
+`<host>/src/generated/repo-manifest.json` is absent, the manifest that `kbx manifest`
+writes into the installed template, `<host>/.kbx/src/generated/repo-manifest.json`, is used.
 `vite preview` serves the built files without reading the manifest.
 `snapshot.ts` is Node-only build code and the only file allowed to use the
 Engine's root and `/sources` entries.

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { defineConfig, loadEnv } from 'vite';
@@ -14,12 +15,17 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
     ? resolve(env.VITE_KB_HOST_ROOT)
     : packageFile('../../');
   const required = bundledFixture || (mode !== 'test' && env.VITE_KB_LOCAL === 'true');
+  // `kbx manifest` run from a host writes into the installed template under `.kbx/`.
+  const hostManifest = [
+    join(hostRoot, 'src/generated/repo-manifest.json'),
+    join(hostRoot, '.kbx/src/generated/repo-manifest.json'),
+  ].find(path => existsSync(path)) ?? join(hostRoot, 'src/generated/repo-manifest.json');
   // Preview serves already-built assets, so it must not depend on build-time inputs.
   const snapshot = !isPreview && (required || (mode !== 'test' && command === 'build'))
     ? await loadSnapshot(
       bundledFixture
         ? packageFile('./test/fixtures/repo-manifest.json')
-        : join(hostRoot, 'src/generated/repo-manifest.json'),
+        : hostManifest,
       {
         required,
         providerRoot: hostRoot,

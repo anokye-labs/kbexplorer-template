@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadEnv, type ConfigEnv, type UserConfigFnPromise } from 'vite';
@@ -43,6 +43,31 @@ describe('Field Guide Vite config', () => {
       expect(loadSnapshot).toHaveBeenCalledWith(
         join(root, 'src/generated/repo-manifest.json'),
         expect.objectContaining({ required: true, providerRoot: root }),
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('falls back to the installed .kbx manifest that kbx writes for a host', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'field-guide-host-'));
+    try {
+      mkdirSync(join(root, '.kbx/src/generated'), { recursive: true });
+      writeFileSync(join(root, '.kbx/src/generated/repo-manifest.json'), '{}');
+      vi.stubEnv('VITE_KB_HOST_ROOT', root);
+      vi.stubEnv('VITE_KB_LOCAL', 'true');
+      await configure({ command: 'build', mode: 'production' });
+      expect(loadSnapshot).toHaveBeenLastCalledWith(
+        join(root, '.kbx/src/generated/repo-manifest.json'),
+        expect.objectContaining({ required: true, providerRoot: root }),
+      );
+
+      mkdirSync(join(root, 'src/generated'), { recursive: true });
+      writeFileSync(join(root, 'src/generated/repo-manifest.json'), '{}');
+      await configure({ command: 'build', mode: 'production' });
+      expect(loadSnapshot).toHaveBeenLastCalledWith(
+        join(root, 'src/generated/repo-manifest.json'),
+        expect.anything(),
       );
     } finally {
       rmSync(root, { recursive: true, force: true });
