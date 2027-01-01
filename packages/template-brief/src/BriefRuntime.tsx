@@ -1,14 +1,11 @@
 import { useEffect, useState } from 'react';
-import type { EngineEnv } from '@anokye-labs/kbexplorer-engine/browser';
 import type { KBGraph } from '@anokye-labs/kbexplorer-core';
 import { App } from './App';
-import { templateDescriptor } from './template';
-
-declare const __KBX_ENGINE_ENV__: EngineEnv;
+import type { BriefRepository } from './briefing-model';
 
 type LoadState =
   | { status: 'loading'; graph: null }
-  | { status: 'ready'; graph: KBGraph }
+  | { status: 'ready'; graph: KBGraph; repository: BriefRepository | null }
   | { status: 'error'; graph: null; message: string };
 
 export function BriefRuntime() {
@@ -17,23 +14,9 @@ export function BriefRuntime() {
   useEffect(() => {
     let active = true;
 
-    void import('@anokye-labs/kbexplorer-engine/browser')
-      .then(({ DEFAULT_CONFIG, GitHubApiSource, loadKnowledgeBase }) => {
-        const config = {
-          ...DEFAULT_CONFIG,
-          title: templateDescriptor.title,
-          subtitle: 'Decision-ready repository readout',
-          source: {
-            owner: 'anokye-labs',
-            repo: 'kbexplorer-template',
-            branch: 'main',
-          },
-        };
-        const source = new GitHubApiSource(config.source, 'summary', __KBX_ENGINE_ENV__);
-        return loadKnowledgeBase(config, { source, env: __KBX_ENGINE_ENV__ });
-      })
-      .then(graph => {
-        if (active) setLoadState({ status: 'ready', graph });
+    void import('virtual:brief-snapshot')
+      .then(({ default: snapshot }) => {
+        if (active) setLoadState({ status: 'ready', ...snapshot });
       })
       .catch(error => {
         if (!active) return;
@@ -53,6 +36,7 @@ export function BriefRuntime() {
   return (
     <App
       graph={loadState.graph}
+      repository={loadState.status === 'ready' ? loadState.repository : null}
       status={loadState.status}
       errorMessage={loadState.status === 'error' ? loadState.message : undefined}
       onRetry={() => window.location.reload()}

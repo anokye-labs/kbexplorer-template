@@ -32,6 +32,8 @@ describe('clean-room presentation boundary', () => {
         expect(source, file).not.toMatch(pattern);
       }
     }
-    expect([...engineImports]).toEqual(PRESENTATION_BOUNDARY_POLICY.allowedEngineEntryPoints);
+    for (const entry of engineImports) {
+      expect(PRESENTATION_BOUNDARY_POLICY.allowedEngineEntryPoints).toContain(entry);
+    }
   });
 });

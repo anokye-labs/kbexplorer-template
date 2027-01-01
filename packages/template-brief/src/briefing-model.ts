@@ -1,5 +1,10 @@
 import type { KBGraph, KBNode } from '@anokye-labs/kbexplorer-core';
 
+export interface BriefRepository {
+  owner: string;
+  repo: string;
+}
+
 export type BriefFilter = 'all' | 'blocked' | 'open' | 'evidence' | 'closed';
 export type BriefStatusGroup = 'blocked' | 'open' | 'evidence' | 'closed';
 export type PresentationState = 'loading' | 'ready' | 'empty' | 'error';

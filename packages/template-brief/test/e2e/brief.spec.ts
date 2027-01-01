@@ -1,6 +1,30 @@
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
+for (const failure of ['403', '429', 'network']) {
+  test(`bundled repository content is available with GitHub ${failure}`, async ({ page }) => {
+    let apiRequests = 0;
+    await page.route(/https?:\/\/(api\.github\.com|127\.0\.0\.1:3456)\//, route => {
+      apiRequests++;
+      return failure === 'network'
+        ? route.abort()
+        : route.fulfill({
+          status: Number(failure),
+          headers: { 'x-ratelimit-remaining': '0' },
+          body: '{"message":"API rate limit exceeded"}',
+        });
+    });
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'Execution Briefing.' })).toBeVisible();
+    await expect(page.locator('.context-name')).toHaveText('brief-test-owner / brief-test-repo');
+    await page.getByRole('searchbox', { name: 'Search signals and evidence' }).fill('#58');
+    await expect(page.locator('.signal-row').getByRole('button', { name: /Cluster group collapse/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'No work to brief yet' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'The briefing could not load' })).toHaveCount(0);
+    expect(apiRequests).toBe(0);
+  });
+}
+
 test('decision audit opens a source issue and preserves its context', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Execution Briefing.' })).toBeVisible();
@@ -77,30 +101,24 @@ test('empty filter state offers a keyboard-operable recovery action', async ({ p
   await expect(page.locator('.signal-row').first()).toBeVisible();
 });
 
-test('engine load errors show a retry action and recover when the chunk returns', async ({ page }) => {
+test('large snapshots load more signals without restricting search', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.signal-row')).toHaveCount(40);
+  await page.getByRole('button', { name: 'Show more signals' }).click();
+  await expect(page.locator('.signal-row')).toHaveCount(80);
+  await page.getByRole('searchbox', { name: 'Search signals and evidence' }).fill('#58');
+  await expect(page.locator('.signal-row').getByRole('button', { name: /Cluster group collapse/ })).toBeVisible();
+});
+
+test('snapshot load errors show a retry action and recover when the chunk returns', async ({ page }) => {
   let unavailable = true;
-  await page.route('**/browser-*.js', route => unavailable
+  await page.route('**/*brief-snapshot-*.js', route => unavailable
     ? route.abort()
     : route.continue());
 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'The briefing could not load' })).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('could not be loaded');
-  await expect(page.getByRole('link', { name: 'Back to briefing overview' })).toHaveCount(0);
-
-  unavailable = false;
-  await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByRole('heading', { name: 'Execution Briefing.' })).toBeVisible({ timeout: 20000 });
-});
-
-test('empty source state retries and recovers when the source becomes available', async ({ page }) => {
-  let unavailable = true;
-  await page.route('http://127.0.0.1:3456/**', route => unavailable
-    ? route.abort()
-    : route.continue());
-
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'No work to brief yet' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Back to briefing overview' })).toHaveCount(0);
 
   unavailable = false;
