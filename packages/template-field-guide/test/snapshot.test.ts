@@ -102,6 +102,38 @@ describe('Field Guide build-time snapshot', () => {
     }
   });
 
+  it('passes configured branch and path to providers while retaining source defaults', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'field-guide-source-'));
+    try {
+      writeFileSync(join(root, 'provider.mjs'), `export default () => ({
+        id: 'source-provider', name: 'Source provider',
+        resolve: async ({ config }) => ({ edges: [], nodes: [{
+          id: 'source-node', title: 'Source node', cluster: 'basics', content: '',
+          rawContent: JSON.stringify(config.source), connections: [],
+          source: { type: 'external', provider: 'source-provider' },
+        }] }),
+      });`);
+      const manifest = JSON.parse(readFileSync(fixture, 'utf8'));
+      const sourceFor = async (source: string) => {
+        const graph = JSON.parse((await buildSnapshot({
+          ...manifest,
+          configRaw: `source:\n${source}\nproviders:\n  - module: ./provider.mjs\n`,
+        }, root, { owner: 'fallback-owner', repo: 'fallback-repo' })).json);
+        const node = graph.nodes.find((entry: { id: string }) => entry.id === 'source-node');
+        return JSON.parse(node.rawContent);
+      };
+
+      expect(await sourceFor('  branch: release\n  path: handbook')).toMatchObject({
+        owner: 'fallback-owner', repo: 'fallback-repo', branch: 'release', path: 'handbook',
+      });
+      expect(await sourceFor('  repo: configured-repo\n  path: ""')).toMatchObject({
+        owner: 'fallback-owner', repo: 'configured-repo', branch: 'main', path: '',
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('builds a snapshot from a nested checkout host manifest and provider', async () => {
     const root = mkdtempSync(join(tmpdir(), 'field-guide-host-'));
     try {

@@ -66,6 +66,7 @@ export async function buildSnapshot(
     ...configured,
     source: {
       ...DEFAULT_CONFIG.source,
+      ...configured.source,
       owner: firstName(configured.source?.owner, manifest.repoMetadata?.owner?.login, repository.owner)
         ?? DEFAULT_CONFIG.source.owner,
       repo: firstName(configured.source?.repo, manifest.repoMetadata?.name, repository.repo)
