@@ -114,3 +114,11 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full contributor workflow (issu
 Repo-local skills live under `.agents/skills/`.
 
 - **wbs-builder** ([`.agents/skills/wbs-builder/SKILL.md`](.agents/skills/wbs-builder/SKILL.md)) — when asked to plan a program in GitHub (e.g. "create a WBS", "break this epic into issues", "scaffold the Epic → Feature → Task hierarchy"), use this skill to materialize real GitHub issues with native issue **types**, parent/child **sub-issues**, and **blocked-by** dependency edges via the GraphQL API, before any implementation begins. It ships a resumable runner (`scripts/create-wbs.mjs`) and an authoring guide (`references/wbs-authoring.md`). **Issue-type IDs are org-scoped — the runner discovers repo and type IDs at runtime by name and never assumes another org's IDs.**
+## Publishing Policy
+
+- The template application package itself is private and is never published to npm.
+- Never publish directly to npm (`npm publish`) from local machines, scripts, or CI workflows.
+- Never create, store, or pass static npm tokens (such as `NPM_TOKEN`, bypass-2FA granular tokens, or a non-empty `NODE_AUTH_TOKEN`) in code, `.npmrc`, or GitHub Actions workflows.
+- Automated releases for `@anokye-labs/kbexplorer-view-kit` run only from `.github/workflows/publish-view-kit.yml` via GitHub Actions OIDC Trusted Publishing using `npm stage publish --workspace @anokye-labs/kbexplorer-view-kit --access public --provenance` with `NODE_AUTH_TOKEN: ''` (explicit empty string so setup-node does not leave an unresolved placeholder in `.npmrc`).
+- Staged releases do not become public until the repository owner reviews and approves them on npmjs.com with two-factor authentication (2FA).
+- Agents must not push release tags (`view-kit-v*`), run `npm publish` or `npm stage publish`, or change package publishing settings without explicit owner approval for that release.
