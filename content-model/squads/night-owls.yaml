@@ -8,6 +8,6 @@ name: Night Owls
 mission: After-hours reliability coverage
 members:
   - ada
-workstream: personalization-discovery
+workstream: content-discovery
 knowledgeAreas:
   - reliability

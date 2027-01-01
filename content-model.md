@@ -1,8 +1,8 @@
-# Xbox Personalization — Content Model & Files-to-Graph Pipeline
+# KBX sample — Content Model & Files-to-Graph Pipeline
 
 > Authoritative description of the entity content model used by this repo and how the per-entity files on disk get turned into the knowledge-graph artifact the KB Explorer (and any future consumer) renders.
 >
-> Captures the state of branch `hsomu-microsoft/graph-as-navigation` (PR #159) at HEAD `29dd00a2`, after rebase onto the Multi-Org Digital Twin base (PR #155, `dc36fb65`).
+> Captures the upstream model as it stood when this template adopted it. The names and values in the examples are samples.
 
 > [!NOTE]
 > **Historical / upstream reference — not a literal spec of this repo's shipped sample.**
@@ -34,7 +34,7 @@ Everything in the content model breaks down into three layers stacked on top of 
 
 | Layer | Lives in | What it is |
 |---|---|---|
-| **Identity** | `/teamops.yaml` | Single line — `identity: { scheme: kg, authority: xbox.com, org: personalization }` — that anchors every `kg://` URN this repo emits. |
+| **Identity** | `/teamops.yaml` | Single line — `identity: { scheme: kg, authority: anokye-labs, org: product }` — that anchors every `kg://` URN this repo emits. |
 | **Shape** | `/schema/` (`conventions.yaml`, `edges.yaml`, `lifecycle.yaml`, `entities/*.schema.json`) | The data model itself — kinds, fields, edges, lifecycle bands, where each kind lives on disk, what its URN looks like. |
 | **Content** | `/priorities`, `/workstreams`, `/squads`, `/missions`, `/orgs`, `/people`, `/cycles`, ... | The actual entity instances (YAML/JSON), one file per entity (except `person`, which is roster-loaded). |
 
@@ -47,8 +47,8 @@ The single contract between the three layers is the `kg://` URN. Every entity in
 ```yaml
 identity:
   scheme: kg              # native KG scheme; the only one supported
-  authority: xbox.com     # the URN authority — not a DNS hostname, an identifier
-  org: personalization    # injected between <kind-path> and <id> for org-scoped kinds
+  authority: anokye-labs     # the URN authority — not a DNS hostname, an identifier
+  org: product    # injected between <kind-path> and <id> for org-scoped kinds
   passthrough_schemes:    # URLs that ARE the URN (no rewriting)
     - https
     - http
@@ -56,10 +56,10 @@ identity:
 
 This is the only fixed path the platform depends on. Two URN shapes fall out of it:
 
-- **Authority-scoped**: `kg://xbox.com/<kind-path>/<id>` — cross-org by design (org, person, cycle, entity-schema, github-issue, github-pr)
-- **Org-scoped**: `kg://xbox.com/<kind-path>/personalization/<id>` — owned by an org (priority, workstream, squad, mission, decision, contract, surface, notes-blob, org-change, workstream-cycle, cycle-review)
+- **Authority-scoped**: `kg://anokye-labs/<kind-path>/<id>` — cross-org by design (org, person, cycle, entity-schema, github-issue, github-pr)
+- **Org-scoped**: `kg://anokye-labs/<kind-path>/product/<id>` — owned by an org (priority, workstream, squad, mission, decision, contract, surface, notes-blob, org-change, workstream-cycle, cycle-review)
 
-The `<kind-path>` segment comes from `schema/conventions.yaml#storage.<kind>.path`. The `personalization` segment comes from `identity.org` here. A second org adopting this platform changes one line in this file (or runs in its own fork) — *not* every schema file.
+The `<kind-path>` segment comes from `schema/conventions.yaml#storage.<kind>.path`. The `product` segment comes from `identity.org` here. A second org adopting this platform changes one line in this file (or runs in its own fork) — *not* every schema file.
 
 ### Passthrough URNs
 
@@ -70,11 +70,11 @@ github-issue:
   pattern: 'github/issues/<id>.yaml'
   passthrough:
     url_template: 'https://github.com/{owner}/{repo}/issues/{id}'
-    owner: gaming-microsoft
-    repo: Xbox-Personalization
+    owner: anokye-labs
+    repo: kbexplorer-template
 ```
 
-So a GitHub PR's URN is just `https://github.com/gaming-microsoft/Xbox-Personalization/pull/159` — first-class in the graph, no special handling.
+So a GitHub PR's URN is just `https://github.com/anokye-labs/kbexplorer-template/pull/159` — first-class in the graph, no special handling.
 
 ---
 
@@ -96,49 +96,49 @@ The 16 kinds and where they sit:
 
 | Kind | Disk pattern | Org-scoped | Lifecycle | URN example |
 |---|---|---|---|---|
-| `priority` | `priorities/<id>.yaml` | yes | durable | `kg://xbox.com/priorities/personalization/sp1-modern-personalized-experiences` |
-| `org` | `orgs/<slug>.yaml` | no | durable | `kg://xbox.com/orgs/personalization` |
-| `workstream` | `workstreams/<id>.yaml` | yes | durable | `kg://xbox.com/workstreams/personalization/discovery` |
-| `squad` | `squads/<id>.yaml` | yes | durable | `kg://xbox.com/squads/personalization/game-assist` |
-| `surface` | `surfaces/<id>.yaml` | yes | durable (PROPOSED) | `kg://xbox.com/surfaces/personalization/<id>` |
-| `notes-blob` | `notes-blobs/<id>.yaml` | yes | durable | `kg://xbox.com/notes-blobs/personalization/<id>` |
-| `person` | `people/chart-data.json` + `people/people.json` | no | durable | `kg://xbox.com/people/<alias>` |
-| `cycle` | `cycles/<id>.yaml` | no | per-cycle | `kg://xbox.com/cycles/2026-C1` |
-| `workstream-cycle` | `workstream-cycles/<cycle>/<workstream>.yaml` | yes | per-cycle | `kg://xbox.com/workstream-cycles/personalization/2026-C1:discovery` |
-| `mission` | `missions/<cycle>/<squad>.yaml` | yes | per-cycle | `kg://xbox.com/missions/personalization/2026-C1:game-assist` |
-| `decision` | `decisions/<cycle>/<squad>/<id>.yaml` | yes | per-event | `kg://xbox.com/decisions/personalization/2026-C1:game-assist:<id>` |
-| `contract` | `contracts/<cycle>/<id>.yaml` | yes | per-event | `kg://xbox.com/contracts/personalization/2026-C1:<id>` |
-| `cycle-review` | `cycle-reviews/<cycle>/<workstream>.yaml` | yes | per-event | `kg://xbox.com/cycle-reviews/personalization/2026-C1:discovery` |
-| `org-change` | `org-changes/<id>.yaml` | yes | per-event | `kg://xbox.com/org-changes/personalization/<id>` |
+| `priority` | `priorities/<id>.yaml` | yes | durable | `kg://anokye-labs/priorities/product/sp1-modern-personalized-experiences` |
+| `org` | `orgs/<slug>.yaml` | no | durable | `kg://anokye-labs/orgs/product` |
+| `workstream` | `workstreams/<id>.yaml` | yes | durable | `kg://anokye-labs/workstreams/product/discovery` |
+| `squad` | `squads/<id>.yaml` | yes | durable | `kg://anokye-labs/squads/product/reader-guide` |
+| `surface` | `surfaces/<id>.yaml` | yes | durable (PROPOSED) | `kg://anokye-labs/surfaces/product/<id>` |
+| `notes-blob` | `notes-blobs/<id>.yaml` | yes | durable | `kg://anokye-labs/notes-blobs/product/<id>` |
+| `person` | `people/chart-data.json` + `people/people.json` | no | durable | `kg://anokye-labs/people/<alias>` |
+| `cycle` | `cycles/<id>.yaml` | no | per-cycle | `kg://anokye-labs/cycles/2026-C1` |
+| `workstream-cycle` | `workstream-cycles/<cycle>/<workstream>.yaml` | yes | per-cycle | `kg://anokye-labs/workstream-cycles/product/2026-C1:discovery` |
+| `mission` | `missions/<cycle>/<squad>.yaml` | yes | per-cycle | `kg://anokye-labs/missions/product/2026-C1:reader-guide` |
+| `decision` | `decisions/<cycle>/<squad>/<id>.yaml` | yes | per-event | `kg://anokye-labs/decisions/product/2026-C1:reader-guide:<id>` |
+| `contract` | `contracts/<cycle>/<id>.yaml` | yes | per-event | `kg://anokye-labs/contracts/product/2026-C1:<id>` |
+| `cycle-review` | `cycle-reviews/<cycle>/<workstream>.yaml` | yes | per-event | `kg://anokye-labs/cycle-reviews/product/2026-C1:discovery` |
+| `org-change` | `org-changes/<id>.yaml` | yes | per-event | `kg://anokye-labs/org-changes/product/<id>` |
 | `github-issue` | `github/issues/<id>.yaml` | (passthrough) | per-event | `https://github.com/.../issues/<id>` |
 | `github-pr` | `github/prs/<id>.yaml` | (passthrough) | per-event | `https://github.com/.../pull/<id>` |
-| `entity-schema` | `schema/entities/<id>.schema.json` | no | durable | `kg://xbox.com/schemas/<kind>` |
+| `entity-schema` | `schema/entities/<id>.schema.json` | no | durable | `kg://anokye-labs/schemas/<kind>` |
 
 Notice a few quirks worth flagging because they recur:
 
 - **Composite IDs**: missions, workstream-cycles, decisions, contracts, cycle-reviews use composite IDs (`<cycle>:<squad>`, etc.). The storage hierarchy is preserved verbatim in the URN path.
-- **Org file vs. org id**: an org's file may carry a broader slug (`orgs/xbox-personalization.yaml`) while the canonical `id` in the file is short (`personalization`). The id is what shows up in URNs.
+- **Org file vs. org id**: an org's file may carry a broader slug (`orgs/product.yaml`) while the canonical `id` in the file is short (`product`). The id is what shows up in URNs.
 - **Workstream voice content**: `workstreams/1-discovery.md` etc. are *not* Workstream entity instances. They're voice-content markdown consumed by `website/lib/voiceContent.ts`. YAMLs and voice markdown share the folder, distinguished by extension.
 - **Mission companions**: `missions/<cycle>/<squad>/one-pager.md`, `decisions/<id>.md`, `contracts/<id>.md` are prose expansions of the YAML — YAML is canonical.
 - **People is read-only**: from this schema's POV. The roster is regenerated by `tools/fetch-people.ps1` (Graph snapshot → `people.json`) and `tools/build-chart.ps1` (→ `chart-data.json` + `chart.html`). Source of structural changes is the hand-edited `people/org-chart.txt`.
 
 ### 3.2 Multi-org content layout (PR #155 effect)
 
-The repo is a multi-org digital twin. The *default* org (`personalization`) keeps its content FLAT under each kind root:
+The repo is a multi-org digital twin. The *default* org (`product`) keeps its content FLAT under each kind root:
 
 ```
-squads/game-assist.yaml         →  kg://xbox.com/squads/personalization/game-assist
-priorities/sp1-...yaml          →  kg://xbox.com/priorities/personalization/sp1-...
+squads/reader-guide.yaml         →  kg://anokye-labs/squads/product/reader-guide
+priorities/sp1-...yaml          →  kg://anokye-labs/priorities/product/sp1-...
 ```
 
 Non-default (test/fictitious) orgs nest content under a per-org subdir whose name is the org's `path` (fallback `id`):
 
 ```
-squads/contoso/<id>.yaml        →  kg://xbox.com/squads/contoso/<id>
-workstreams/fabrikam/<id>.yaml  →  kg://xbox.com/workstreams/fabrikam/<id>
+squads/contoso/<id>.yaml        →  kg://anokye-labs/squads/contoso/<id>
+workstreams/fabrikam/<id>.yaml  →  kg://anokye-labs/workstreams/fabrikam/<id>
 ```
 
-The active org's content is *not* nested; everyone else's content *is*. This is what lets the same id (`personalization-algos` say) exist in two orgs without collision.
+The active org's content is *not* nested; everyone else's content *is*. This is what lets the same id (`product-algos` say) exist in two orgs without collision.
 
 Fictitious orgs (`contoso`, `fabrikam`, `northwind-traders`, `tailspin-toys`) are flagged `fictitious: true` in their `orgs/<slug>.yaml`. They're hidden from the website by default; toggled via the `INCLUDE_FICTITIOUS=1` env var for validators/map generators, and a runtime "Show test orgs" UI flag for the explorer.
 
@@ -154,12 +154,12 @@ The bands are enforced uniformly by the validator. Rule of thumb: **edits to dur
 
 ### 3.4 `schema/entities/*.schema.json` — field-level shape
 
-Standard JSON Schema (Draft 2020-12) per kind. Each instance carries `rdf:type` whose CURIE expands to the schema URN — e.g. a Squad's `"@type": ["Squad"]` expands to `kg://xbox.com/schemas/squad`.
+Standard JSON Schema (Draft 2020-12) per kind. Each instance carries `rdf:type` whose CURIE expands to the schema URN — e.g. a Squad's `"@type": ["Squad"]` expands to `kg://anokye-labs/schemas/squad`.
 
 Highlights of the spine entities:
 
 - **`org`**: `id`, `name`, optional `domain`, `path`, `leader` (alias FK → person), `parent` (FK → org), `mission`, `fictitious`. That's it. Lightweight container.
-- **`workstream`**: `id`, `name`, `description`. `dri` is on its way out (per-cycle DRI should live on `workstream-cycle`). Six workstreams today: Discovery, Search, Gameplay Understanding & Experiences, ML Platform, AI Acceleration, Dev Platform.
+- **`workstream`**: `id`, `name`, `description`. `dri` is on its way out (per-cycle DRI should live on `workstream-cycle`). Six workstreams today: Discovery, Search, Reading Experiences, ML Platform, AI Acceleration, Dev Platform.
 - **`squad`**: durable identity inside a workstream. `id`, `name`, `workstreamId` (FK → workstream), `dri` + `pmAlias`, `knowledgeAreas[]`, `people[]`, `references[]`. Per-cycle data (DRI, members, mission, RAG) is supposed to migrate fully to `mission`; the legacy inline `workstream` object coexists with `workstreamId` mid-migration.
 - **`mission`**: the richest entity. One squad's commitment for one cycle. Carries `cycle` + `squad` (composite key), `status`, `dri` (canonical per-cycle DRI), `mission`, `primaryPriorityId`, `secondaryPriorityIds[]`, `northStarMetric`, `supportingMetrics[]`, `people[]`, `milestones[]`, `tasks[]`, `rag`, plus inline `decisions[]` and `contracts[]` companion lists.
 - **`priority`**: `id`, `name`, `description`, optional `orgId` (which team owns it), legacy `workstreamIds[]` (deprecated — derived from `mission.primaryPriorityId` aggregated per cycle).
@@ -206,14 +206,14 @@ The JSON-LD context that resolves CURIEs to URNs. Read by every loader and by th
 ```json
 {
   "@context": {
-    "Squad":      { "@id": "kg://xbox.com/schemas/squad" },
-    "Workstream": { "@id": "kg://xbox.com/schemas/workstream" },
-    "Mission":    { "@id": "kg://xbox.com/schemas/mission" },
-    "squad":      "kg://xbox.com/squads/personalization/",
-    "workstream": "kg://xbox.com/workstreams/personalization/",
-    "mission":    "kg://xbox.com/missions/personalization/",
-    "person":     "kg://xbox.com/people/",
-    "org":        "kg://xbox.com/orgs/",
+    "Squad":      { "@id": "kg://anokye-labs/schemas/squad" },
+    "Workstream": { "@id": "kg://anokye-labs/schemas/workstream" },
+    "Mission":    { "@id": "kg://anokye-labs/schemas/mission" },
+    "squad":      "kg://anokye-labs/squads/product/",
+    "workstream": "kg://anokye-labs/workstreams/product/",
+    "mission":    "kg://anokye-labs/missions/product/",
+    "person":     "kg://anokye-labs/people/",
+    "org":        "kg://anokye-labs/orgs/",
     ...
   }
 }
@@ -222,9 +222,9 @@ The JSON-LD context that resolves CURIEs to URNs. Read by every loader and by th
 Two CURIE shapes:
 
 - **Type CURIEs** (`Squad`, `Workstream`, ...): the schema URN. Used as `@type` on instances.
-- **Instance prefix CURIEs** (`squad`, `mission`, ...): the URN base. `squad:game-assist` expands to `kg://xbox.com/squads/personalization/game-assist`.
+- **Instance prefix CURIEs** (`squad`, `mission`, ...): the URN base. `squad:reader-guide` expands to `kg://anokye-labs/squads/product/reader-guide`.
 
-`@vocab: kg://xbox.com/vocab#` is the namespace for any predicate name without an explicit CURIE.
+`@vocab: kg://anokye-labs/vocab#` is the namespace for any predicate name without an explicit CURIE.
 
 This file is the **authoritative** CURIE table. The graph builder reads it; nothing hardcodes URN bases.
 
@@ -238,7 +238,7 @@ A complete cycle's worth of content typically looks like:
 
 ```
 orgs/
-  personalization.yaml                                  # 1 org file
+  product.yaml                                  # 1 org file
   contoso.yaml fabrikam.yaml ...                        # fictitious orgs
 
 priorities/
@@ -254,13 +254,13 @@ workstreams/
   contoso/  fabrikam/  ...
 
 squads/
-  game-assist.yaml game-journal.yaml ...                # ~14 squads
+  reader-guide.yaml reading-notes.yaml ...                # ~14 squads
   contoso/  fabrikam/  ...
 
 missions/
   2026-C1/
-    game-assist.yaml                                    # one per (cycle, squad)
-    game-assist/
+    reader-guide.yaml                                    # one per (cycle, squad)
+    reader-guide/
       one-pager.md                                      # prose expansion
       decisions/<id>.md
       contracts/<id>.md
@@ -275,7 +275,7 @@ people/
   org-chart.txt                                         # canonical source (hand-edited)
   photos/<alias>.jpg
 
-orgs/xbox-personalization/                              # org-specific docs (non-canonical)
+orgs/product/                              # org-specific docs (non-canonical)
 ```
 
 ---
@@ -305,12 +305,12 @@ This is the pipeline that turns the files above into `website/lib/__generated__/
 **Pass 1 — Discovery.** Walk each kind's `root` (from `KINDS` registry inside the builder, e.g. `priorities/`, `workstreams/`, `squads/...`). For each YAML found, determine its **org**:
 
 - If the path is `<root>/<orgPath>/...` and `<orgPath>` matches a non-default org's `path` (from `orgs/*.yaml`), that's the org.
-- Otherwise it's the default org (`personalization`).
+- Otherwise it's the default org (`product`).
 - Authority-scoped kinds (org, person, cycle) ignore org entirely.
 
 For each entity build a node `{ id (CURIE), kind, org, urn, title, summary, lifecycle, fictitious, ...kindFields }` and bucket it into a `(kind, org, id)` index.
 
-**Pass 2 — Synthetic home node.** The KB Explorer's root (`/`) needs an entry point. The builder mints a single well-known node `home:xbox-personalization` framed as the whole company (Xbox), with a derived `home → person:ashasharma` edge (the CEO at the top of the org chart). This is a hardcoded convention in the builder, not file-backed config.
+**Pass 2 — Synthetic home node.** The KB Explorer's root (`/`) needs an entry point. The builder mints a single well-known node `home:product` framed as the whole company, with a derived `home → person:cto` edge (the CEO at the top of the org chart). This is a hardcoded convention in the builder, not file-backed config.
 
 **Pass 3 — Edge resolution.** Walk `edges.yaml`. For each edge:
 
@@ -351,36 +351,36 @@ Shape (truncated, real keys):
 
 ```json
 {
-  "context": { "@vocab": "kg://xbox.com/vocab#", ... },
+  "context": { "@vocab": "kg://anokye-labs/vocab#", ... },
   "clusters": [ { "id": "squad", "label": "Squads", "color": "#8CB050" }, ... ],
   "relations": [ { "id": "leads", "label": "Leads / DRI", "description": "..." }, ... ],
   "nodes": [
     {
-      "id": "squad:game-assist",
-      "urn": "kg://xbox.com/squads/personalization/game-assist",
+      "id": "squad:reader-guide",
+      "urn": "kg://anokye-labs/squads/product/reader-guide",
       "kind": "squad",
-      "org": "personalization",
+      "org": "product",
       "cluster": "squad",
-      "title": "Game Assist",
+      "title": "Reader Guide",
       "summary": "Discovery",
       "lifecycle": "durable",
       "fictitious": false,
-      "href": "/squads/game-assist",
+      "href": "/squads/reader-guide",
       "fields": { ... select fields for tile rendering ... }
     },
     ...
   ],
   "edges": [
     {
-      "from": "squad:game-assist",
+      "from": "squad:reader-guide",
       "to": "workstream:discovery",
       "type": "squad-workstream",
       "relation": "structural",
       "label": null
     },
     {
-      "from": "squad:game-assist",
-      "to": "person:fkardar",
+      "from": "squad:reader-guide",
+      "to": "person:ada",
       "type": "alias-fk",
       "relation": "leads",
       "label": "DRI"
@@ -434,23 +434,23 @@ The schema files carry their own open-question lists; called out here for visibi
 
 | Kind | File | URN | Lifecycle |
 |---|---|---|---|
-| org | `orgs/<slug>.yaml` | `kg://xbox.com/orgs/<id>` | durable |
-| priority | `priorities/<id>.yaml` | `kg://xbox.com/priorities/personalization/<id>` | durable |
-| workstream | `workstreams/<id>.yaml` | `kg://xbox.com/workstreams/personalization/<id>` | durable |
-| squad | `squads/<id>.yaml` | `kg://xbox.com/squads/personalization/<id>` | durable |
-| surface | `surfaces/<id>.yaml` *(proposed)* | `kg://xbox.com/surfaces/personalization/<id>` | durable |
-| notes-blob | `notes-blobs/<id>.yaml` | `kg://xbox.com/notes-blobs/personalization/<id>` | durable |
-| person | `people/chart-data.json` | `kg://xbox.com/people/<alias>` | durable |
-| cycle | `cycles/<id>.yaml` | `kg://xbox.com/cycles/<id>` | per-cycle |
-| workstream-cycle | `workstream-cycles/<cycle>/<workstream>.yaml` | `kg://xbox.com/workstream-cycles/personalization/<cycle>:<workstream>` | per-cycle |
-| mission | `missions/<cycle>/<squad>.yaml` | `kg://xbox.com/missions/personalization/<cycle>:<squad>` | per-cycle |
-| decision | `decisions/<cycle>/<squad>/<id>.yaml` | `kg://xbox.com/decisions/personalization/<cycle>:<squad>:<id>` | per-event |
-| contract | `contracts/<cycle>/<id>.yaml` | `kg://xbox.com/contracts/personalization/<cycle>:<id>` | per-event |
-| cycle-review | `cycle-reviews/<cycle>/<workstream>.yaml` | `kg://xbox.com/cycle-reviews/personalization/<cycle>:<workstream>` | per-event |
-| org-change | `org-changes/<id>.yaml` | `kg://xbox.com/org-changes/personalization/<id>` | per-event |
+| org | `orgs/<slug>.yaml` | `kg://anokye-labs/orgs/<id>` | durable |
+| priority | `priorities/<id>.yaml` | `kg://anokye-labs/priorities/product/<id>` | durable |
+| workstream | `workstreams/<id>.yaml` | `kg://anokye-labs/workstreams/product/<id>` | durable |
+| squad | `squads/<id>.yaml` | `kg://anokye-labs/squads/product/<id>` | durable |
+| surface | `surfaces/<id>.yaml` *(proposed)* | `kg://anokye-labs/surfaces/product/<id>` | durable |
+| notes-blob | `notes-blobs/<id>.yaml` | `kg://anokye-labs/notes-blobs/product/<id>` | durable |
+| person | `people/chart-data.json` | `kg://anokye-labs/people/<alias>` | durable |
+| cycle | `cycles/<id>.yaml` | `kg://anokye-labs/cycles/<id>` | per-cycle |
+| workstream-cycle | `workstream-cycles/<cycle>/<workstream>.yaml` | `kg://anokye-labs/workstream-cycles/product/<cycle>:<workstream>` | per-cycle |
+| mission | `missions/<cycle>/<squad>.yaml` | `kg://anokye-labs/missions/product/<cycle>:<squad>` | per-cycle |
+| decision | `decisions/<cycle>/<squad>/<id>.yaml` | `kg://anokye-labs/decisions/product/<cycle>:<squad>:<id>` | per-event |
+| contract | `contracts/<cycle>/<id>.yaml` | `kg://anokye-labs/contracts/product/<cycle>:<id>` | per-event |
+| cycle-review | `cycle-reviews/<cycle>/<workstream>.yaml` | `kg://anokye-labs/cycle-reviews/product/<cycle>:<workstream>` | per-event |
+| org-change | `org-changes/<id>.yaml` | `kg://anokye-labs/org-changes/product/<id>` | per-event |
 | github-issue | `github/issues/<id>.yaml` | `https://github.com/<owner>/<repo>/issues/<id>` *(passthrough)* | per-event |
 | github-pr | `github/prs/<id>.yaml` | `https://github.com/<owner>/<repo>/pull/<id>` *(passthrough)* | per-event |
-| entity-schema | `schema/entities/<id>.schema.json` | `kg://xbox.com/schemas/<id>` | durable |
+| entity-schema | `schema/entities/<id>.schema.json` | `kg://anokye-labs/schemas/<id>` | durable |
 
 ---
 
