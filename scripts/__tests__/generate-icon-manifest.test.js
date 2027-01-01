@@ -51,4 +51,19 @@ describe('generate-icon-manifest', () => {
     expect(() => run()).toThrow(/Could not read: access-time/);
     expect(readFileSync(manifest, 'utf8')).toBe(before);
   });
+
+  it('fails and leaves the manifest alone when a populated SVG disappears', () => {
+    writeFileSync(manifest, JSON.stringify({ families: [{ id: 'access-time', svg: '<svg>existing</svg>' }] }));
+    rmSync(join(root, 'fluentui-system-icons', 'assets', 'Access Time', 'SVG'), { recursive: true, force: true });
+    const before = readFileSync(manifest, 'utf8');
+    expect(() => run()).toThrow(/Missing SVG: access-time/);
+    expect(readFileSync(manifest, 'utf8')).toBe(before);
+  });
+
+  it('preserves a family that already has a null SVG', () => {
+    writeFileSync(manifest, JSON.stringify({ families: [{ id: 'access-time', svg: null }] }));
+    rmSync(join(root, 'fluentui-system-icons', 'assets', 'Access Time', 'SVG'), { recursive: true, force: true });
+    expect(run()).toContain('[icons] Written');
+    expect(JSON.parse(readFileSync(manifest, 'utf8')).families[0].svg).toBeNull();
+  });
 });

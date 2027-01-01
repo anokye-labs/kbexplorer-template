@@ -28,11 +28,14 @@ if (!existsSync(assetsDir)) {
 const toId = (name) => name.toLowerCase().replace(/\s+/g, '-')
 
 const { values } = parseArgs({ options: { add: { type: 'string', multiple: true, default: [] } } })
+const previousManifest = JSON.parse(readFileSync(outPath, 'utf8'))
+const previousById = new Map(previousManifest.families.map((family) => [family.id, family]))
 const included = new Set([
-  ...JSON.parse(readFileSync(outPath, 'utf8')).families.map((f) => f.id),
+  ...previousManifest.families.map((f) => f.id),
   ...values.add.map(toId),
 ])
 const skipped = []
+const missingSvgs = []
 
 console.log('[icons] Scanning icon families...')
 
@@ -81,6 +84,15 @@ for (const dir of readdirSync(assetsDir)) {
       svgContent = readFileSync(join(svgDir, repr.file), 'utf8')
     }
 
+    const previousSvg = previousById.get(toId(dir))?.svg
+    if (
+      typeof previousSvg === 'string'
+      && previousSvg.trim().length > 0
+      && (typeof svgContent !== 'string' || svgContent.trim().length === 0)
+    ) {
+      missingSvgs.push(toId(dir))
+    }
+
     families.push({
       id: toId(dir),
       name: meta.name || dir,
@@ -102,6 +114,11 @@ const missing = [...included].filter((id) => !found.has(id))
 if (missing.length) {
   console.error(`[icons] Could not read: ${missing.join(', ')}. The manifest was not changed.`)
   console.error('[icons] If Fluent dropped an icon, delete its entry from the manifest and run again.')
+  process.exit(1)
+}
+
+if (missingSvgs.length) {
+  console.error(`[icons] Missing SVG: ${missingSvgs.join(', ')}. The manifest was not changed.`)
   process.exit(1)
 }
 
