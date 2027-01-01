@@ -45,6 +45,33 @@ describe('Brief build snapshot', () => {
     expect(snapshot.repository).toEqual({ owner: 'other-owner', repo: 'other-repo' });
   });
 
+  it('uses an installed .kbx manifest with augmented work items', async () => {
+    const manifest = await buildManifest(new FileSystemSource(root));
+    const fixture = JSON.parse(readFileSync(resolve('tests/golden/fixtures/remote-api.json'), 'utf8'));
+    manifest.issues = fixture.issues.filter(issue => issue.number === 58);
+    mkdirSync(join(root, '.kbx', 'src', 'generated'), { recursive: true });
+    writeFileSync(join(root, '.kbx', 'src', 'generated', 'repo-manifest.json'), JSON.stringify(manifest));
+
+    const snapshot = await buildBriefSnapshot(root);
+    expect(snapshot.graph.nodes.some(node => node.title === 'Host overview')).toBe(true);
+    expect(snapshot.graph.nodes.some(node => node.source.type === 'issue' && node.source.number === 58)).toBe(true);
+  });
+
+  it('prefers the host root manifest when both manifest locations exist', async () => {
+    const manifest = await buildManifest(new FileSystemSource(root));
+    const fixture = JSON.parse(readFileSync(resolve('tests/golden/fixtures/remote-api.json'), 'utf8'));
+    manifest.issues = fixture.issues.filter(issue => issue.number === 58);
+    mkdirSync(join(root, '.kbx', 'src', 'generated'), { recursive: true });
+    writeFileSync(join(root, '.kbx', 'src', 'generated', 'repo-manifest.json'), JSON.stringify(manifest));
+    manifest.issues = [];
+    mkdirSync(join(root, 'src', 'generated'), { recursive: true });
+    writeFileSync(join(root, 'src', 'generated', 'repo-manifest.json'), JSON.stringify(manifest));
+
+    const snapshot = await buildBriefSnapshot(root);
+    expect(snapshot.graph.nodes.some(node => node.title === 'Host overview')).toBe(true);
+    expect(snapshot.graph.nodes.some(node => node.source.type === 'issue' && node.source.number === 58)).toBe(false);
+  });
+
   it('uses configured source identity if the manifest has no repository metadata', async () => {
     const manifest = await buildManifest(new FileSystemSource(root));
     manifest.configRaw = 'source:\n  owner: configured-owner\n  repo: configured-repo\n';

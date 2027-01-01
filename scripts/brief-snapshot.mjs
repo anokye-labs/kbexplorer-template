@@ -31,9 +31,12 @@ class MappedFileSystemSource extends FileSystemSource {
 }
 
 export async function buildBriefSnapshot(root, fixtureRoot, contentPath = 'content') {
-  const manifestPath = join(root, 'src', 'generated', 'repo-manifest.json');
+  const manifestPath = [
+    join(root, 'src', 'generated', 'repo-manifest.json'),
+    join(root, '.kbx', 'src', 'generated', 'repo-manifest.json'),
+  ].find(path => existsSync(path));
   let manifest;
-  if (existsSync(manifestPath)) {
+  if (manifestPath) {
     manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
   } else {
     const resolveContentPath = path => {
