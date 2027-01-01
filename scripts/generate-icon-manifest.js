@@ -96,6 +96,15 @@ for (const dir of readdirSync(assetsDir)) {
   }
 }
 
+// The next run reads this list, so a family lost here would stay lost.
+const found = new Set(families.map((f) => f.id))
+const missing = [...included].filter((id) => !found.has(id))
+if (missing.length) {
+  console.error(`[icons] Could not read: ${missing.join(', ')}. The manifest was not changed.`)
+  console.error('[icons] If Fluent dropped an icon, delete its entry from the manifest and run again.')
+  process.exit(1)
+}
+
 // Sort alphabetically
 families.sort((a, b) => a.name.localeCompare(b.name))
 

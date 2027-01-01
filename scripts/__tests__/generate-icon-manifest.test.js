@@ -44,4 +44,11 @@ describe('generate-icon-manifest', () => {
     run('--add', 'Brand Logo');
     expect(names()).toEqual(['Access Time', 'Brand Logo']);
   });
+
+  it('fails and leaves the manifest alone when a listed family cannot be read', () => {
+    writeFileSync(join(root, 'fluentui-system-icons', 'assets', 'Access Time', 'metadata.json'), '{');
+    const before = readFileSync(manifest, 'utf8');
+    expect(() => run()).toThrow(/Could not read: access-time/);
+    expect(readFileSync(manifest, 'utf8')).toBe(before);
+  });
 });
