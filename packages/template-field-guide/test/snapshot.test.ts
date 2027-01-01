@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +23,28 @@ describe('Field Guide build-time snapshot', () => {
   it('fails a build that requires a missing manifest, and otherwise stays live', async () => {
     await expect(loadSnapshot(`${fixture}.missing`, { required: true })).rejects.toThrow(/manifest not found/);
     await expect(loadSnapshot(`${fixture}.missing`, { required: false })).resolves.toBeNull();
+  });
+
+  it('allows a valid empty manifest to produce a snapshot', async () => {
+    const manifest = JSON.parse(readFileSync(fixture, 'utf8'));
+    const snapshot = await buildSnapshot({
+      ...manifest,
+      configRaw: null,
+      tree: [],
+      authoredContent: {},
+    });
+    expect(JSON.parse(snapshot.json).nodes).toEqual([]);
+  });
+
+  it('rejects malformed manifests separately from empty graphs', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'field-guide-invalid-'));
+    try {
+      const path = join(root, 'manifest.json');
+      writeFileSync(path, '{invalid');
+      await expect(loadSnapshot(path, { required: true })).rejects.toThrow(SyntaxError);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('gives relocated files their configured logical ids', async () => {
@@ -162,6 +184,45 @@ describe('Field Guide build-time snapshot', () => {
 
       expect(snapshot?.type).toBe('asset');
       expect(snapshot && 'source' in snapshot ? snapshot.source.toString() : '').toContain('Host provider node');
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('builds from the host of an installed .kbx checkout without a host override', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'field-guide-installed-'));
+    try {
+      const template = join(root, '.kbx');
+      const pkg = join(template, 'packages', 'template-field-guide');
+      mkdirSync(pkg, { recursive: true });
+      mkdirSync(join(template, 'src', 'generated'), { recursive: true });
+      for (const file of ['vite.config.ts', 'snapshot.ts']) {
+        copyFileSync(fileURLToPath(new URL(`../${file}`, import.meta.url)), join(pkg, file));
+      }
+      symlinkSync(fileURLToPath(new URL('../../../node_modules', import.meta.url)), join(template, 'node_modules'), 'dir');
+      const manifest = JSON.parse(readFileSync(fixture, 'utf8'));
+      manifest.configRaw = 'providers:\n  - module: ./provider.mjs\n';
+      writeFileSync(join(template, 'src', 'generated', 'repo-manifest.json'), JSON.stringify(manifest));
+      writeFileSync(join(root, 'provider.mjs'), `export default () => ({
+        id: 'installed-provider', name: 'Installed provider',
+        resolve: async () => ({ edges: [], nodes: [{
+          id: 'installed-node', title: 'Installed host provider', cluster: 'basics', content: '',
+          rawContent: '', connections: [], source: { type: 'external', provider: 'installed-provider' },
+        }] }),
+      });`);
+      vi.stubEnv('VITE_KB_HOST_ROOT', undefined);
+      vi.stubEnv('VITE_KB_LOCAL', 'true');
+      const output = await build({
+        configFile: join(pkg, 'vite.config.ts'),
+        root: fileURLToPath(new URL('../', import.meta.url)),
+        build: { write: false },
+        logLevel: 'silent',
+      });
+      const bundle = Array.isArray(output) ? output[0] : output;
+      if (!('output' in bundle)) throw new Error('Expected build output, not a watcher');
+      const snapshot = bundle.output.find(asset => asset.fileName.startsWith('assets/field-guide-snapshot-'));
+      expect(snapshot && 'source' in snapshot ? snapshot.source.toString() : '').toContain('Installed host provider');
     } finally {
       vi.unstubAllEnvs();
       rmSync(root, { recursive: true, force: true });

@@ -1,11 +1,11 @@
 import { fileURLToPath } from 'node:url';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { loadEnv, type ConfigEnv, type UserConfigFnPromise } from 'vite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadSnapshot } from '../snapshot';
-import viteConfig from '../vite.config';
+import viteConfig, { defaultHostRoot } from '../vite.config';
 
 vi.mock('../snapshot', () => ({ loadSnapshot: vi.fn(async () => null), snapshotPlugin: vi.fn() }));
 vi.mock('vite', async importOriginal => {
@@ -21,6 +21,12 @@ describe('Field Guide Vite config', () => {
     vi.clearAllMocks();
   });
 
+  it('detects an installed template host without an environment override', () => {
+    const root = join(tmpdir(), 'field-guide-host');
+    expect(defaultHostRoot(join(root, '.kbx'))).toBe(root);
+    expect(defaultHostRoot(join(root, 'standalone'))).toBe(join(root, 'standalone'));
+  });
+
   it('resolves provider modules from the repository root, not the deployment URL base', async () => {
     vi.stubEnv('VITE_BASE_PATH', '/kbexplorer/field-guide/');
     vi.stubEnv('VITE_KB_HOST_ROOT', undefined);
@@ -28,7 +34,7 @@ describe('Field Guide Vite config', () => {
 
     expect(loadSnapshot).toHaveBeenCalledWith(expect.any(String), {
       required: true,
-      providerRoot: fileURLToPath(new URL('../../../', import.meta.url)),
+      providerRoot: resolve(fileURLToPath(new URL('../../../', import.meta.url))),
       repository: expect.any(Object),
     });
   });
@@ -104,7 +110,7 @@ describe('Field Guide Vite config', () => {
       expect(loadEnv).toHaveBeenCalledWith('production', process.cwd());
       expect(loadSnapshot).toHaveBeenCalledWith(expect.any(String), {
         required: true,
-        providerRoot: fileURLToPath(new URL('../../../', import.meta.url)),
+        providerRoot: resolve(fileURLToPath(new URL('../../../', import.meta.url))),
         repository: expect.any(Object),
       });
     } finally {
@@ -123,7 +129,7 @@ describe('Field Guide Vite config', () => {
 
       expect(loadSnapshot).toHaveBeenCalledWith(expect.any(String), {
         required: false,
-        providerRoot: fileURLToPath(new URL('../../../', import.meta.url)),
+        providerRoot: resolve(fileURLToPath(new URL('../../../', import.meta.url))),
         repository: expect.any(Object),
       });
     } finally {

@@ -84,8 +84,6 @@ export async function buildSnapshot(
       ...(pathMappings.length ? { pathMappings } : {}),
     },
   );
-  if (!graph.nodes.length) throw new Error('The repository manifest produced an empty graph.');
-
   // The guide shows source text only, so rendered HTML is not shipped.
   const json = JSON.stringify({ ...graph, nodes: graph.nodes.map(node => ({ ...node, content: '' })) });
   const hash = createHash('sha256').update(json).digest('hex').slice(0, 10);

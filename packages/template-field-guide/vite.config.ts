@@ -1,11 +1,16 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { loadSnapshot, snapshotPlugin } from './snapshot';
 
 const packageFile = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+
+export function defaultHostRoot(templateRoot: string): string {
+  const root = resolve(templateRoot);
+  return basename(root) === '.kbx' ? dirname(root) : root;
+}
 
 export default defineConfig(async ({ command, mode, isPreview }) => {
   // `test` exercises live loading against the GitHub Twin; `bundled` builds from a fixture manifest.
@@ -13,7 +18,7 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
   const env = loadEnv(mode, process.cwd());
   const hostRoot = env.VITE_KB_HOST_ROOT
     ? resolve(env.VITE_KB_HOST_ROOT)
-    : packageFile('../../');
+    : defaultHostRoot(packageFile('../../'));
   const required = bundledFixture || (mode !== 'test' && env.VITE_KB_LOCAL === 'true');
   // `kbx manifest` run from a host writes into the installed template under `.kbx/`.
   const hostManifest = [
