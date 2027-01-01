@@ -44,11 +44,11 @@ afterEach(() => {
 describe('spine viewers — rendering (T2.5 + T2.6 / #164, #165)', () => {
   it('SquadView renders mission, DRI and members', () => {
     const html = render(SquadView, makeNode('squad', {
-      name: 'Game Assist', mission: 'Help players', dri: 'aokonkwo',
-      members: ['ada', 'ben'], workstream: 'personalization-discovery',
+      name: 'Reader Guide', mission: 'Help readers', dri: 'aokonkwo',
+      members: ['ada', 'ben'], workstream: 'content-discovery',
     }));
-    expect(html).toContain('Game Assist');
-    expect(html).toContain('Help players');
+    expect(html).toContain('Reader Guide');
+    expect(html).toContain('Help readers');
     expect(html).toContain('aokonkwo');
     expect(html).toContain('ada');
     expect(html).toContain('Squad');
@@ -63,9 +63,9 @@ describe('spine viewers — rendering (T2.5 + T2.6 / #164, #165)', () => {
 
   it('WorkstreamView renders summary and priority alignment', () => {
     const html = render(WorkstreamView, makeNode('workstream', {
-      name: 'Personalization Discovery', summary: 'Rank content', priority: 'p0-latency',
+      name: 'Content Discovery', summary: 'Rank content', priority: 'p0-latency',
     }));
-    expect(html).toContain('Personalization Discovery');
+    expect(html).toContain('Content Discovery');
     expect(html).toContain('p0-latency');
   });
 
@@ -102,9 +102,9 @@ describe('spine viewers — rendering (T2.5 + T2.6 / #164, #165)', () => {
   });
 
   it('OrgView renders the charter', () => {
-    const html = render(OrgView, makeNode('org', { name: 'Personalization', charter: 'Hand-crafted experiences' }));
-    expect(html).toContain('Personalization');
-    expect(html).toContain('Hand-crafted experiences');
+    const html = render(OrgView, makeNode('org', { name: 'Product', charter: 'Easy to find and read' }));
+    expect(html).toContain('Product');
+    expect(html).toContain('Easy to find and read');
   });
 
   it('ServiceView renders ownership, ServiceTree link, catalog-info and repo (#275)', () => {
@@ -227,14 +227,14 @@ describe('spine viewers — registration + resolution (#164, #165)', () => {
 
 describe('PersonView — navigable reporting-line links (C1 / #278)', () => {
   const LD_CONTEXT = {
-    '@base': 'kg://xbox.com/',
-    person: 'kg://xbox.com/people/',
-    team: 'kg://xbox.com/teams/',
+    '@base': 'kg://anokye-labs/',
+    person: 'kg://anokye-labs/people/',
+    team: 'kg://anokye-labs/teams/',
   };
 
   /** A content-model person descriptor node carrying the JSON-LD @context. */
   function personNode(data: Record<string, unknown>): KBNode {
-    const id = 'kg://xbox.com/people/ben';
+    const id = 'kg://anokye-labs/people/ben';
     return {
       ...makeNode('person', data),
       id,
@@ -248,19 +248,19 @@ describe('PersonView — navigable reporting-line links (C1 / #278)', () => {
     expect(html).toContain('Reports to');
     // Links resolve to the node's LOCAL id (#445): the canonical URN maps to
     // its local key via urnLocalId, matching content-model node ids.
-    expect(html).toContain('data-node-id="xbox.com/people/ada"');
-    expect(html).toContain('href="#/node/xbox.com%2Fpeople%2Fada"');
+    expect(html).toContain('data-node-id="anokye-labs/people/ada"');
+    expect(html).toContain('href="#/node/anokye-labs%2Fpeople%2Fada"');
   });
 
   it('renders the team value as a link to the team node', () => {
     const html = render(PersonView, personNode({ name: 'Ben Carter', team: 'graph-platform' }));
-    expect(html).toContain('data-node-id="xbox.com/teams/graph-platform"');
-    expect(html).toContain('href="#/node/xbox.com%2Fteams%2Fgraph-platform"');
+    expect(html).toContain('data-node-id="anokye-labs/teams/graph-platform"');
+    expect(html).toContain('href="#/node/anokye-labs%2Fteams%2Fgraph-platform"');
   });
 
   it('expands a CURIE manager reference via the context prefix', () => {
     const html = render(PersonView, personNode({ name: 'Ben Carter', manager: 'person:ada' }));
-    expect(html).toContain('data-node-id="xbox.com/people/ada"');
+    expect(html).toContain('data-node-id="anokye-labs/people/ada"');
   });
 
   it('falls back to plain text when the node carries no @context (work-derived person)', () => {

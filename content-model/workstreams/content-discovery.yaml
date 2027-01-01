@@ -1,0 +1,5 @@
+"@type": workstream
+id: content-discovery
+name: Content Discovery
+priority: p0-latency
+summary: Discover and rank content for readers.

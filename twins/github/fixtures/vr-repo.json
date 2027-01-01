@@ -218,7 +218,7 @@
       "type": "tree"
     },
     {
-      "path": "content-model/orgs/personalization.yaml",
+      "path": "content-model/orgs/product.yaml",
       "type": "blob"
     },
     {
@@ -282,27 +282,27 @@
       "type": "tree"
     },
     {
-      "path": "content-model/squads/game-assist.md",
-      "type": "blob"
-    },
-    {
-      "path": "content-model/squads/game-assist.yaml",
-      "type": "blob"
-    },
-    {
       "path": "content-model/squads/night-owls.yaml",
       "type": "blob"
     },
     {
-      "path": "content-model/squads/xcloud",
+      "path": "content-model/squads/platform",
       "type": "tree"
     },
     {
-      "path": "content-model/squads/xcloud/dawn-crew.yaml",
+      "path": "content-model/squads/platform/dawn-crew.yaml",
       "type": "blob"
     },
     {
-      "path": "content-model/squads/xcloud/streaming.yaml",
+      "path": "content-model/squads/platform/live-sync.yaml",
+      "type": "blob"
+    },
+    {
+      "path": "content-model/squads/reader-guide.md",
+      "type": "blob"
+    },
+    {
+      "path": "content-model/squads/reader-guide.yaml",
       "type": "blob"
     },
     {
@@ -330,11 +330,11 @@
       "type": "tree"
     },
     {
-      "path": "content-model/workstreams/kb-explorer.yaml",
+      "path": "content-model/workstreams/content-discovery.yaml",
       "type": "blob"
     },
     {
-      "path": "content-model/workstreams/personalization-discovery.yaml",
+      "path": "content-model/workstreams/kb-explorer.yaml",
       "type": "blob"
     },
     {
@@ -2686,10 +2686,10 @@
     ".github/workflows/visual-regression.yml": "name: Visual Regression — capture + baseline diff\n\n# Opt-in / scheduled ONLY. Deliberately NOT part of the fast PR gate:\n# captures require a full app build + a real browser and produce\n# environment-sensitive screenshots that would cause false failures on\n# minor font-rendering differences across OS/runner images.\n#\n# Run it manually to validate a visual-touching change, or let the nightly\n# schedule catch drift.\non:\n  workflow_dispatch:\n    inputs:\n      update_baselines:\n        description: 'Promote captures to new baselines (commit the update separately)'\n        type: boolean\n        default: false\n  schedule:\n    # Nightly at 05:15 UTC (offset from the DTU job at 04:30).\n    - cron: '15 5 * * *'\n\nconcurrency:\n  group: visual-regression-${{ github.ref }}\n  cancel-in-progress: true\n\npermissions:\n  contents: read\n\njobs:\n  visual-regression:\n    runs-on: ubuntu-latest\n    timeout-minutes: 30\n    steps:\n      - uses: actions/checkout@v7\n\n      - uses: actions/setup-node@v7\n        with:\n          node-version: 22\n          cache: npm\n\n      - name: Install dependencies\n        run: npm ci\n\n      - name: Install Playwright (chromium + system deps)\n        run: npx playwright install --with-deps chromium\n\n      # Step 1 — build the app in local mode\n      # Fixed input: GitHub data comes from the committed twin fixtures, not\n      # live GitHub, so every run captures the same graph.\n      - name: Generate manifest (twin fixtures)\n        run: node scripts/vr-manifest.mjs\n\n      - name: Build app (local mode)\n        run: npx vite build\n        env:\n          VITE_KB_LOCAL: 'true'\n          VITE_KB_SKIP_REGEN: '1'\n\n      # Step 2 — capture fresh screenshots (reuse the dist/ just built).\n      # When update_baselines is requested, promote captures in place so the\n      # refreshed baselines can be uploaded for a separate human commit.\n      - name: Capture review screenshots\n        run: npm run capture:review -- --skip-build ${{ inputs.update_baselines && '--update-baselines' || '' }}\n\n      # Step 3 — diff against committed baselines; non-zero exit = regression.\n      # Skipped on a baseline-promotion run (nothing to diff against yet).\n      - name: Run visual regression check\n        if: ${{ !inputs.update_baselines }}\n        run: npm run verify:visual\n\n      # Step 3b — on a promotion run, upload refreshed baselines for the\n      # maintainer to download and commit deliberately (never auto-committed).\n      - name: Upload refreshed baselines\n        if: ${{ inputs.update_baselines }}\n        uses: actions/upload-artifact@v6\n        with:\n          name: refreshed-baselines-${{ github.run_number }}\n          path: review/baselines/\n          retention-days: 14\n          if-no-files-found: warn\n\n      # Step 4 — upload artifacts (always, so failures are inspectable)\n      - name: Upload screenshots\n        if: always()\n        uses: actions/upload-artifact@v6\n        with:\n          name: review-screenshots-${{ github.run_number }}\n          path: review/screenshots/\n          retention-days: 14\n          if-no-files-found: ignore\n\n      - name: Upload diff images\n        if: always()\n        uses: actions/upload-artifact@v6\n        with:\n          name: review-diffs-${{ github.run_number }}\n          path: review/diffs/\n          retention-days: 14\n          if-no-files-found: ignore\n\n      - name: Upload diff report\n        if: always()\n        uses: actions/upload-artifact@v6\n        with:\n          name: visual-diff-report-${{ github.run_number }}\n          path: review/visual-diff-report.json\n          retention-days: 14\n          if-no-files-found: ignore\n",
     "content-model/cycles/cycle-2.yaml": "\"@type\": cycle\nid: cycle-2\nname: Cycle 2 (FY26 Q1)\nstart: 2026-01-05\nend: 2026-03-27\n",
     "content-model/decisions/adr-001-schema-driven-content-model.yaml": "\"@type\": decision\nid: adr-001-schema-driven-content-model\nname: \"ADR-001: Adopt a schema-driven content model\"\nstatus: accepted\ndate: 2026-02-12\ncontext: >\n  The work-graph spine was hardcoded per org, which blocked reuse across teams.\n  We chose a schema-driven pipeline (teamops + conventions + edges + lifecycle +\n  a JSON-LD context) so a new org adopts the platform by changing configuration,\n  not engine code.\nconsequences: >\n  Identity, storage layout, and relationships are all data-driven; URN bases\n  come from the JSON-LD context only and a kind always comes from its @type.\ndeciders:\n  - adwoa\n  - kwame\naffects-workstreams:\n  - kb-explorer\naffects-missions:\n  - q1-uplift\n",
-    "content-model/index/context.jsonld": "{\n  \"@context\": {\n    \"@base\": \"kg://xbox.com/\",\n    \"org\": \"kg://xbox.com/orgs/\",\n    \"person\": \"kg://xbox.com/people/\",\n    \"squad\": \"kg://xbox.com/squads/\",\n    \"workstream\": \"kg://xbox.com/workstreams/\",\n    \"mission\": \"kg://xbox.com/missions/\",\n    \"priority\": \"kg://xbox.com/priorities/\",\n    \"cycle\": \"kg://xbox.com/cycles/\",\n    \"team\": \"kg://xbox.com/teams/\",\n    \"system-of-record\": \"kg://xbox.com/systems-of-record/\",\n    \"service\": \"kg://xbox.com/services/\",\n    \"decision\": \"kg://xbox.com/decisions/\"\n  }\n}\n",
+    "content-model/index/context.jsonld": "{\n  \"@context\": {\n    \"@base\": \"kg://anokye-labs/\",\n    \"org\": \"kg://anokye-labs/orgs/\",\n    \"person\": \"kg://anokye-labs/people/\",\n    \"squad\": \"kg://anokye-labs/squads/\",\n    \"workstream\": \"kg://anokye-labs/workstreams/\",\n    \"mission\": \"kg://anokye-labs/missions/\",\n    \"priority\": \"kg://anokye-labs/priorities/\",\n    \"cycle\": \"kg://anokye-labs/cycles/\",\n    \"team\": \"kg://anokye-labs/teams/\",\n    \"system-of-record\": \"kg://anokye-labs/systems-of-record/\",\n    \"service\": \"kg://anokye-labs/services/\",\n    \"decision\": \"kg://anokye-labs/decisions/\"\n  }\n}\n",
     "content-model/index/vocabulary.jsonld": "{\n  \"@context\": {\n    \"cell\": \"squad\",\n    \"crew\": { \"@id\": \"squad\" }\n  }\n}\n",
-    "content-model/missions/q1-uplift.yaml": "\"@type\": mission\nid: q1-uplift\nname: Q1 Latency Uplift\nstatus: on-track\nrag: green\ndri: aokonkwo\nassignment: cycle-2:game-assist\nmetrics:\n  - name: p99 latency\n    target: 200ms\n    current: 240ms\nmilestones:\n  - name: Instrumentation\n    done: true\n  - name: Cache warming\n    done: false\ntasks:\n  - Add p99 dashboards\n  - Ship cache warmer\n",
-    "content-model/orgs/personalization.yaml": "\"@type\": org\nid: personalization\nname: Personalization\ncharter: Make every player's experience feel hand-crafted.\n",
+    "content-model/missions/q1-uplift.yaml": "\"@type\": mission\nid: q1-uplift\nname: Q1 Latency Uplift\nstatus: on-track\nrag: green\ndri: aokonkwo\nassignment: cycle-2:reader-guide\nmetrics:\n  - name: p99 latency\n    target: 200ms\n    current: 240ms\nmilestones:\n  - name: Instrumentation\n    done: true\n  - name: Cache warming\n    done: false\ntasks:\n  - Add p99 dashboards\n  - Ship cache warmer\n",
+    "content-model/orgs/product.yaml": "\"@type\": org\nid: product\nname: Product\ncharter: Make every page easy to find and read.\n",
     "content-model/people/ada.yaml": "\"@type\": person\nid: ada\nalias: aokonkwo\nname: Ada Okonkwo\nrole: Engineering Lead\nemail: ada@example.com\nmanager: cto\nknowledgeAreas:\n  - graph engines\n  - TypeScript\n",
     "content-model/people/adwoa.yaml": "\"@type\": person\nid: adwoa\nalias: adwoa\nname: Adwoa Mensah\nrole: Engineering Lead\nemail: adwoa@example.com\nmanager: kwame\n",
     "content-model/people/ben.yaml": "\"@type\": person\nid: ben\nalias: bcarter\nname: Ben Carter\nrole: Software Engineer\nemail: ben@example.com\nmanager: ada\nknowledgeAreas:\n  - accessibility\n",
@@ -2700,16 +2700,16 @@
     "content-model/schema/edges.yaml": "# edges.yaml — relationships resolved into the six-relation taxonomy.\nedges:\n  # alias FK → Person (squad.dri references a person by their alias handle)\n  - id: squad-dri\n    from: squad\n    field: dri\n    to: person\n    fk: alias\n    relation: leads\n    description: DRI leads the squad\n  # array FK → Person (squad.members is a list of person ids)\n  - id: squad-members\n    from: squad\n    field: members\n    to: person\n    fk: array\n    relation: staffs\n    description: Squad staffs member\n  # scalar FK → Workstream\n  - id: squad-workstream\n    from: squad\n    field: workstream\n    to: workstream\n    fk: scalar\n    relation: structural\n    description: Squad delivers workstream\n  # scalar FK → Priority (has-priority relation for descriptor workstreams — #233)\n  - id: workstream-priority\n    from: workstream\n    field: priority\n    to: priority\n    fk: scalar\n    relation: has-priority\n    description: Workstream serves priority\n  # scalar FK → Person (may be unresolved → stub node)\n  - id: person-manager\n    from: person\n    field: manager\n    to: person\n    fk: scalar\n    relation: reports-to\n    description: Reports to\n  # composite FK \"<cycle>:<squad>\" → two edges\n  - id: mission-assignment\n    from: mission\n    field: assignment\n    fk: composite\n    relation: structural\n    composite:\n      - to: cycle\n        relation: structural\n      - to: squad\n        relation: structural\n\n  # ── Work-graph descriptor edges (#233) ─────────────────────\n  # team.lead → person (alias FK → leads edge)\n  - id: team-lead\n    from: team\n    field: lead\n    to: person\n    fk: alias\n    relation: leads\n    description: Team is led by\n  # team.members → person[] (array FK → staffs edges)\n  - id: team-members\n    from: team\n    field: members\n    to: person\n    fk: array\n    relation: staffs\n    description: Team staffs member\n  # team.workstreams → workstream[] (array FK → owns edges)\n  - id: team-workstreams\n    from: team\n    field: workstreams\n    to: workstream\n    fk: array\n    relation: owns\n    description: Team owns workstream\n  # workstream.team → team (scalar FK → structural back-edge)\n  - id: workstream-team\n    from: workstream\n    field: team\n    to: team\n    fk: scalar\n    relation: structural\n    description: Workstream belongs to team\n  # workstream.systems-of-record → system-of-record[] (array FK; entries are id strings or { id } objects → tracked-in edges)\n  - id: workstream-sor\n    from: workstream\n    field: systems-of-record\n    to: system-of-record\n    fk: array\n    relation: tracked-in\n    description: Workstream tracked in system of record\n\n  # ── Service + Decision edges (Feature H — #275) ────────────\n  # NOTE: service/decision are authority-scoped, so a scalar/array FK to an\n  # org-scoped target (team / workstream / mission) resolves the target in its\n  # default (home) org. Cross-org references would need an explicit org and are\n  # out of scope here — the example entities all point at default-org targets.\n  # service.team → team (scalar FK → owned-by edge)\n  - id: service-owner\n    from: service\n    field: team\n    to: team\n    fk: scalar\n    relation: owned-by\n    description: Service owned by team\n  # service.systems-of-record → system-of-record[] (array FK → tracked-in edges)\n  - id: service-sor\n    from: service\n    field: systems-of-record\n    to: system-of-record\n    fk: array\n    relation: tracked-in\n    description: Service tracked in system of record\n  # decision.deciders → person[] (array FK → decided-by edges)\n  - id: decision-deciders\n    from: decision\n    field: deciders\n    to: person\n    fk: array\n    relation: decided-by\n    description: Decision decided by\n  # decision affects work — split across two fields because an FK rule has a\n  # single target kind; both emit the `affects` relation.\n  # decision.affects-workstreams → workstream[] (array FK → affects edges)\n  - id: decision-affects-workstream\n    from: decision\n    field: affects-workstreams\n    to: workstream\n    fk: array\n    relation: affects\n    description: Decision affects workstream\n  # decision.affects-missions → mission[] (array FK → affects edges)\n  - id: decision-affects-mission\n    from: decision\n    field: affects-missions\n    to: mission\n    fk: array\n    relation: affects\n    description: Decision affects mission\n\nderived:\n  # squads that deliver the same workstream are aligned (computed, not stored)\n  - id: squad-coalignment\n    type: shared-target\n    via: squad-workstream\n    relation: derived\n    description: Aligned via shared workstream\n\ndeprecated:\n  # legacy ownership — resolved but tagged `deprecated`\n  - id: squad-legacy-owner\n    from: squad\n    field: legacyOwner\n    to: person\n    fk: alias\n    relation: deprecated\n",
     "content-model/schema/lifecycle.yaml": "# lifecycle.yaml — bands group kinds by how often they change.\nbands:\n  durable:\n    - org\n    - person\n    - squad\n    - workstream\n    # Work-graph descriptor kinds (#233) — durable organizational layer\n    - team\n    - system-of-record\n    # Services-monorepo core kinds (#275)\n    - service\n  per-cycle:\n    - mission\n    - cycle\n    - priority\n  per-event:\n    # Decisions (ADRs) are immutable point-in-time records (#275)\n    - decision\n",
     "content-model/services/kb-explorer-web.yaml": "\"@type\": service\nid: kb-explorer-web\nname: KB Explorer Web\ndescription: >\n  The static web frontend that renders the knowledge graph. Deployed to\n  Azure Static Web Apps and reads content from GitHub at runtime.\nteam: graph-platform\nserviceTreeId: 7e4a1c20-91a2-4d3e-9f0b-2c6d8e1a4b55\nserviceTreeUrl: \"https://servicetree.msftcloudes.com/#/ServiceModel/Service/Profile/7e4a1c20-91a2-4d3e-9f0b-2c6d8e1a4b55\"\ncatalogInfoPath: services/kb-explorer-web/catalog-info.yaml\nrepoPath: anokye-labs/kbexplorer-template\nrepoUrl: \"https://github.com/anokye-labs/kbexplorer-template\"\nsystems-of-record:\n  - gh-repo\n",
-    "content-model/squads/game-assist.md": "# Game Assist\n\nGame Assist owns the in-game help and personalization surfaces. This companion\nmarkdown is merged into the squad node body via the `companionExt` convention.\n",
-    "content-model/squads/game-assist.yaml": "\"@type\": squad\nid: game-assist\nname: Game Assist\nmission: Help players succeed in-game\ndri: aokonkwo\nmembers:\n  - ada\n  - ben\nworkstream: personalization-discovery\nlegacyOwner: bcarter\nknowledgeAreas:\n  - ML\n  - accessibility\n",
-    "content-model/squads/night-owls.yaml": "# Demo entity for cross-repo vocabulary mapping (#153).\n# This repo calls a team a \"cell\"; the shared vocabulary (index/vocabulary.jsonld)\n# unifies `cell` → the canonical `squad` kind, so it joins the squad cluster and\n# uses SquadView — while keeping \"cell\" as its native label.\n\"@type\": cell\nid: night-owls\nname: Night Owls\nmission: After-hours reliability coverage\nmembers:\n  - ada\nworkstream: personalization-discovery\nknowledgeAreas:\n  - reliability\n",
-    "content-model/squads/xcloud/dawn-crew.yaml": "# Demo entity for cross-repo vocabulary mapping (#153).\n# A second repo (xcloud org) calls the same concept a \"crew\"; the shared\n# vocabulary unifies `crew` → the canonical `squad` kind. Night Owls (cell) and\n# Dawn Crew (crew) therefore unify under one type and share the\n# `personalization-discovery` workstream, while each keeps its native label.\n\"@type\": crew\nid: dawn-crew\nname: Dawn Crew\nmission: Early-shift streaming readiness\nmembers:\n  - ben\nworkstream: personalization-discovery\nknowledgeAreas:\n  - streaming\n",
-    "content-model/squads/xcloud/streaming.yaml": "\"@type\": squad\nid: streaming\nname: Streaming\nmission: Low-latency cloud streaming\ndri: bcarter\nmembers:\n  - ben\nworkstream: personalization-discovery\nknowledgeAreas:\n  - networking\n",
+    "content-model/squads/night-owls.yaml": "# Demo entity for cross-repo vocabulary mapping (#153).\n# This repo calls a team a \"cell\"; the shared vocabulary (index/vocabulary.jsonld)\n# unifies `cell` → the canonical `squad` kind, so it joins the squad cluster and\n# uses SquadView — while keeping \"cell\" as its native label.\n\"@type\": cell\nid: night-owls\nname: Night Owls\nmission: After-hours reliability coverage\nmembers:\n  - ada\nworkstream: content-discovery\nknowledgeAreas:\n  - reliability\n",
+    "content-model/squads/platform/dawn-crew.yaml": "# Demo entity for cross-repo vocabulary mapping (#153).\n# A second repo (platform org) calls the same concept a \"crew\"; the shared\n# vocabulary unifies `crew` → the canonical `squad` kind. Night Owls (cell) and\n# Dawn Crew (crew) therefore unify under one type and share the\n# `content-discovery` workstream, while each keeps its native label.\n\"@type\": crew\nid: dawn-crew\nname: Dawn Crew\nmission: Early-shift sync readiness\nmembers:\n  - ben\nworkstream: content-discovery\nknowledgeAreas:\n  - sync\n",
+    "content-model/squads/platform/live-sync.yaml": "\"@type\": squad\nid: live-sync\nname: Live Sync\nmission: Keep content fresh as sources change\ndri: bcarter\nmembers:\n  - ben\nworkstream: content-discovery\nknowledgeAreas:\n  - networking\n",
+    "content-model/squads/reader-guide.md": "# Reader Guide\n\nReader Guide owns the in-app help and reading guides. This companion\nmarkdown is merged into the squad node body via the `companionExt` convention.\n",
+    "content-model/squads/reader-guide.yaml": "\"@type\": squad\nid: reader-guide\nname: Reader Guide\nmission: Help readers find their way\ndri: aokonkwo\nmembers:\n  - ada\n  - ben\nworkstream: content-discovery\nlegacyOwner: bcarter\nknowledgeAreas:\n  - ML\n  - accessibility\n",
     "content-model/systems-of-record/gh-repo.yaml": "\"@type\": system-of-record\nid: gh-repo\nname: GitHub Repo\nurl: \"https://github.com/anokye-labs/kbexplorer-template\"\ndescription: >\n  Primary source-of-truth for code, issues, PRs, and discussions.\n  The content-model engine reads from this repo at runtime.\n",
-    "content-model/teamops.yaml": "# teamops.yaml — identity → authority + default (home) org.\n# Fixture mirrors the shape the real (sunset) content-model repo will land.\nidentity:\n  authority: xbox.com\n  defaultOrg: personalization\norgs:\n  - id: personalization\n    name: Personalization\n    default: true\n  - id: xcloud\n    name: xCloud\n",
+    "content-model/teamops.yaml": "# teamops.yaml — identity → authority + default (home) org.\n# Fixture mirrors the shape the real (sunset) content-model repo will land.\nidentity:\n  authority: anokye-labs\n  defaultOrg: product\norgs:\n  - id: product\n    name: Product\n    default: true\n  - id: platform\n    name: Platform\n",
     "content-model/teams/graph-platform.yaml": "\"@type\": team\nid: graph-platform\nname: Graph Platform\ndescription: >\n  Owns the KB Explorer content-model pipeline, graph rendering, and\n  work-graph sensemaking deployment. This team is the primary steward\n  of kbexplorer-template.\nmembers:\n  - adwoa\n  - kwame\nworkstreams:\n  - kb-explorer\nlead: adwoa\n",
+    "content-model/workstreams/content-discovery.yaml": "\"@type\": workstream\nid: content-discovery\nname: Content Discovery\npriority: p0-latency\nsummary: Discover and rank content for readers.\n",
     "content-model/workstreams/kb-explorer.yaml": "\"@type\": workstream\nid: kb-explorer\nname: KB Explorer\ndescription: >\n  Interactive knowledge-graph explorer for work-graph sensemaking.\n  Provides collapsed-graph navigation, search, theming, and the Fluid\n  conversation accumulator.\npriority: p1\nteam: graph-platform\nsystems-of-record:\n  - gh-repo\n",
-    "content-model/workstreams/personalization-discovery.yaml": "\"@type\": workstream\nid: personalization-discovery\nname: Personalization Discovery\npriority: p0-latency\nsummary: Discover and rank personalized content for players.\n",
     "eslint.config.js": "import js from '@eslint/js'\nimport globals from 'globals'\nimport reactHooks from 'eslint-plugin-react-hooks'\nimport reactRefresh from 'eslint-plugin-react-refresh'\nimport tseslint from 'typescript-eslint'\nimport { defineConfig, globalIgnores } from 'eslint/config'\n\nexport default defineConfig([\n  globalIgnores(['dist', 'coverage']),\n  {\n    files: ['**/*.{ts,tsx}'],\n    extends: [\n      js.configs.recommended,\n      tseslint.configs.recommended,\n      reactHooks.configs.flat.recommended,\n      reactRefresh.configs.vite,\n    ],\n    languageOptions: {\n      ecmaVersion: 2020,\n      globals: globals.browser,\n    },\n    rules: {\n      '@typescript-eslint/no-unused-vars': [\n        'error',\n        {\n          argsIgnorePattern: '^_',\n          varsIgnorePattern: '^_',\n          caughtErrorsIgnorePattern: '^_',\n        },\n      ],\n    },\n  },\n])\n",
     "nodemap.yaml": "# nodemap.yaml — Map source files into the knowledge graph\n# Demonstrates the four mapping modes: file, directory, glob+each, files (merge)\n\nnodes:\n  - id: eslint-config\n    title: ESLint Config\n    emoji: ShieldCheckmark\n    cluster: infra\n    display: code\n    file: eslint.config.js\n\n  - id: static-web-app\n    title: Static Web App Config\n    emoji: Cloud\n    cluster: infra\n    display: code\n    file: staticwebapp.config.json\n\n  - id: styles-directory\n    title: Style Sheets\n    emoji: PaintBrush\n    cluster: visual\n    display: tree\n    directory: packages/template-atlas/src/styles\n\n  - id: react-hooks\n    title: React Hooks\n    emoji: LinkMultiple\n    cluster: engine\n    display: code\n    glob: packages/template-atlas/src/hooks/*.ts\n    each: file\n    titleFrom: filename\n\n  - id: tsconfig\n    title: TypeScript Config\n    emoji: DocumentSettings\n    cluster: infra\n    display: code\n    files:\n      - tsconfig.json\n      - packages/template-atlas/tsconfig.json\n      - tsconfig.node.json\n      - tsconfig.test.json\n",
     "packages/template-atlas/src/hooks/useCssOverride.ts": "import { useEffect } from 'react';\nimport type { KBConfig } from '../types';\nimport { resolveImageUrl } from '../api';\n\n/** Marker attribute on the single managed override <link>, so we can find/update/remove it idempotently. */\nexport const CSS_OVERRIDE_ATTR = 'data-kbe-css-override';\n\n/**\n * Whether `value` is already an absolute URL that must be used verbatim rather\n * than resolved as a repo-relative path. Matches `http://`, `https://`, and\n * protocol-relative `//host/...` forms. resolveImageUrl() would otherwise\n * prefix BASE_URL / build a raw.githubusercontent URL and mangle these.\n */\nexport function isAbsoluteUrl(value: string): boolean {\n  return /^https?:\\/\\//i.test(value) || value.startsWith('//');\n}\n\n/** Minimal element target that exposes the attribute API we need (testable without a DOM). */\nexport type CssLinkTarget = {\n  getAttribute(name: string): string | null;\n  setAttribute(name: string, value: string): void;\n  remove(): void;\n};\n\n/** Minimal document target so this is testable without jsdom. */\nexport type CssDocTarget = {\n  querySelector(selector: string): CssLinkTarget | null;\n  createElement(tag: string): CssLinkTarget;\n  head: { appendChild(el: CssLinkTarget): void };\n};\n\n/**\n * Inject (or update/remove) the host repo's raw CSS override sheet as a single\n * managed `<link rel=\"stylesheet\">` appended LAST to <head> so its declarations\n * win the cascade over FluentProvider and the app's own styles.\n *\n * - When `href` is set: create the link if missing (tagged with\n *   {@link CSS_OVERRIDE_ATTR}) and point it at `href`. The href is only written\n *   when it changes, so re-renders don't trigger a needless re-fetch.\n * - When `href` is null/empty: remove any previously injected link so flipping\n *   the config back to unset cleanly tears the override down.\n * - The element is never duplicated: it is keyed by {@link CSS_OVERRIDE_ATTR}.\n */\nexport function applyCssOverride(href: string | null | undefined, doc?: CssDocTarget): void {\n  const target = doc ?? (typeof document !== 'undefined' ? (document as unknown as CssDocTarget) : undefined);\n  if (!target) return;\n\n  const selector = `link[${CSS_OVERRIDE_ATTR}]`;\n  let link = target.querySelector(selector);\n\n  if (!href) {\n    if (link) link.remove();\n    return;\n  }\n\n  if (!link) {\n    link = target.createElement('link');\n    link.setAttribute('rel', 'stylesheet');\n    link.setAttribute(CSS_OVERRIDE_ATTR, '');\n    target.head.appendChild(link);\n  }\n  if (link.getAttribute('href') !== href) {\n    link.setAttribute('href', href);\n  }\n}\n\n/**\n * React hook that injects `config.branding.css` as the last stylesheet in\n * <head>. A repo-relative path is resolved via resolveImageUrl (the same\n * host-repo asset path the logo/favicon use); an absolute URL (http(s):// or\n * protocol-relative //) is used verbatim. Unset css injects nothing and removes\n * any previously injected sheet.\n */\nexport function useCssOverride(config: KBConfig | undefined): void {\n  const css = config?.branding?.css;\n  const href = css && config\n    ? (isAbsoluteUrl(css) ? css : resolveImageUrl(config.source, css))\n    : null;\n  useEffect(() => {\n    applyCssOverride(href);\n  }, [href]);\n}\n",
@@ -2793,7 +2793,7 @@
       "content-model/index/context.jsonld",
       "content-model/index/vocabulary.jsonld",
       "content-model/missions/q1-uplift.yaml",
-      "content-model/orgs/personalization.yaml",
+      "content-model/orgs/product.yaml",
       "content-model/people/ada.yaml",
       "content-model/people/adwoa.yaml",
       "content-model/people/ben.yaml",
@@ -2804,16 +2804,16 @@
       "content-model/schema/edges.yaml",
       "content-model/schema/lifecycle.yaml",
       "content-model/services/kb-explorer-web.yaml",
-      "content-model/squads/game-assist.md",
-      "content-model/squads/game-assist.yaml",
       "content-model/squads/night-owls.yaml",
-      "content-model/squads/xcloud/dawn-crew.yaml",
-      "content-model/squads/xcloud/streaming.yaml",
+      "content-model/squads/platform/dawn-crew.yaml",
+      "content-model/squads/platform/live-sync.yaml",
+      "content-model/squads/reader-guide.md",
+      "content-model/squads/reader-guide.yaml",
       "content-model/systems-of-record/gh-repo.yaml",
       "content-model/teamops.yaml",
       "content-model/teams/graph-platform.yaml",
-      "content-model/workstreams/kb-explorer.yaml",
-      "content-model/workstreams/personalization-discovery.yaml"
+      "content-model/workstreams/content-discovery.yaml",
+      "content-model/workstreams/kb-explorer.yaml"
     ]
   },
   "pinnedBlobs": [
@@ -2866,7 +2866,7 @@
     "content-model/index/context.jsonld",
     "content-model/index/vocabulary.jsonld",
     "content-model/missions/q1-uplift.yaml",
-    "content-model/orgs/personalization.yaml",
+    "content-model/orgs/product.yaml",
     "content-model/people/ada.yaml",
     "content-model/people/adwoa.yaml",
     "content-model/people/ben.yaml",
@@ -2877,16 +2877,16 @@
     "content-model/schema/edges.yaml",
     "content-model/schema/lifecycle.yaml",
     "content-model/services/kb-explorer-web.yaml",
-    "content-model/squads/game-assist.md",
-    "content-model/squads/game-assist.yaml",
     "content-model/squads/night-owls.yaml",
-    "content-model/squads/xcloud/dawn-crew.yaml",
-    "content-model/squads/xcloud/streaming.yaml",
+    "content-model/squads/platform/dawn-crew.yaml",
+    "content-model/squads/platform/live-sync.yaml",
+    "content-model/squads/reader-guide.md",
+    "content-model/squads/reader-guide.yaml",
     "content-model/systems-of-record/gh-repo.yaml",
     "content-model/teamops.yaml",
     "content-model/teams/graph-platform.yaml",
+    "content-model/workstreams/content-discovery.yaml",
     "content-model/workstreams/kb-explorer.yaml",
-    "content-model/workstreams/personalization-discovery.yaml",
     "content/app-shell.md",
     "content/authored-provider.md",
     "content/build-scripts.md",
