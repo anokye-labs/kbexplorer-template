@@ -1,25 +1,34 @@
 import { expect, test } from '@playwright/test';
 
-test('mounts bundled content while the GitHub API is rate limited', async ({ page }) => {
-  const githubRequests: string[] = [];
-  await page.route(/github(usercontent)?\.com/, route => {
-    githubRequests.push(route.request().url());
-    return route.fulfill({
-      status: 403,
-      headers: { 'x-ratelimit-remaining': '0', 'access-control-allow-origin': '*' },
-      json: { message: 'API rate limit exceeded' },
+const githubFailures = {
+  'rate limited (403)': { status: 403, message: 'API rate limit exceeded' },
+  'rate limited (429)': { status: 429, message: 'Too many requests' },
+  'unreachable (network failure)': null,
+};
+
+for (const [condition, failure] of Object.entries(githubFailures)) {
+  test(`mounts bundled content while the GitHub API is ${condition}`, async ({ page }) => {
+    const githubRequests: string[] = [];
+    await page.route(/github(usercontent)?\.com/, route => {
+      githubRequests.push(route.request().url());
+      if (!failure) return route.abort('internetdisconnected');
+      return route.fulfill({
+        status: failure.status,
+        headers: { 'x-ratelimit-remaining': '0', 'access-control-allow-origin': '*' },
+        json: { message: failure.message },
+      });
     });
+
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Explore Basics' }).click();
+    await page.getByRole('button', { name: /Bundled orientation/ }).first().click();
+
+    await expect(page.getByRole('heading', { name: 'Bundled orientation', level: 1 })).toBeVisible();
+    await expect(page.getByText('rate-limited visitors')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    expect(githubRequests).toEqual([]);
   });
-
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Explore Basics' }).click();
-  await page.getByRole('button', { name: /Bundled orientation/ }).first().click();
-
-  await expect(page.getByRole('heading', { name: 'Bundled orientation', level: 1 })).toBeVisible();
-  await expect(page.getByText('rate-limited visitors')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
-  expect(githubRequests).toEqual([]);
-});
+}
 
 test('retry reloads a page with a missing snapshot', async ({ page }) => {
   let requests = 0;
