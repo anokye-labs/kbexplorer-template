@@ -246,9 +246,9 @@ by `kbx manifest`) exists, `vite build` runs `snapshot.ts`, which feeds it to th
 Engine's `ManifestSource` and `loadKnowledgeBase` and emits the graph as a hashed
 JSON asset. The page fetches only that asset: no GitHub API calls, so rate limits
 cannot break it, and it shows the content of the repository the manifest was
-generated from. The manifest does not name that repository, so set
-`VITE_KB_OWNER` and `VITE_KB_REPO` as for live loading; otherwise the Engine's
-`DEFAULT_CONFIG` names are used. `VITE_KB_LOCAL=true` makes a missing manifest fail the build.
+generated from. That repository is named by the manifest config's `source`, then
+the manifest's repository metadata (`kbx manifest --augment`), then
+`VITE_KB_OWNER` and `VITE_KB_REPO`, then the Engine's `DEFAULT_CONFIG`. `VITE_KB_LOCAL=true` makes a missing manifest fail the build.
 The manifest config's `pathMappings` apply as in Atlas, and relative provider
 modules load from the repository root, independently of `VITE_BASE_PATH`.
 For a nested template checkout, set `VITE_KB_HOST_ROOT` to the host repository

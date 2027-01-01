@@ -45,11 +45,14 @@ function generatedExclusions({ tree }: RepoManifest, pathMappings: PathMapping[]
     : [];
 }
 
-/** The manifest does not record which repository it describes, so the build settings do. */
+/** Build settings name the repository only when config and manifest metadata do not. */
 export interface Repository {
   owner?: string;
   repo?: string;
 }
+
+const firstName = (...values: unknown[]) =>
+  values.map(value => (typeof value === 'string' ? value.trim() : '')).find(Boolean);
 
 /** `providerRoot` is the directory that relative provider modules are loaded from. */
 export async function buildSnapshot(
@@ -57,13 +60,16 @@ export async function buildSnapshot(
   providerRoot?: string,
   repository: Repository = {},
 ): Promise<Snapshot> {
+  const configured = (manifest.configRaw ? yaml.parse(manifest.configRaw) : null) ?? {};
   const config = {
     ...DEFAULT_CONFIG,
-    ...(manifest.configRaw ? yaml.parse(manifest.configRaw) : {}),
+    ...configured,
     source: {
       ...DEFAULT_CONFIG.source,
-      owner: repository.owner?.trim() || DEFAULT_CONFIG.source.owner,
-      repo: repository.repo?.trim() || DEFAULT_CONFIG.source.repo,
+      owner: firstName(configured.source?.owner, manifest.repoMetadata?.owner?.login, repository.owner)
+        ?? DEFAULT_CONFIG.source.owner,
+      repo: firstName(configured.source?.repo, manifest.repoMetadata?.name, repository.repo)
+        ?? DEFAULT_CONFIG.source.repo,
     },
   };
   const pathMappings = applicablePathMappings(config.pathMappings, manifest.tree);

@@ -63,6 +63,23 @@ describe('Field Guide build-time snapshot', () => {
     expect((await rootOf('  ')).title).toBe('kbexplorer');
   });
 
+  it('names the repository root from manifest metadata over build settings, unless config names a source', async () => {
+    const manifest = JSON.parse(readFileSync(fixture, 'utf8'));
+    manifest.repoMetadata = {
+      name: 'host-repo', description: '', html_url: '', homepage: '', default_branch: 'main',
+      stargazers_count: 0, forks_count: 0, private: false, topics: [],
+      primary_language: '', languages: [], owner: { login: 'host-owner', avatar_url: '' },
+    };
+    const rootOf = async (configRaw: string | null) => JSON.parse((await buildSnapshot(
+      { ...manifest, configRaw },
+      undefined,
+      { owner: 'anokye-labs', repo: 'kbexplorer-template' },
+    )).json).nodes.find((node: { id: string }) => node.id === 'repo-root');
+
+    expect((await rootOf(null)).title).toBe('host-repo');
+    expect((await rootOf('source:\n  owner: acme\n  repo: handbook\n')).title).toBe('handbook');
+  });
+
   it('loads provider modules from the provider root', async () => {
     const root = mkdtempSync(join(tmpdir(), 'field-guide-provider-'));
     try {
