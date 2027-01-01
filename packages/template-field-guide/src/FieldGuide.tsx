@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { App } from './App';
-import { loadGuideGraph, ModuleLoadError, reloadAfterModuleFailure } from './engine';
+import { loadGuideGraph, ModuleLoadError, reloadAfterModuleFailure, StaleSnapshotError } from './engine';
 import type { GuideState } from './guide';
 
 export function FieldGuide() {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<GuideState>({ status: 'loading' });
-  const [reloadOnRetry, setReloadOnRetry] = useState(false);
+  const [recovery, setRecovery] = useState<'module' | 'snapshot' | 'retry'>('retry');
 
   useEffect(() => {
     let active = true;
@@ -19,7 +19,7 @@ export function FieldGuide() {
         const message = error instanceof Error && error.message
           ? error.message
           : 'An unexpected error prevented the guide from loading.';
-        setReloadOnRetry(error instanceof ModuleLoadError);
+        setRecovery(error instanceof ModuleLoadError ? 'module' : error instanceof StaleSnapshotError ? 'snapshot' : 'retry');
         setState({ status: 'error', message });
       });
 
@@ -30,8 +30,12 @@ export function FieldGuide() {
 
   const retry = () => {
     setState({ status: 'loading' });
-    if (reloadOnRetry) {
+    if (recovery === 'module') {
       void reloadAfterModuleFailure();
+      return;
+    }
+    if (recovery === 'snapshot') {
+      window.location.reload();
       return;
     }
     setAttempt(value => value + 1);

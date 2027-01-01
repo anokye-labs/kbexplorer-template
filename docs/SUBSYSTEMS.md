@@ -238,7 +238,36 @@ raw GitHub payload, or engine context object. It hands the renderer the final
 ### Guided Field Guide boundary
 
 `packages/template-field-guide` loads its graph through the documented
-`@anokye-labs/kbexplorer-engine/browser` entry. `src/engine.ts` builds the
+`@anokye-labs/kbexplorer-engine` entries, at build time when it can and at
+runtime otherwise.
+
+**Bundled content (production).** When `src/generated/repo-manifest.json` (written
+by `kbx manifest`) exists, `vite build` runs `snapshot.ts`, which feeds it to the
+Engine's `ManifestSource` and `loadKnowledgeBase` and emits the graph as a hashed
+JSON asset. The page fetches only that asset: no GitHub API calls, so rate limits
+cannot break it, and it shows the content of the repository the manifest was
+generated from. That repository is named by the manifest config's `source`, then
+the manifest's repository metadata (`kbx manifest --augment`), then
+`VITE_KB_OWNER` and `VITE_KB_REPO`, then the Engine's `DEFAULT_CONFIG`. `VITE_KB_LOCAL=true` makes a missing manifest fail the build.
+An unaugmented manifest contains only the work items it already records; generate
+an augmented manifest before building when GitHub issues, pull requests, and
+commits should be included.
+The manifest config's `pathMappings` apply as in Atlas, and relative provider
+modules load from the repository root, independently of `VITE_BASE_PATH`.
+For a template checkout under `<host>/.kbx`, the host root is detected
+automatically. `VITE_KB_HOST_ROOT` overrides it for other layouts; both the
+manifest and provider modules are resolved from that root. If
+`<host>/src/generated/repo-manifest.json` is absent, the manifest that `kbx manifest`
+writes into the installed template, `<host>/.kbx/src/generated/repo-manifest.json`, is used.
+The Node-based snapshot loader requires local provider modules that Node can
+import, such as explicit `.mjs` files. Extensionless TypeScript provider
+specifiers are not resolved by this build.
+`vite preview` serves the built files without reading the manifest.
+`snapshot.ts` is Node-only build code and the only file allowed to use the
+Engine's root and `/sources` entries.
+
+**Live loading (no manifest, and `--mode test`).** `src/engine.ts` uses the
+`/browser` entry and builds the
 configuration from `DEFAULT_CONFIG` plus `VITE_KB_OWNER`, `VITE_KB_REPO`,
 `VITE_KB_BRANCH`, and `VITE_KB_PATH`; an explicitly empty path selects
 repo-aware loading instead of authored-content loading. `VITE_GH_API_BASE` may

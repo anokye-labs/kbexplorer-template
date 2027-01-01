@@ -14,6 +14,11 @@ export default defineConfig({
   },
   projects: [
     {
+      name: 'bundled-chromium',
+      testMatch: '**/bundled.spec.ts',
+      use: { browserName: 'chromium', baseURL: 'http://127.0.0.1:4177' },
+    },
+    {
       name: 'field-guide-chromium',
       testMatch: '**/field-guide.spec.ts',
       use: { browserName: 'chromium', viewport: { width: 1280, height: 800 } },
@@ -74,6 +79,12 @@ export default defineConfig({
       command: 'npm run preview -- --host 127.0.0.1 --port 4176 --strictPort',
       url: 'http://127.0.0.1:4176',
       reuseExistingServer: !process.env.CI && !process.env.TWIN_SCENARIO,
+      timeout: 60000,
+    },
+    {
+      command: 'npm run preview -- --mode bundled --host 127.0.0.1 --port 4177 --strictPort',
+      url: 'http://127.0.0.1:4177',
+      reuseExistingServer: !process.env.CI,
       timeout: 60000,
     },
   ],

@@ -8,8 +8,8 @@
     "dev": "vite --config vite.config.ts",
     "test": "vitest run --config vitest.config.ts",
     "preview": "vite preview --config vite.config.ts",
-    "test:e2e": "npm run build -- --mode test && playwright test --config playwright.config.ts",
-    "test:e2e:scenarios": "npm run build -- --mode test && node ./scripts/test-e2e-scenarios.mjs"
+    "test:e2e": "npm run build -- --mode test && vite build --config vite.config.ts --mode bundled && playwright test --config playwright.config.ts",
+    "test:e2e:scenarios": "npm run build -- --mode test && vite build --config vite.config.ts --mode bundled && node ./scripts/test-e2e-scenarios.mjs"
   },
   "dependencies": {
     "@anokye-labs/kbexplorer-core": "^0.6.0",
@@ -26,6 +26,7 @@
     "@vitejs/plugin-react": "^6.0.3",
     "typescript": "~6.0.2",
     "vite": "^8.4.6",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "yaml": "^2.9.1"
   }
 }

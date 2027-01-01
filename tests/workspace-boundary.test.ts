@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -62,11 +63,25 @@ const resolveSpecifier = (fromFile: string, specifier: string): string | null =>
     join(basePath, 'index.cjs'),
   ];
 
-  return candidates.find(candidate => existsSync(candidate)) ?? null;
+  return candidates.find(candidate => existsSync(candidate) && statSync(candidate).isFile()) ?? null;
 };
 
 const templatePackageNameFromRoot = (templateRoot: string): string =>
   `@anokye-labs/kbexplorer-${toRepoRelative(templateRoot).replace('packages/', '')}`;
+
+const isBuildTimeModule = (templateRoot: string, filePath: string): boolean =>
+  PRESENTATION_BOUNDARY_POLICY.buildTimeModules.some(name => filePath === join(templateRoot, name));
+
+/** Follows relative imports from `entry`; `visited` stops import cycles. */
+const reachesBuildTimeModule = (templateRoot: string, entry: string, visited = new Set<string>()): boolean => {
+  if (isBuildTimeModule(templateRoot, entry)) return true;
+  if (visited.has(entry) || !SOURCE_EXTENSIONS.has(extname(entry))) return false;
+  visited.add(entry);
+  return getImportSpecifiers(readFileSync(entry, 'utf8')).some((specifier: string) => {
+    const resolved = resolveSpecifier(entry, specifier);
+    return resolved !== null && reachesBuildTimeModule(templateRoot, resolved, visited);
+  });
+};
 
 const isForbiddenTemplateImport = (templateRoot: string, fromFile: string, specifier: string): boolean => {
   if (specifier === 'src/engine' || specifier.startsWith('src/engine/')) return true;
@@ -75,6 +90,10 @@ const isForbiddenTemplateImport = (templateRoot: string, fromFile: string, speci
     specifier === '@anokye-labs/kbexplorer-engine' ||
     specifier.startsWith('@anokye-labs/kbexplorer-engine/')
   ) {
+    if (
+      isBuildTimeModule(templateRoot, fromFile) &&
+      PRESENTATION_BOUNDARY_POLICY.buildTimeEngineEntryPoints.some(entryPoint => entryPoint === specifier)
+    ) return false;
     const additional = Object.entries(PRESENTATION_BOUNDARY_POLICY.additionalEngineEntryPointsByTemplate)
       .find(([key]) => templateRoot === join(REPO_ROOT, 'packages', `template-${key}`))?.[1] ?? [];
     if (additional.some(entryPoint => entryPoint === specifier)) return false;
@@ -109,6 +128,8 @@ const isForbiddenTemplateImport = (templateRoot: string, fromFile: string, speci
 
   const resolved = resolveSpecifier(fromFile, specifier);
   if (!resolved) return false;
+  // Browser source must not pull Node-only build code into the bundle.
+  if (fromFile.startsWith(join(templateRoot, 'src')) && reachesBuildTimeModule(templateRoot, resolved)) return true;
 
   const resolvedRelative = toRepoRelative(resolved);
   if (
@@ -149,7 +170,32 @@ describe('template workspace dependency boundaries', () => {
     });
   });
 
+  it('flags browser imports that reach a build-time module indirectly', () => {
+    const browserFile = join(FIELD_GUIDE_ROOT, 'src', 'engine.ts');
+    expect(isForbiddenTemplateImport(FIELD_GUIDE_ROOT, browserFile, '../vite.config')).toBe(true);
+
+    const root = mkdtempSync(join(tmpdir(), 'boundary-'));
+    try {
+      mkdirSync(join(root, 'src', 'feature'), { recursive: true });
+      writeFileSync(join(root, 'snapshot.ts'), '');
+      writeFileSync(join(root, 'src', 'feature', 'index.ts'), "export * from '../../helper';");
+      writeFileSync(join(root, 'helper.ts'), "import './loop';");
+      writeFileSync(join(root, 'loop.ts'), "import './helper';\nexport const load = () => import('./snapshot');");
+      writeFileSync(join(root, 'safe.ts'), "import './safe-loop';");
+      writeFileSync(join(root, 'safe-loop.ts'), "import './safe';");
+      const source = join(root, 'src', 'App.tsx');
+
+      expect(isForbiddenTemplateImport(root, source, './feature')).toBe(true);
+      expect(isForbiddenTemplateImport(root, source, '../safe')).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('flags representative forbidden imports', () => {
+    const fieldGuideBuild = join(FIELD_GUIDE_ROOT, 'snapshot.ts');
+    expect(isForbiddenTemplateImport(FIELD_GUIDE_ROOT, fieldGuideBuild, '@anokye-labs/kbexplorer-engine/sources')).toBe(false);
+    expect(isForbiddenTemplateImport(FIELD_GUIDE_ROOT, join(FIELD_GUIDE_ROOT, 'src', 'engine.ts'), '../snapshot')).toBe(true);
     const atlasRoot = TEMPLATE_ROOTS[0];
     const atlasSourceFile = join(atlasRoot, 'src', 'App.tsx');
 
