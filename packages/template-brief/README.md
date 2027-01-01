@@ -18,4 +18,6 @@ Brief builds a graph from `src/generated/repo-manifest.json` using the public En
 
 For filesystem snapshots, configuration is read from the selected content directory (default `content`, configurable with `VITE_KB_PATH`) or the repository root. A configured `source.path` selects the authored content directory.
 
+Configured path mappings apply during filesystem acquisition as well as graph loading. Relative provider modules resolve from the host repository root.
+
 The header displays the configured source identity, falling back to manifest metadata for omitted fields. If neither provides a complete identity, it shows no repository name. Test-mode builds use a distinct fixture identity to exercise this path.

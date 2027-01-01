@@ -64,6 +64,48 @@ describe('Brief build snapshot', () => {
     expect(snapshot.graph.nodes.find(node => node.id === 'repo-root')?.title).toContain('handbook');
   });
 
+  it('acquires mapped authored content when the host has no manifest', async () => {
+    rmSync(join(root, 'content'), { recursive: true });
+    mkdirSync(join(root, 'manual'));
+    mkdirSync(join(root, 'public'));
+    mkdirSync(join(root, 'packages', 'template-atlas', 'public'), { recursive: true });
+    writeFileSync(join(root, 'public', 'logo.svg'), 'host');
+    writeFileSync(join(root, 'packages', 'template-atlas', 'public', 'logo.svg'), 'atlas');
+    writeFileSync(join(root, 'config.yaml'), 'pathMappings:\n  - from: manual\n    to: content\n  - from: packages/template-atlas/public\n    to: public\n');
+    writeFileSync(join(root, 'manual', 'guide.md'), '---\nid: mapped-guide\ntitle: Mapped guide\n---\n\nMapped body.\n');
+    const snapshot = await buildBriefSnapshot(root);
+    expect(snapshot.graph.nodes.find(node => node.id === 'mapped-guide')).toMatchObject({
+      title: 'Mapped guide', rawContent: expect.stringContaining('Mapped body.'),
+    });
+    expect(snapshot.graph.nodes.find(node => node.id === 'dir-public')?.rawContent).toContain('logo.svg');
+  });
+
+  it('rejects malformed mappings before filesystem acquisition', async () => {
+    writeFileSync(join(root, 'content', 'config.yaml'), 'pathMappings: invalid\n');
+    await expect(buildBriefSnapshot(root)).rejects.toThrow('pathMappings must be an array');
+  });
+
+  it.each([false, true])('loads host-relative providers with manifest=%s', async withManifest => {
+    mkdirSync(join(root, 'providers'));
+    writeFileSync(join(root, 'providers', 'custom.mjs'), `export default config => ({
+      id: 'custom', name: 'Custom',
+      async resolve() { return { nodes: [{
+        id: 'custom-node', title: 'Host provider', cluster: 'reference',
+        content: 'Provider content', rawContent: 'Provider content', emoji: 'Book',
+        connections: [], source: { type: 'external', provider: 'custom' }, provider: 'custom'
+      }], edges: [] }; }
+    });`);
+    const configRaw = 'providers:\n  - type: custom\n    module: ./providers/custom.mjs\n';
+    writeFileSync(join(root, 'content', 'config.yaml'), configRaw);
+    if (withManifest) {
+      const manifest = await buildManifest(new FileSystemSource(root), { configRaw });
+      mkdirSync(join(root, 'src', 'generated'), { recursive: true });
+      writeFileSync(join(root, 'src', 'generated', 'repo-manifest.json'), JSON.stringify(manifest));
+    }
+    const snapshot = await buildBriefSnapshot(root);
+    expect(snapshot.graph.nodes.find(node => node.id === 'custom-node')?.title).toBe('Host provider');
+  });
+
   it('finds configuration in an explicitly selected content directory', async () => {
     mkdirSync(join(root, 'docs'));
     writeFileSync(join(root, 'docs', 'config.yml'), 'source:\n  owner: acme\n  repo: handbook\n');

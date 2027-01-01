@@ -1,8 +1,34 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { DEFAULT_CONFIG, loadKnowledgeBase, toLogicalPath } from '@anokye-labs/kbexplorer-engine';
 import { buildManifest, FileSystemSource, ManifestSource } from '@anokye-labs/kbexplorer-engine/sources';
 import { parse as parseYaml } from 'yaml';
+
+function configuredPathMappings(config) {
+  if (config.pathMappings !== undefined && !Array.isArray(config.pathMappings)) {
+    throw new Error('pathMappings must be an array');
+  }
+  return (config.pathMappings ?? []).map(mapping => {
+    if (!mapping || typeof mapping.from !== 'string' || typeof mapping.to !== 'string') {
+      throw new Error('Each pathMappings entry must contain string from and to paths');
+    }
+    return { from: mapping.from, to: mapping.to };
+  });
+}
+
+function applicablePathMappings(mappings, tree) {
+  const hostHasPublic = tree.some(item => item.path === 'public' || item.path.startsWith('public/'));
+  return hostHasPublic ? mappings.filter(mapping => mapping.to !== 'public') : mappings;
+}
+
+class MappedFileSystemSource extends FileSystemSource {
+  pathMappings = [];
+
+  getRepoData(options) {
+    return super.getRepoData(options ?? { pathMappings: this.pathMappings });
+  }
+}
 
 export async function buildBriefSnapshot(root, fixtureRoot, contentPath = 'content') {
   const manifestPath = join(root, 'src', 'generated', 'repo-manifest.json');
@@ -28,10 +54,15 @@ export async function buildBriefSnapshot(root, fixtureRoot, contentPath = 'conte
       }
     }
     const localConfig = configRaw ? parseYaml(configRaw) ?? {} : {};
-    const source = new FileSystemSource(root, {
+    const mappings = configuredPathMappings(localConfig);
+    const source = new MappedFileSystemSource(root, {
       contentPath: resolveContentPath(localConfig.source?.path ?? contentPath),
       contentModelPath: localConfig.structuredContent?.path ?? 'content-model',
     });
+    if (mappings.length) {
+      const { tree } = await source.getRepoData();
+      source.pathMappings = applicablePathMappings(mappings, tree);
+    }
     manifest = await buildManifest(source, { configRaw });
   }
 
@@ -62,17 +93,7 @@ export async function buildBriefSnapshot(root, fixtureRoot, contentPath = 'conte
       ...configured?.source,
     },
   };
-  if (configured.pathMappings !== undefined && !Array.isArray(configured.pathMappings)) {
-    throw new Error('pathMappings must be an array');
-  }
-  const mappings = (configured.pathMappings ?? []).map(mapping => {
-    if (!mapping || typeof mapping.from !== 'string' || typeof mapping.to !== 'string') {
-      throw new Error('Each pathMappings entry must contain string from and to paths');
-    }
-    return { from: mapping.from, to: mapping.to };
-  });
-  const hostHasPublic = manifest.tree.some(item => item.path === 'public' || item.path.startsWith('public/'));
-  const pathMappings = hostHasPublic ? mappings.filter(mapping => mapping.to !== 'public') : mappings;
+  const pathMappings = applicablePathMappings(configuredPathMappings(configured), manifest.tree);
   const generatedCopy = 'packages/template-atlas/src/generated/repo-manifest.json';
   const generatedRoot = 'src/generated/repo-manifest.json';
   const generatedCopyEntry = manifest.tree.find(item => item.path === generatedCopy);
@@ -88,7 +109,7 @@ export async function buildBriefSnapshot(root, fixtureRoot, contentPath = 'conte
     new ManifestSource(manifest, config, { excludeTreeFiles }),
     config,
     undefined,
-    { pathMappings },
+    { pathMappings, importBaseUrl: pathToFileURL(`${resolve(root)}${sep}`) },
   );
   if (!graph.nodes.length) throw new Error('Brief snapshot contains no nodes');
   const identity = (owner, repo) =>
