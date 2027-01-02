@@ -29,7 +29,7 @@
  * alongside the route tree's internal components. Fast Refresh does not apply.
  */
 import type { ReactNode } from 'react';
-import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import type { Representation } from '@anokye-labs/kbexplorer-core';
 import type { KBConfig, KBGraph } from '../../types';
 import { OverviewView } from '../../views/OverviewView';
@@ -37,6 +37,7 @@ import type { SpaRenderOptions } from './spa';
 import { AnchorFirstView, type AnchorViewAction } from './copilot-home/AnchorFirstView';
 import { ConstellationView } from './copilot-home/ConstellationView';
 import { CanvasShell } from '../../canvas/CanvasShell';
+import { nodeIdFromPath } from '../../hooks/useKeyboardNav';
 import { resolveFileNodeAlias } from '../file-node-alias';
 
 /**
@@ -74,15 +75,15 @@ function AnchorRoute({
   viewAction?: AnchorViewAction;
   chatIntentUrl?: string;
 }) {
-  const { id } = useParams<{ id: string }>();
-  const { search } = useLocation();
-  const resolvedId = resolveFileNodeAlias(id ?? '', graph);
-  if (resolvedId !== (id ?? '')) return <Navigate to={{ pathname: `/node/${encodeURIComponent(resolvedId)}`, search }} replace />;
+  const { pathname, search } = useLocation();
+  const id = nodeIdFromPath(pathname) ?? '';
+  const resolvedId = resolveFileNodeAlias(id, graph);
+  if (resolvedId !== id) return <Navigate to={{ pathname: `/node/${encodeURIComponent(resolvedId)}`, search }} replace />;
   return (
     <AnchorFirstView
       graph={graph}
       config={config}
-      anchorId={id ?? ''}
+      anchorId={id}
       viewAction={viewAction}
       chatIntentUrl={chatIntentUrl}
     />

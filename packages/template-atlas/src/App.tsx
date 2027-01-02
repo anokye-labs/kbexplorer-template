@@ -9,7 +9,7 @@ import { useFavicon } from './hooks/useFavicon';
 import { useCssOverride, isAbsoluteUrl } from './hooks/useCssOverride';
 import { loadThemeModule, applyThemeModuleInOrder } from './theme/themeModule';
 import { resolveImageUrl } from './api';
-import { useKeyboardNav } from './hooks/useKeyboardNav';
+import { nodeIdFromPath, useKeyboardNav } from './hooks/useKeyboardNav';
 import { resolveLandingPath, resolveLandingHudCollapsed } from './landing/resolveLanding';
 import { HUD } from './components/HUD';
 import type { DockPosition } from './components/HUD';
@@ -23,15 +23,9 @@ import './styles/visuals.css';
 import './styles/reading.css';
 import './styles/responsive.css';
 
-function useCurrentNodeId(): string | null {
-  const location = useLocation();
-  const match = location.pathname.match(/^\/node\/(.+)/);
-  return match ? decodeURIComponent(match[1]) : null;
-}
-
 function Explorer({ themeMode, fluentTheme, isDark, setThemeMode, applyConfig, cycleTheme, availableThemes }: { themeMode: import('./hooks/useTheme').ThemeMode; fluentTheme: FluentTheme; isDark: boolean; setThemeMode: (t: import('./hooks/useTheme').ThemeMode) => void; applyConfig: (theme?: import('./types').KBConfig['theme'], moduleThemes?: Record<string, FluentTheme>) => void; cycleTheme: () => void; availableThemes: import('./hooks/useTheme').ThemeMode[] }) {
   const state = useKnowledgeBase();
-  const currentNodeId = useCurrentNodeId();
+  const currentNodeId = nodeIdFromPath(useLocation().pathname);
   const navigate = useNavigate();
 
   useEffect(() => {

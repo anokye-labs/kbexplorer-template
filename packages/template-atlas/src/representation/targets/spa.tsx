@@ -18,7 +18,7 @@
  * alongside the route tree's internal component. Fast Refresh does not apply.
  */
 import type { ReactNode } from 'react';
-import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import type { Theme as FluentTheme } from '@fluentui/react-components';
 import type {
   Representation,
@@ -28,6 +28,7 @@ import type { KBConfig, KBGraph } from '../../types';
 import { ReadingView } from '../../views/ReadingView';
 import { OverviewView } from '../../views/OverviewView';
 import { HomePage } from '../../views/HomePage';
+import { nodeIdFromPath } from '../../hooks/useKeyboardNav';
 import { resolveFileNodeAlias } from '../file-node-alias';
 
 function ReadingRoute({
@@ -39,11 +40,11 @@ function ReadingRoute({
   config: KBConfig;
   theme: FluentTheme;
 }) {
-  const { id } = useParams<{ id: string }>();
-  const { search } = useLocation();
-  const resolvedId = resolveFileNodeAlias(id ?? '', graph);
-  if (resolvedId !== (id ?? '')) return <Navigate to={{ pathname: `/node/${encodeURIComponent(resolvedId)}`, search }} replace />;
-  return <ReadingView graph={graph} config={config} nodeId={id ?? ''} theme={theme} />;
+  const { pathname, search } = useLocation();
+  const id = nodeIdFromPath(pathname) ?? '';
+  const resolvedId = resolveFileNodeAlias(id, graph);
+  if (resolvedId !== id) return <Navigate to={{ pathname: `/node/${encodeURIComponent(resolvedId)}`, search }} replace />;
+  return <ReadingView graph={graph} config={config} nodeId={id} theme={theme} />;
 }
 
 /** Runtime context the SPA view tree needs beyond the pure graph. */

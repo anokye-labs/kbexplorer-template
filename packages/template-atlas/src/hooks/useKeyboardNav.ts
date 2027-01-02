@@ -1,5 +1,22 @@
 import { useEffect } from 'react';
+import { parsePath } from 'react-router-dom';
 import type { KBGraph } from '../types';
+
+function decodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+// Router params conflate a slash with a literal "%2F" in a file name.
+// Read the original path segments so each is decoded exactly once.
+export function nodeIdFromPath(path: string): string | null {
+  const match = parsePath(path).pathname?.match(/^\/?([^/]+)\/([^/]+)\/*$/);
+  if (!match || decodeSegment(match[1]).toLowerCase() !== 'node') return null;
+  return decodeSegment(match[2]);
+}
 
 /**
  * Global keyboard shortcuts.
@@ -42,10 +59,9 @@ export function useKeyboardNav(
         case 'ArrowLeft':
         case 'ArrowRight': {
           if (!graph) break;
-          const hash = window.location.hash;
-          const match = hash.match(/#\/node\/(.+)/);
-          if (!match) break;
-          const currentId = decodeURIComponent(match[1]);
+          // Rapid key presses can update the hash before React renders the next node.
+          const currentId = nodeIdFromPath(window.location.hash.slice(1));
+          if (!currentId) break;
           const idx = graph.nodes.findIndex(n => n.id === currentId);
           if (idx < 0) break;
           const next = e.key === 'ArrowRight'
