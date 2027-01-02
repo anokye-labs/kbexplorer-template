@@ -214,6 +214,23 @@ The CLI relationship is made explicit by `package.json`:
 - `derive`: `kbx graph derive`
 - `compare`: `kbx graph compare`
 
+`VITE_KB_SKIP_REGEN=1` turns manifest regeneration off in two places, so a host
+that has already written `src/generated/repo-manifest.json` keeps it byte for
+byte:
+
+- The npm script: the Atlas workspace's `prebuild`
+  (`scripts/atlas-prebuild.mjs`, run by
+  `npm run build --workspace @anokye-labs/kbexplorer-template-atlas`) skips the
+  root `prebuild`, so `kbx manifest` does not run. Without the variable it runs
+  the root `prebuild` as before. The root `prebuild` itself, and so
+  `npm run build` at the root, always regenerates.
+- The Vite plugin: in local mode (`VITE_KB_LOCAL=true`) the Atlas manifest
+  plugin in `packages/template-atlas/vite.config.ts` does not run
+  `kbx manifest` at build start, and reads configured assets from the
+  manifest's config snapshot instead of from disk.
+
+Only the exact value `1` turns regeneration off.
+
 This repo's `src/engine/*` files are adapters, demos, or shims; it does not own
 the graph-domain implementation. The upstream CLI and engine remain the data
 production layer.
