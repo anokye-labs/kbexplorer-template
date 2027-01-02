@@ -39,6 +39,33 @@ test.describe('Navigation', () => {
     });
   }
 
+  for (const [start, button, key] of [
+    ['dir-twins%2Fgithub', 'Next node', 'ArrowRight'],
+    ['readme', 'Previous node', 'ArrowLeft'],
+  ]) {
+    test(`${button} follows the same graph order as ${key}`, async ({ page }) => {
+      const url = `/#/node/${start}`;
+      await page.goto(url);
+      const step = page.getByRole('button', { name: button });
+      await expect(step).toBeEnabled({ timeout: 10000 });
+
+      // The minimap changes its subset of nodes as the selection moves.
+      const destinations: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const current = page.url();
+        await page.keyboard.press(key);
+        await expect(page).not.toHaveURL(current);
+        destinations.push(page.url());
+      }
+
+      await page.goto(url);
+      for (const destination of destinations) {
+        await step.click();
+        await expect(page).toHaveURL(destination);
+      }
+    });
+  }
+
   test('browser back button works', async ({ page }) => {
     await page.goto('/#/node/readme', { timeout: 60000 });
     await page.waitForSelector('.kb-prose', { timeout: 10000 });

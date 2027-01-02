@@ -527,8 +527,9 @@ export function HUD({ graph, config, currentNodeId, theme, isDark, availableThem
     ? filteredGraph.nodes.find(n => n.id === currentNodeId) ?? graph.nodes.find(n => n.id === currentNodeId) ?? null
     : null;
 
+  // Previous and Next step through the full graph, even when the minimap is trimmed.
   const currentIdx = currentNode
-    ? filteredGraph.nodes.findIndex(n => n.id === currentNodeId)
+    ? graph.nodes.findIndex(n => n.id === currentNodeId)
     : -1;
 
   const relatedIds = currentNodeId ? (filteredGraph.related[currentNodeId] ?? graph.related[currentNodeId] ?? []) : [];
