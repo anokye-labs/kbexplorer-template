@@ -99,11 +99,21 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full contributor workflow (issu
 
 **GitHub interaction (tool-agnostic).** Interact with GitHub through whatever capability your runtime provides — `gh` CLI, REST/GraphQL, or an MCP server. No specific coding agent or tool is assumed; GraphQL-level capability is needed for issue types, sub-issues, and blocked-by relationships.
 
-**Issue references: `refs #X`, not `closes #X`.** Closing an issue is a deliberate, separate step after verification confirms the work is done — never let a merge close an issue by keyword.
+**Which issues a merge may close.** Use `closes #X` only for a Task or Bug that the pull request finishes. Use `refs #X` for everything else. A Feature or Epic never closes from a merge, so never put a closing keyword in front of one.
 
-**Verification before close.** Before closing an issue: confirm the artifact is merged and gates are green; re-verify acceptance criteria against the CURRENT state of the system; then close, citing the evidence. Before starting an issue, verify its blocked-by dependencies are resolved — if blocked, comment and stop.
+**What closes each level.**
+- **Micro-task:** a session that did not do the work accepts the result. Micro-tasks are not GitHub issues.
+- **Task or Bug:** its pull requests are independently reviewed and merged, and its acceptance criteria are met. It does not wait for a release or deployment.
+- **Feature:** an agent session that did not write the code checks the released or live result against the Feature's acceptance criteria, then posts the evidence on the Feature and closes it. The repository owner can overrule. A problem found in the live result becomes a new Bug under the Feature, and the Feature stays open.
+- **Epic:** its Features are accepted and its stated outcome is met.
 
-**Workback scheduling.** Model programs as Epic → Feature → Task using native sub-issues. Sequence in waves: independent items dispatch together; dependent items queue behind blocked-by edges; a parent completes only when all children complete. See `.agents/skills/wbs-builder/` for the operational mechanics.
+**Every new Feature needs at least one Task before work starts,** so that a merge closes the Task and not the Feature.
+
+**Independent review.** A different agent session from the one that wrote the change reviews every pull request before it merges. The reviewer posts a comment on the pull request that names the commit reviewed, what was checked and the verdict. A new commit needs a new verdict. Agents may share one GitHub account, so an approval from that account does not show independence by itself.
+
+**Before starting an issue,** verify its blocked-by dependencies are resolved. If it is blocked, comment and stop.
+
+**Workback scheduling.** Model programs as Epic → Feature → Task using native sub-issues. Sequence in waves: independent items dispatch together; dependent items queue behind blocked-by edges; a parent cannot complete before its children, and a Feature also needs acceptance. See `.agents/skills/wbs-builder/` for the operational mechanics.
 
 **Commits.** Conventional Commits (`type(scope): description`), atomic. Never commit directly to the default branch; never force-push.
 
