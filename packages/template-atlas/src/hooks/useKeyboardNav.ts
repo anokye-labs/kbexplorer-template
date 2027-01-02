@@ -24,9 +24,17 @@ export function useKeyboardNav(
         return;
       }
 
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if ((e.target as HTMLElement)?.isContentEditable) return;
+      // Leave modified keys to the browser and let the focused control handle its own keys.
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+
+      const target = e.target;
+      if (target instanceof HTMLElement && target.isContentEditable) return;
+      if (
+        target instanceof Element &&
+        target.closest('input, textarea, select, dialog, [role="dialog"], [role="menu"], [role="listbox"]')
+      ) {
+        return;
+      }
 
       switch (e.key) {
         case '/': {
