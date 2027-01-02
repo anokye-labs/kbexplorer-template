@@ -7,7 +7,7 @@ Thank you for your interest in contributing to this project.
 1. **File an issue first.** Every change must trace back to a GitHub Issue. Use the appropriate issue type (Epic, Feature, Task, or Bug).
 2. **Create a branch.** Work on a feature branch — never commit directly to the default branch.
 3. **Open a pull request.** Write `closes #X` for a Task or Bug that the pull request finishes. Write `refs #X` for anything else, and always for a Feature or Epic.
-4. **Get an independent review.** Someone other than the author, or a different agent session, records a verdict on the pull request. See [`AGENTS.md`](AGENTS.md).
+4. **Get an independent review.** Someone other than the author, or a different agent session, comments on the pull request with the commit reviewed, what was checked, and the verdict. A new commit needs a new verdict. See [`AGENTS.md`](AGENTS.md).
 5. **Resolve all conversations.** All review comments must be resolved before merging.
 
 ## Issue Types
@@ -21,7 +21,7 @@ Thank you for your interest in contributing to this project.
 
 Issue types are set via the GitHub Issue Type field, not labels or title prefixes.
 
-Tasks and Bugs close when reviewed work is merged. Features close when the released or live result is accepted. Every new Feature needs at least one Task before work starts.
+Tasks and Bugs close when reviewed work is merged and their acceptance criteria are met. A Feature closes after an agent session that did not write the code checks the released or live result against its acceptance criteria and posts the evidence on the Feature; the repository owner can overrule. Every new Feature needs at least one Task before work starts.
 
 For scaffolding a multi-issue program (Epic → Feature → Task, native sub-issues, blocked-by waves), use `.agents/skills/wbs-builder/` — the org's canonical workback-scheduling reference — rather than hand-rolling the hierarchy.
 
